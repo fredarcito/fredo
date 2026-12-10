@@ -71,6 +71,19 @@ describe('@fredo/sdk', () => {
     expect(await pending).toMatchObject({ approved: null, reason: 'cancelled' });
   });
 
+  it('shows views and saves, lists and deletes modules (experimental)', async () => {
+    const r = await connect();
+    const view = { root: 't', elements: { t: { type: 'title', props: { text: 'Hola' } } } };
+    await fredo.view({ view });
+    expect(await r.next()).toMatchObject({ type: 'view', source: 'sdk-test', view });
+    const saved = await fredo.saveModule({ name: 'Hola', monogram: 'H', view });
+    expect(saved).toMatchObject({ id: 'hola', monogram: 'H' });
+    expect((await fredo.modules()).map(m => m.id)).toEqual(['hola']);
+    expect(await fredo.deleteModule('hola')).toEqual({ id: 'hola', deleted: true });
+    await expect(fredo.deleteModule('hola')).rejects.toMatchObject({ code: 'not_found', status: 404 });
+    await expect(fredo.view({ view: { root: 'x', elements: {} } })).rejects.toMatchObject({ code: 'invalid', issues: expect.any(Array) });
+  });
+
   it('throws typed errors', async () => {
     await expect(fredo.show({ title: 'x' })).rejects.toMatchObject({ code: 'no_robot', status: 503 });
     await connect();

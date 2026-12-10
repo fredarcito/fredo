@@ -1,7 +1,9 @@
 // @fredo/sdk: a thin client of the hub's HTTP API. One method per message of
 // the contract; no behavior of its own (the hub and the robot own the rules).
 
-import type { AskResult, CancelResult, Delivery, ErrorResult, MessageInput, MessageType } from '@fredo/protocol';
+import type {
+  AskResult, CancelResult, DeleteResult, Delivery, ErrorResult, MessageInput, MessageType, Module, ModuleInputBody, ModuleList,
+} from '@fredo/protocol';
 
 export const DEFAULT_URL = 'http://127.0.0.1:7777';
 
@@ -56,13 +58,21 @@ export interface Fredo {
   /** Withdraw an ask by id (pending or queued). */
   cancel(id: string, opts?: RequestOptions): Promise<CancelResult>;
   health(opts?: RequestOptions): Promise<Health>;
+  /** EXPERIMENTAL. Show a view composed from @fredo/ui's catalog. */
+  view(msg: Body<'view'>, opts?: RequestOptions): Promise<Delivery>;
+  /** EXPERIMENTAL. Save a view as a module (an app in the dial); same id replaces. */
+  saveModule(module: ModuleInputBody, opts?: RequestOptions): Promise<Module>;
+  /** EXPERIMENTAL. Every saved module. */
+  modules(opts?: RequestOptions): Promise<Module[]>;
+  /** EXPERIMENTAL. Delete a saved module by id. */
+  deleteModule(id: string, opts?: RequestOptions): Promise<DeleteResult>;
 }
 
 export function createFredo(options: FredoOptions = {}): Fredo {
   const base = (options.url ?? DEFAULT_URL).replace(/\/+$/, '');
   const doFetch = options.fetch ?? fetch;
 
-  async function call<R>(method: 'GET' | 'POST', path: string, body: unknown, opts: RequestOptions = {}): Promise<R> {
+  async function call<R>(method: 'GET' | 'POST' | 'DELETE', path: string, body: unknown, opts: RequestOptions = {}): Promise<R> {
     let res: Response;
     try {
       res = await doFetch(`${base}${path}`, {
@@ -94,5 +104,9 @@ export function createFredo(options: FredoOptions = {}): Fredo {
     clear: (msg = {}, opts) => send('clear')(msg, opts),
     cancel: (id, opts) => call('POST', '/cancel', { id }, opts),
     health: opts => call('GET', '/health', undefined, opts),
+    view: send('view'),
+    saveModule: (module, opts) => call('POST', '/modules', module, opts),
+    modules: async opts => (await call<ModuleList>('GET', '/modules', undefined, opts)).modules,
+    deleteModule: (id, opts) => call('DELETE', `/modules/${encodeURIComponent(id)}`, undefined, opts),
   };
 }

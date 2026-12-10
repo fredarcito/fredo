@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@fredo/face": "0.1.0",
+    "@fredo/ui": "0.1.0",
     "zod": "^4.6.7"
   }
 }

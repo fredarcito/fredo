@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  AskResult, DEFAULTS, MESSAGES, MESSAGE_TYPES, RobotCommand, RobotEvent, jsonSchemaText,
+  AskResult, DEFAULTS, MESSAGES, MESSAGE_TYPES, ModuleInput, RobotCommand, RobotEvent, jsonSchemaText, moduleIdFrom,
   type MessageInput, type MessageType,
 } from '../src/index.ts';
 
@@ -15,6 +15,7 @@ const EXAMPLES: { [T in MessageType]: MessageInput<T> } = {
   face: { emotion: 'happy', back: 'neutral', ms: 1400 },
   clear: {},
   cancel: { id: 'ask-1' },
+  view: { view: { root: 'm', elements: { m: { type: 'center', children: ['t'] }, t: { type: 'title', props: { text: 'BTC' } } } } },
 };
 
 describe('messages', () => {
@@ -53,6 +54,35 @@ describe('messages', () => {
 
   it('allows a null decision only with no approval', () => {
     expect(AskResult.parse({ id: 'a', approved: null, reason: 'timeout' }).approved).toBeNull();
+  });
+});
+
+describe('views and modules (experimental)', () => {
+  const view = EXAMPLES.view.view;
+
+  it('reports catalog problems at their path inside the message', () => {
+    const r = MESSAGES.view.safeParse({ view: { root: 'm', elements: { m: { type: 'icon', props: { name: 'rain' } } } } });
+    expect(r.success).toBe(false);
+    expect(r.error!.issues[0]).toMatchObject({ path: ['view', 'elements', 'm', 'props', 'name'], message: expect.stringMatching(/cloud-rain/) });
+  });
+
+  it('validates a module input', () => {
+    expect(ModuleInput.safeParse({ name: 'Bitcoin', icon: 'bitcoin', view }).success).toBe(true);
+    expect(ModuleInput.safeParse({ name: 'Bitcoin', icon: 'btc', view }).success).toBe(false);
+    expect(ModuleInput.safeParse({ name: 'Bitcoin', id: '../etc', view }).success).toBe(false);
+    expect(ModuleInput.safeParse({ name: '', view }).success).toBe(false);
+  });
+
+  it('makes module ids from names', () => {
+    expect(moduleIdFrom('Precio de Bitcoin')).toBe('precio-de-bitcoin');
+    expect(moduleIdFrom('Clima · Córdoba!')).toBe('clima-cordoba');
+    expect(moduleIdFrom('★')).toBe('module');
+  });
+
+  it('sends modules to robots', () => {
+    const now = new Date().toISOString();
+    const m = { id: 'btc', name: 'Bitcoin', view, createdAt: now, updatedAt: now };
+    expect(RobotCommand.safeParse({ type: 'modules', id: 'modules-1', modules: [m] }).success).toBe(true);
   });
 });
 

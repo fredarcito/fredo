@@ -3,8 +3,8 @@
 
 import { z } from 'zod';
 import {
-  AnswerEvent, AskResult, CancelResult, Delivery, ErrorResult, HelloEvent, MESSAGES, MESSAGE_TYPES,
-  PROTOCOL_VERSION, RobotCommand,
+  AnswerEvent, AskResult, CancelResult, DeleteResult, Delivery, ErrorResult, HelloEvent, MESSAGES, MESSAGE_TYPES,
+  Module, ModuleInput, ModuleList, PROTOCOL_VERSION, RobotCommand,
 } from './messages.ts';
 
 type Json = Record<string, unknown>;
@@ -26,6 +26,11 @@ export function buildJsonSchema(): Json {
   $defs.Delivery = def(Delivery, 'output');
   $defs.CancelResult = def(CancelResult, 'output');
   $defs.ErrorResult = def(ErrorResult, 'output');
+  // EXPERIMENTAL: modules (POST /modules, GET /modules, DELETE /modules/:id).
+  $defs.ModuleInput = def(ModuleInput, 'input');
+  $defs.Module = def(Module, 'output');
+  $defs.ModuleList = def(ModuleList, 'output');
+  $defs.DeleteResult = def(DeleteResult, 'output');
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
     $id: 'https://usefredo.com/schema/protocol.json',

@@ -80,6 +80,14 @@ export class Dispatcher {
     return { id: cmd.id, status: 'shown' };
   }
 
+  /**
+   * Send a command to every robot right away, outside the screen queue
+   * (e.g. the saved modules list, which shows nothing by itself).
+   */
+  sync(cmd: RobotCommand): void {
+    this.broadcast(cmd);
+  }
+
   /** Ask a question. The promise resolves with the answer or with approved: null. */
   ask(msg: Message<'ask'>): { id: string; status: Delivery['status']; result: Promise<AskResult> } {
     this.requireRobot();
@@ -183,4 +191,4 @@ export class Dispatcher {
   }
 }
 
-const queueKey = (cmd: RobotCommand): string => `${cmd.type}\u0000${cmd.source ?? ''}`;
+const queueKey = (cmd: RobotCommand): string => `${cmd.type}\u0000${'source' in cmd ? (cmd.source ?? '') : ''}`;

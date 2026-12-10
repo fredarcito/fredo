@@ -268,6 +268,66 @@
         "id"
       ]
     },
+    "ViewMessage": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "view": {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "description": "Key of the root element."
+            },
+            "elements": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "props": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  "children": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "type"
+                ]
+              },
+              "description": "Flat map of elements by key."
+            }
+          },
+          "required": [
+            "root",
+            "elements"
+          ],
+          "description": "A Fredo view (see the fredo://catalog resource or fredo_view's description)."
+        }
+      },
+      "required": [
+        "view"
+      ],
+      "description": "EXPERIMENTAL. Show a view. It stays until the next message, a clear, or a long press on the robot."
+    },
     "RobotCommand": {
       "oneOf": [
         {
@@ -633,6 +693,190 @@
             "type"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "view": {
+              "type": "object",
+              "properties": {
+                "root": {
+                  "type": "string",
+                  "description": "Key of the root element."
+                },
+                "elements": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      },
+                      "props": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      },
+                      "children": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Flat map of elements by key."
+                }
+              },
+              "required": [
+                "root",
+                "elements"
+              ],
+              "additionalProperties": false,
+              "description": "A Fredo view (see the fredo://catalog resource or fredo_view's description)."
+            },
+            "type": {
+              "type": "string",
+              "const": "view"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            }
+          },
+          "required": [
+            "view",
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "modules"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            },
+            "modules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,47}$",
+                    "description": "Saving with an existing id replaces that module."
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 24,
+                    "description": "Shown under the app in the dial."
+                  },
+                  "icon": {
+                    "description": "Lucide icon name for the dial, e.g. \"bitcoin\".",
+                    "type": "string"
+                  },
+                  "monogram": {
+                    "description": "One or two letters, used when there is no icon.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2
+                  },
+                  "view": {
+                    "type": "object",
+                    "properties": {
+                      "root": {
+                        "type": "string",
+                        "description": "Key of the root element."
+                      },
+                      "elements": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string"
+                            },
+                            "props": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "children": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "description": "Flat map of elements by key."
+                      }
+                    },
+                    "required": [
+                      "root",
+                      "elements"
+                    ],
+                    "additionalProperties": false,
+                    "description": "A Fredo view (see the fredo://catalog resource or fredo_view's description)."
+                  },
+                  "createdAt": {
+                    "type": "string"
+                  },
+                  "updatedAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "view",
+                  "createdAt",
+                  "updatedAt"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "modules"
+          ],
+          "additionalProperties": false,
+          "description": "EXPERIMENTAL. Every saved module, sent on connect and whenever they change. Not a screen message."
         }
       ]
     },
@@ -787,6 +1031,286 @@
       },
       "required": [
         "error"
+      ],
+      "additionalProperties": false
+    },
+    "ModuleInput": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Default: made from the name (\"Bitcoin price\" → \"bitcoin-price\").",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Shown under the app in the dial."
+        },
+        "icon": {
+          "description": "Lucide icon name for the dial, e.g. \"bitcoin\".",
+          "type": "string"
+        },
+        "monogram": {
+          "description": "One or two letters, used when there is no icon.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2
+        },
+        "view": {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "description": "Key of the root element."
+            },
+            "elements": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "props": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  "children": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "type"
+                ]
+              },
+              "description": "Flat map of elements by key."
+            }
+          },
+          "required": [
+            "root",
+            "elements"
+          ],
+          "description": "A Fredo view (see the fredo://catalog resource or fredo_view's description)."
+        }
+      },
+      "required": [
+        "name",
+        "view"
+      ],
+      "description": "EXPERIMENTAL. A saved view: an app in the dial."
+    },
+    "Module": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,47}$",
+          "description": "Saving with an existing id replaces that module."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Shown under the app in the dial."
+        },
+        "icon": {
+          "description": "Lucide icon name for the dial, e.g. \"bitcoin\".",
+          "type": "string"
+        },
+        "monogram": {
+          "description": "One or two letters, used when there is no icon.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2
+        },
+        "view": {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "description": "Key of the root element."
+            },
+            "elements": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "props": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  "children": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              },
+              "description": "Flat map of elements by key."
+            }
+          },
+          "required": [
+            "root",
+            "elements"
+          ],
+          "additionalProperties": false,
+          "description": "A Fredo view (see the fredo://catalog resource or fredo_view's description)."
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "view",
+        "createdAt",
+        "updatedAt"
+      ],
+      "additionalProperties": false
+    },
+    "ModuleList": {
+      "type": "object",
+      "properties": {
+        "modules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,47}$",
+                "description": "Saving with an existing id replaces that module."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24,
+                "description": "Shown under the app in the dial."
+              },
+              "icon": {
+                "description": "Lucide icon name for the dial, e.g. \"bitcoin\".",
+                "type": "string"
+              },
+              "monogram": {
+                "description": "One or two letters, used when there is no icon.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2
+              },
+              "view": {
+                "type": "object",
+                "properties": {
+                  "root": {
+                    "type": "string",
+                    "description": "Key of the root element."
+                  },
+                  "elements": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "props": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "children": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "Flat map of elements by key."
+                  }
+                },
+                "required": [
+                  "root",
+                  "elements"
+                ],
+                "additionalProperties": false,
+                "description": "A Fredo view (see the fredo://catalog resource or fredo_view's description)."
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "view",
+              "createdAt",
+              "updatedAt"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "modules"
+      ],
+      "additionalProperties": false
+    },
+    "DeleteResult": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "deleted": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "id",
+        "deleted"
       ],
       "additionalProperties": false
     }

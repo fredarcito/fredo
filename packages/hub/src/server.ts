@@ -4,20 +4,23 @@
 import { serve, type ServerType } from '@hono/node-server';
 import { createNodeWebSocket } from '@hono/node-ws';
 import {
-  MESSAGES, PROTOCOL_VERSION, RobotEvent, type ErrorResult, type RobotCommand,
+  MESSAGES, ModuleInput, PROTOCOL_VERSION, RobotEvent, type ErrorResult, type RobotCommand,
 } from '@fredo/protocol';
 import { Hono, type Context } from 'hono';
 import { ConflictError, Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './dispatcher.ts';
+import { MemoryModuleStore, type ModuleStore } from './modules.ts';
 
 export const DEFAULT_PORT = 7777;
 export const DEFAULT_HOST = '127.0.0.1';
 
-const DELIVER_TYPES: DeliverType[] = ['show', 'ring', 'list', 'record', 'focus', 'face', 'clear'];
+const DELIVER_TYPES: DeliverType[] = ['show', 'ring', 'list', 'record', 'focus', 'face', 'clear', 'view'];
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export interface HubOptions {
   port?: number;
   host?: string;
+  /** Where saved modules live (EXPERIMENTAL). Default: in memory. */
+  modules?: ModuleStore;
 }
 
 export interface RobotInfo {
@@ -30,6 +33,7 @@ export interface Hub {
   readonly url: string;
   readonly port: number;
   readonly dispatcher: Dispatcher;
+  readonly modules: ModuleStore;
   close(): Promise<void>;
 }
 
@@ -54,7 +58,7 @@ async function readJson(c: Context): Promise<unknown> {
   }
 }
 
-export function createApp(dispatcher: Dispatcher) {
+export function createApp(dispatcher: Dispatcher, modules: ModuleStore = new MemoryModuleStore()) {
   const app = new Hono();
   const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
   const robots = new Map<RobotLink, RobotInfo>();
@@ -100,6 +104,31 @@ export function createApp(dispatcher: Dispatcher) {
     return c.json(await pending.result);
   });
 
+  // ── Modules (EXPERIMENTAL) ──────────────────────────────────────────────────
+  let modulesSeq = 0;
+  const modulesCommand = async (): Promise<RobotCommand> => ({
+    type: 'modules',
+    id: `modules-${Date.now().toString(36)}-${++modulesSeq}`,
+    modules: await modules.list(),
+  });
+
+  app.get('/modules', async c => c.json({ modules: await modules.list() }));
+
+  app.post('/modules', async c => {
+    const parsed = ModuleInput.safeParse(await readJson(c));
+    if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
+    const module = await modules.save(parsed.data);
+    dispatcher.sync(await modulesCommand());
+    return c.json(module, 201);
+  });
+
+  app.delete('/modules/:id', async c => {
+    const id = c.req.param('id');
+    if (!(await modules.remove(id))) return fail(c, 404, { error: 'not_found' });
+    dispatcher.sync(await modulesCommand());
+    return c.json({ id, deleted: true as const });
+  });
+
   app.post('/cancel', async c => {
     const parsed = MESSAGES.cancel.safeParse(await readJson(c));
     if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
@@ -140,6 +169,9 @@ export function createApp(dispatcher: Dispatcher) {
               connectedAt: new Date().toISOString(),
             });
             dispatcher.addRobot(self);
+            void modulesCommand().then(cmd => {
+              if (link === self) self.send(cmd);
+            });
           } else if (link) {
             dispatcher.answer(msg.id, msg.approved, link);
           }
@@ -166,7 +198,8 @@ export function createApp(dispatcher: Dispatcher) {
 
 export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const dispatcher = new Dispatcher();
-  const { app, injectWebSocket, closeSockets } = createApp(dispatcher);
+  const modules = opts.modules ?? new MemoryModuleStore();
+  const { app, injectWebSocket, closeSockets } = createApp(dispatcher, modules);
   const host = opts.host ?? DEFAULT_HOST;
   return new Promise(resolve => {
     let server: ServerType;
@@ -176,6 +209,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
         url,
         port: info.port,
         dispatcher,
+        modules,
         close: () =>
           new Promise<void>(done => {
             dispatcher.close();

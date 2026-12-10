@@ -1,13 +1,16 @@
 // Test helpers shared by the packages that talk to the hub (sdk, mcp, hooks):
 // a robot over a real WebSocket that records the commands it receives.
 
-import { PROTOCOL_VERSION, type RobotCommand } from '@fredo/protocol';
+import { PROTOCOL_VERSION, type Module, type RobotCommand, type ScreenCommand } from '@fredo/protocol';
 import type { Hub } from './server.ts';
 
 export interface FakeRobot {
-  readonly received: RobotCommand[];
+  /** Screen commands, in order (the `modules` sync goes to `modules`). */
+  readonly received: ScreenCommand[];
+  /** Every `modules` list received, in order (one on connect, one per change). */
+  readonly modules: Module[][];
   /** The next command received, in order (waits if none yet). */
-  next(): Promise<RobotCommand>;
+  next(): Promise<ScreenCommand>;
   /** Press ✓ or ✗ on an ask. */
   answer(id: string, approved: boolean): void;
   close(): Promise<void>;
@@ -26,18 +29,23 @@ export async function waitFor(cond: () => boolean, timeoutMs = 2000): Promise<vo
 export async function connectFakeRobot(hub: Hub, name = 'test'): Promise<FakeRobot> {
   const before = hub.dispatcher.robotCount;
   const ws = new WebSocket(`${hub.url.replace('http', 'ws')}/ws`);
-  const received: RobotCommand[] = [];
+  const received: ScreenCommand[] = [];
+  const modules: Module[][] = [];
   const waiters: Array<() => void> = [];
   ws.addEventListener('message', e => {
-    received.push(JSON.parse(String(e.data)) as RobotCommand);
+    const cmd = JSON.parse(String(e.data)) as RobotCommand;
+    if (cmd.type === 'modules') modules.push(cmd.modules);
+    else received.push(cmd);
     waiters.splice(0).forEach(w => w());
   });
   await new Promise(r => ws.addEventListener('open', r, { once: true }));
   ws.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, robot: { kind: 'virtual', name } }));
   await waitFor(() => hub.dispatcher.robotCount > before);
+  await waitFor(() => modules.length > 0);
   let cursor = 0;
   return {
     received,
+    modules,
     async next() {
       while (received.length <= cursor) await new Promise<void>(r => waiters.push(r));
       return received[cursor++]!;

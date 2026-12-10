@@ -3,6 +3,7 @@
 // Behavior rules live in CLAUDE.md, "Comportamiento del contrato".
 
 import { EMOTIONS } from '@fredo/face/types';
+import { ViewShape, isIconName, validateView } from '@fredo/ui';
 import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 1;
@@ -90,6 +91,60 @@ export const FaceMessage = z.object({
 
 export const ClearMessage = z.object({ source });
 
+// ── Views and modules (EXPERIMENTAL) ─────────────────────────────────────────
+// A view is composed from @fredo/ui's catalog. The data is fixed in the view.
+
+/** A view checked against the catalog; each problem is reported at its path. */
+export const ViewSpec = ViewShape.superRefine((input, ctx) => {
+  const result = validateView(input);
+  if (result.ok) return;
+  for (const issue of result.issues) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+});
+
+export const ViewMessage = z
+  .object({ source, view: ViewSpec })
+  .describe('EXPERIMENTAL. Show a view. It stays until the next message, a clear, or a long press on the robot.');
+
+const moduleId = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,47}$/, 'lowercase letters, digits and dashes, up to 48')
+  .describe('Saving with an existing id replaces that module.');
+
+export const ModuleInput = z
+  .object({
+    id: moduleId.optional().describe('Default: made from the name ("Bitcoin price" → "bitcoin-price").'),
+    name: z.string().min(1).max(24).describe('Shown under the app in the dial.'),
+    icon: z
+      .string()
+      .refine(isIconName, 'Unknown icon; use a Lucide name in kebab-case (lucide.dev/icons).')
+      .optional()
+      .describe('Lucide icon name for the dial, e.g. "bitcoin".'),
+    monogram: z.string().min(1).max(2).optional().describe('One or two letters, used when there is no icon.'),
+    view: ViewSpec,
+  })
+  .describe('EXPERIMENTAL. A saved view: an app in the dial.');
+export type ModuleInput = z.output<typeof ModuleInput>;
+/** What a caller sends to save a module. */
+export type ModuleInputBody = z.input<typeof ModuleInput>;
+
+export const Module = ModuleInput.extend({
+  id: moduleId,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type Module = z.output<typeof Module>;
+
+/** "Precio de Bitcoin" → "precio-de-bitcoin". */
+export const moduleIdFrom = (name: string): string =>
+  name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/, '') || 'module';
+
 export const CancelMessage = z.object({
   source,
   id: text.describe('Id of the ask to withdraw (pending or queued).'),
@@ -105,6 +160,7 @@ export const MESSAGES = {
   face: FaceMessage,
   clear: ClearMessage,
   cancel: CancelMessage,
+  view: ViewMessage,
 } as const;
 
 export type MessageType = keyof typeof MESSAGES;
@@ -130,9 +186,15 @@ export const RobotCommand = z.discriminatedUnion('type', [
   FaceMessage.extend({ type: z.literal('face'), ...envelope }),
   ClearMessage.extend({ type: z.literal('clear'), ...envelope }),
   CancelMessage.extend({ type: z.literal('cancel'), ...envelope }),
+  ViewMessage.extend({ type: z.literal('view'), ...envelope }),
+  z
+    .object({ type: z.literal('modules'), ...envelope, modules: z.array(Module) })
+    .describe('EXPERIMENTAL. Every saved module, sent on connect and whenever they change. Not a screen message.'),
 ]);
 export type RobotCommand = z.output<typeof RobotCommand>;
 export type RobotCommandOf<T extends MessageType> = Extract<RobotCommand, { type: T }>;
+/** Commands that change the screen (everything but the `modules` sync). */
+export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' }>;
 
 // ── Robot → hub ───────────────────────────────────────────────────────────────
 
@@ -171,6 +233,12 @@ export type Delivery = z.output<typeof Delivery>;
 
 export const CancelResult = z.object({ id: text, cancelled: z.literal(true) });
 export type CancelResult = z.output<typeof CancelResult>;
+
+export const ModuleList = z.object({ modules: z.array(Module) });
+export type ModuleList = z.output<typeof ModuleList>;
+
+export const DeleteResult = z.object({ id: text, deleted: z.literal(true) });
+export type DeleteResult = z.output<typeof DeleteResult>;
 
 export const ErrorResult = z.object({
   error: z.enum(['invalid', 'no_robot', 'not_found', 'conflict', 'unsupported_media_type', 'forbidden_origin']),
