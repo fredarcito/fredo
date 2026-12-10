@@ -70,6 +70,18 @@ describe('computeFace', () => {
       expect(starry.layers.sparks.opacity).toBe(1);
     });
 
+    it('eyes-only expressions: happy closes the eyes (^^), surprised opens them wide, worried slants the lids outward', () => {
+      const happy = computeFace(spec, state('happy', spec.defaults));
+      expect(happy.layers.closedArcs.opacity).toBe(1);
+      const surprised = spec.emotions.surprised.eyes[0]!;
+      const neutral = spec.emotions.neutral.eyes[0]!;
+      expect(surprised.w * surprised.h).toBeGreaterThan(neutral.w * neutral.h * 1.3);
+      const [wl, wr] = spec.emotions.worried.lids;
+      const [al, ar] = spec.emotions.angry.lids;
+      expect(Math.sign(wl!.rot)).toBe(-Math.sign(al!.rot));
+      expect(Math.sign(wr!.rot)).toBe(-Math.sign(ar!.rot));
+    });
+
     it('eyes only by default: no brows or mouth in any emotion, and no smile under closed eyes', () => {
       for (const mode of ALL_MODES) {
         const v = computeFace(spec, state(mode, spec.defaults));
@@ -125,8 +137,8 @@ describe('computeFace', () => {
         computeFace(spec, state(mode, { ...neon, mouth: m })).mouth.opacity;
       expect(shown('curious', 'always')).toBe(1);
       expect(shown('curious', 'some')).toBe(0);
-      expect(shown('happy', 'some')).toBe(1);
-      expect(shown('happy', 'never')).toBe(0);
+      expect(shown('smug', 'some')).toBe(1);
+      expect(shown('smug', 'never')).toBe(0);
     });
 
     it('moves pupils with gaze and stops looking around', () => {

@@ -322,9 +322,9 @@
       "blink": true,
       "lookAround": false,
       "drowsy": false,
-      "eyesReplacedBy": null,
-      "hideMouth": false,
-      "layers": []
+      "eyesReplacedBy": "closedArcs",
+      "hideMouth": true,
+      "layers": ["closedArcs"]
     },
     "playful": {
       "eyes": [{ "x": 112, "y": 146, "w": 80, "h": 98 },{ "x": 210, "y": 132, "w": 86, "h": 112 }],
@@ -360,25 +360,25 @@
     },
     "worried": {
       "eyes": [{ "x": 108, "y": 140, "w": 84, "h": 92 },{ "x": 212, "y": 136, "w": 86, "h": 96 }],
-      "lids": [{ "topPct": -100, "rot": 0 },{ "topPct": -100, "rot": 0 }],
+      "lids": [{ "topPct": -58, "rot": -18 },{ "topPct": -58, "rot": 18 }],
       "lowLids": [110,110],
-      "pupils": { "big": [false,false], "offset": [13,-15] },
+      "pupils": { "big": [false,false], "offset": [0,8] },
       "brows": { "w": 60, "left": { "x": 121, "y": 110, "rot": -10 }, "right": { "x": 223, "y": 102, "rot": 10 } },
       "mouth": { "kind": "frown", "x": 188, "y": 258, "w": 34, "h": 14, "stroke": 5, "radius": 18, "rot": -14 },
-      "face": { "dy": 0, "rot": 4, "scale": 1 },
+      "face": { "dy": 4, "rot": 0, "scale": 1 },
       "accent": "#3A3D45",
       "blink": false,
       "lookAround": false,
       "drowsy": false,
       "eyesReplacedBy": null,
       "hideMouth": false,
-      "layers": ["gears"]
+      "layers": []
     },
     "surprised": {
-      "eyes": [{ "x": 106, "y": 132, "w": 88, "h": 114 },{ "x": 210, "y": 132, "w": 88, "h": 114 }],
+      "eyes": [{ "x": 94, "y": 126, "w": 100, "h": 126 },{ "x": 210, "y": 126, "w": 100, "h": 126 }],
       "lids": [{ "topPct": -100, "rot": 0 },{ "topPct": -100, "rot": 0 }],
       "lowLids": [110,110],
-      "pupils": { "big": [true,true], "offset": [0,0] },
+      "pupils": { "big": [false,false], "offset": [0,0] },
       "brows": { "w": 60, "left": { "x": 121, "y": 94, "rot": 0 }, "right": { "x": 223, "y": 90, "rot": -4 } },
       "mouth": { "kind": "o", "x": 190, "y": 262, "w": 24, "h": 30, "stroke": 5 },
       "face": { "dy": -6, "rot": 0, "scale": 1 },

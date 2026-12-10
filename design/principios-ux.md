@@ -37,7 +37,11 @@ que un reloj en la muñeca. Por eso la legibilidad pesa todavía más.
 Fredo es solo ojos, en reposo y en las apps: sin boca, cejas ni rubor
 (`defaults` de `face.json`: cejas `none`, boca `never`; el estilo con boca y
 cejas sigue disponible como opción). Las emociones se leen en los ojos:
-párpados, ^^ (sin la sonrisita de abajo), estrellas, engranajes.
+párpados, ^^ (sin la sonrisita de abajo), estrellas, engranajes. Ajustes para
+leerse sin boca: happy cierra los ojos (^^, igual que content por ahora),
+surprised abre mucho los ojos con pupilas normales, y worried inclina los
+párpados hacia afuera (al revés que angry); los engranajes quedan para un
+futuro estado "pensando".
 
 ## El círculo de ojos
 
