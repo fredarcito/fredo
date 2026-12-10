@@ -1,1 +1,1 @@
-# @fredo/sdk — thin TypeScript client of the hub (`robot.show()`, `robot.ask()`…). Step 3.
+# @fredo/sdk — thin TypeScript client of the hub: `createFredo().show()`, `.ask()`… (one method per contract message).

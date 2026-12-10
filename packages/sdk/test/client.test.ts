@@ -1,0 +1,84 @@
+import { startHub, type Hub } from '@fredo/hub';
+import { connectFakeRobot, waitFor, type FakeRobot } from '@fredo/hub/testing';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { FredoError, createFredo, type Fredo } from '../src/index.ts';
+
+let hub: Hub;
+let fredo: Fredo;
+let robot: FakeRobot | undefined;
+
+beforeEach(async () => {
+  hub = await startHub({ port: 0 });
+  fredo = createFredo({ url: hub.url, source: 'sdk-test' });
+});
+afterEach(async () => {
+  await robot?.close();
+  robot = undefined;
+  await hub.close();
+});
+
+const connect = async () => (robot = await connectFakeRobot(hub));
+
+describe('@fredo/sdk', () => {
+  it('reports health', async () => {
+    expect(await fredo.health()).toEqual({ ok: true, protocol: 1, robots: 0 });
+  });
+
+  it('sends every message with the default source', async () => {
+    const r = await connect();
+    await fredo.show({ title: 'Build listo' });
+    await fredo.ring({ value: 0.5 });
+    await fredo.list({ title: 'Hoy', items: [{ time: '10:00', label: 'Daily' }] });
+    await fredo.record({ action: 'start' });
+    await fredo.focus({ seconds: 60 });
+    await fredo.face({ emotion: 'happy', source: 'own' });
+    await fredo.clear();
+    const got = [];
+    for (let i = 0; i < 7; i++) got.push(await r.next());
+    expect(got.map(c => c.type)).toEqual(['show', 'ring', 'list', 'record', 'focus', 'face', 'clear']);
+    expect(got.map(c => c.source)).toEqual(['sdk-test', 'sdk-test', 'sdk-test', 'sdk-test', 'sdk-test', 'own', 'sdk-test']);
+  });
+
+  it('asks and returns the answer', async () => {
+    const r = await connect();
+    const pending = fredo.ask({ title: '¿Aprobar?' });
+    const cmd = await r.next();
+    r.answer(cmd.id, false);
+    expect(await pending).toEqual({ id: cmd.id, approved: false });
+  });
+
+  it('returns approved: null on timeout', async () => {
+    await connect();
+    expect(await fredo.ask({ title: 'x', timeoutMs: 30 })).toMatchObject({ approved: null, reason: 'timeout' });
+  });
+
+  it('withdraws the ask when the signal aborts', async () => {
+    const r = await connect();
+    const controller = new AbortController();
+    const pending = fredo.ask({ title: 'x' }, { signal: controller.signal });
+    await r.next();
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    expect(await r.next()).toMatchObject({ type: 'cancel' });
+    await waitFor(() => hub.dispatcher.pendingAsk === null);
+  });
+
+  it('cancels by id', async () => {
+    const r = await connect();
+    const pending = fredo.ask({ id: 'mine', title: 'x' });
+    await r.next();
+    expect(await fredo.cancel('mine')).toEqual({ id: 'mine', cancelled: true });
+    expect(await pending).toMatchObject({ approved: null, reason: 'cancelled' });
+  });
+
+  it('throws typed errors', async () => {
+    await expect(fredo.show({ title: 'x' })).rejects.toMatchObject({ code: 'no_robot', status: 503 });
+    await connect();
+    const invalid = await fredo.ring({ value: 2 }).catch(e => e as FredoError);
+    expect(invalid).toBeInstanceOf(FredoError);
+    expect(invalid).toMatchObject({ code: 'invalid', status: 400 });
+    await expect(fredo.cancel('nope')).rejects.toMatchObject({ code: 'not_found' });
+    const offline = createFredo({ url: 'http://127.0.0.1:1' });
+    await expect(offline.health()).rejects.toMatchObject({ code: 'unreachable' });
+  });
+});

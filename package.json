@@ -6,7 +6,10 @@
     "packages/face",
     "packages/protocol",
     "packages/hub",
-    "packages/virtual"
+    "packages/virtual",
+    "packages/sdk",
+    "packages/mcp",
+    "packages/hooks"
   ],
   "scripts": {
     "demo": "npm run demo -w @fredo/face",

@@ -13,7 +13,7 @@ progress, lists, recording and focus mode.
 | `packages/protocol` | Message contract: zod schemas, TypeScript types and JSON Schema (`schema/protocol.json`) |
 | `packages/virtual` | Virtual robot: the face in a browser tab, driven by the hub |
 | `packages/hub` | Local Node service: HTTP API for callers, WebSocket for robots |
-| `packages/sdk` | `@fredo/sdk` TypeScript client (planned) |
+| `packages/sdk` | `@fredo/sdk`: thin TypeScript client of the hub |
 | `packages/mcp` | MCP server (planned) |
 | `packages/hooks` | Integrations, starting with Claude Code `PermissionRequest` (planned) |
 | `firmware` | ESP32-S3 firmware in C with ESP-IDF and LVGL (planned) |
