@@ -259,7 +259,8 @@ export function computeFace(spec: FaceSpec, state: FaceState, props: AnyComponen
     opacity: on ? 1 : 0, scale: on ? 1 : hiddenScale, shadow, transition,
   });
   // The tongue only sticks out in playful, and never when the mouth is off.
-  const tongueOn = layerOn('tongue') && style.mouth !== 'never';
+  // The tongue is an extra of its own: it peeks out in playful even with no mouth.
+  const tongueOn = layerOn('tongue');
 
   const components = Object.fromEntries(
     COMPONENTS.map(k => [k, computeComponent(spec, k, spec.components[k], state, props)]),
@@ -285,7 +286,28 @@ export function computeFace(spec: FaceSpec, state: FaceState, props: AnyComponen
       gears: layer(layerOn('gears'), L.gears.hiddenScale, [], m.transitions.gears),
       tongue: layer(tongueOn, 0, [], m.transitions.tongue),
       blush: { opacity: L.blush.enabled ? 1 : 0, transition: m.transitions.blush },
+      head: { opacity: emo !== null && style.head ? 1 : 0, transition: m.transitions.head },
     },
     components,
   };
+}
+
+/**
+ * The head's outline as an SVG path in canvas px: a superellipse pinched at the
+ * middle of each side (spec.layers.head). Sampled finely enough to look smooth.
+ */
+export function headPath(head: FaceSpec['layers']['head'], samples = 96): string {
+  const a = head.w / 2;
+  const b = head.h / 2;
+  const pts: string[] = [];
+  for (let i = 0; i < samples; i++) {
+    const t = (i / samples) * 2 * Math.PI;
+    const c = Math.cos(t);
+    const s = Math.sin(t);
+    // Superellipse radius along this direction, then pinched at 0°, 90°, 180°, 270°.
+    const r = 1 / ((Math.abs(c) / a) ** head.n + (Math.abs(s) / b) ** head.n) ** (1 / head.n);
+    const k = 1 - head.pinch * (1 + Math.cos(4 * t)) / 2;
+    pts.push(`${(head.cx + r * k * c).toFixed(1)} ${(head.cy + r * k * s).toFixed(1)}`);
+  }
+  return `M${pts.join(' L')} Z`;
 }

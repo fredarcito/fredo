@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeFace } from '../src/compute.ts';
+import { computeFace, headPath } from '../src/compute.ts';
 import { defaultSpec as spec } from '../src/spec.ts';
 import { COMPONENTS, EMOTIONS, EYE_STYLES } from '../src/types.ts';
 import { ALL_MODES, SAMPLE_PROPS, allStyles, state } from './fixtures.ts';
@@ -23,7 +23,7 @@ describe('computeFace', () => {
             expect(badValues(v), `${mode} ${JSON.stringify(style)}`).toEqual([]);
             count++;
           }
-    expect(count).toBe(72 * 17 * 4);
+    expect(count).toBe(144 * 17 * 4); // 144 styles (eyes × brows × mouth × shine × head)
   });
 
   it('resolves with no props at all', () => {
@@ -70,6 +70,26 @@ describe('computeFace', () => {
       expect(starry.layers.sparks.opacity).toBe(1);
     });
 
+    it('shows the head behind the eyes in every emotion, never in components or with the head off', () => {
+      for (const mode of ALL_MODES) {
+        const v = computeFace(spec, state(mode, spec.defaults));
+        expect(v.layers.head.opacity, mode).toBe(v.isEmotion ? 1 : 0);
+      }
+      expect(computeFace(spec, state('neutral', { ...spec.defaults, head: false })).layers.head.opacity).toBe(0);
+    });
+
+    it('draws the head as a closed outline inside the screen, pinched at the sides', () => {
+      const d = headPath(spec.layers.head);
+      expect(d.startsWith('M') && d.endsWith('Z')).toBe(true);
+      const pts = d.slice(1, -1).split(' L').map(p => p.split(' ').map(Number) as [number, number]);
+      const { cx, cy, w } = spec.layers.head;
+      const C = spec.canvas.size / 2;
+      for (const [x, y] of pts) expect(Math.hypot(x - C, y - C)).toBeLessThan(C);
+      // The middle of the right side sits inside the full width (the pinch).
+      expect(pts[0]![0]).toBeLessThan(cx + w / 2);
+      expect(pts[0]![1]).toBeCloseTo(cy);
+    });
+
     it('eyes-only expressions: happy closes the eyes (^^), surprised opens them wide, worried slants the lids outward', () => {
       const happy = computeFace(spec, state('happy', spec.defaults));
       expect(happy.layers.closedArcs.opacity).toBe(1);
@@ -87,18 +107,18 @@ describe('computeFace', () => {
         const v = computeFace(spec, state(mode, spec.defaults));
         expect(v.mouth.opacity, mode).toBe(0);
         expect(v.brows.map(b => b.opacity), mode).toEqual([0, 0]);
-        expect(v.layers.tongue.opacity, mode).toBe(0);
+        expect(v.layers.tongue.opacity, mode).toBe(mode === 'playful' ? 1 : 0); // the tongue stays as an extra
         expect(v.layers.closedArcs.mouth, mode).toBe(false);
       }
       expect(computeFace(spec, state('content', neon)).layers.closedArcs.mouth).toBe(true);
     });
 
-    it('shows the tongue only in playful, and never without a mouth', () => {
+    it('shows the tongue only in playful, with or without a mouth', () => {
       for (const mode of ALL_MODES) {
         const v = computeFace(spec, state(mode, neon));
         expect(v.layers.tongue.opacity, mode).toBe(mode === 'playful' ? 1 : 0);
       }
-      expect(computeFace(spec, state('playful', { ...neon, mouth: 'never' })).layers.tongue.opacity).toBe(0);
+      expect(computeFace(spec, state('playful', { ...neon, mouth: 'never' })).layers.tongue.opacity).toBe(1);
     });
 
     it('closed eyes and mouth use the eye style ink (white in white/iris)', () => {

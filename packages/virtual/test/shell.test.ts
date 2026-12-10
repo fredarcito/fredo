@@ -132,6 +132,7 @@ describe('circle of eyes when small', () => {
     shell.showView({ root: 'a', elements: { a: { type: 'title', props: { text: 'Hola' }, children: [] } } });
     expect(host.classList.contains('fredo-eyes-only')).toBe(true);
     expect(document.getElementById('fredo-eyes-only')?.textContent).toContain('[data-fredo-pod]');
+    expect(document.getElementById('fredo-eyes-only')?.textContent).toContain('.fredo-eyes-only [data-part="head"]');
     shell.close();
     expect(host.classList.contains('fredo-eyes-only')).toBe(false);
     shell.setModules([{ id: 'a', name: 'A', view: { root: 'a', elements: { a: { type: 'title', props: { text: 'A' }, children: [] } } } }]);

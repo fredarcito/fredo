@@ -24,7 +24,7 @@ export function* allStyles(): Generator<FaceStyle> {
   for (const eyes of EYE_STYLES)
     for (const brows of BROW_STYLES)
       for (const mouth of MOUTH_MODES)
-        for (const shine of [false, true]) yield { eyes, brows, mouth, shine };
+        for (const shine of [false, true]) for (const head of [false, true]) yield { eyes, brows, mouth, shine, head };
 }
 
 export function state(mode: Mode, style: FaceStyle, extra: Partial<FaceState> = {}): FaceState {

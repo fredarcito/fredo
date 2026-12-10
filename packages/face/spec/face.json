@@ -80,6 +80,7 @@
         { "prop": "opacity", "ms": 200, "easing": "ease", "delayMs": 160 }
       ],
       "blush": [{ "prop": "opacity", "ms": 400, "easing": "ease" }],
+      "head": [{ "prop": "opacity", "ms": 300, "easing": "ease" }],
       "accent": [{ "prop": "fill", "ms": 500, "easing": "ease" }]
     },
     "rise": {
@@ -240,7 +241,7 @@
     },
     "mouthShapes": { "crescent": { "ellipse": [62,48], "edgePct": 97 } }
   },
-  "defaults": { "eyes": "neon", "brows": "none", "mouth": "never", "shine": false },
+  "defaults": { "eyes": "neon", "brows": "none", "mouth": "never", "shine": false, "head": true },
   "connection": {
     "offline": { "emotion": "sleepy", "opacity": 0.5, "gaze": false, "idle": false },
     "online": { "react": "surprised", "back": "neutral" }
@@ -923,6 +924,12 @@
       "radius": [2,2,10,10],
       "origin": [50,0],
       "fill": { "kind": "linear", "angle": 180, "stops": [{ "color": "#FF8FA8", "at": 0 },{ "color": "#F0607F", "at": 100 }] }
+    },
+    "head": {
+      "$comment": "Soft head behind the eyes at rest (design/referencia-cara-reposo.png). Flat: a subtle top-to-bottom fill and a thin rim, no glow.",
+      "cx": 202, "cy": 188, "w": 296, "h": 236, "n": 2.8, "pinch": 0.05,
+      "fill": { "kind": "linear", "angle": 180, "stops": [{ "color": "#1E252E", "at": 0 }, { "color": "#0D1015", "at": 100 }] },
+      "stroke": { "color": "#2A323C", "width": 1.5 }
     },
     "blush": {
       "enabled": false,

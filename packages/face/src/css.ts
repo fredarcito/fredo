@@ -296,6 +296,9 @@ export function visualToStyles(spec: FaceSpec, v: FaceVisual): Styles {
     opacity: lv.sparks.opacity, transform: `scale(${lv.sparks.scale})`, transformOrigin: origin(L.sparks.origin),
     transition: transition(spec, lv.sparks.transition),
   };
+  s.head = {
+    position: 'absolute', left: '0px', top: '0px', opacity: lv.head.opacity, transition: transition(spec, lv.head.transition),
+  };
   L.blush.x.forEach((x, i) => {
     s[`blush${sides[i]}`] = {
       position: 'absolute', left: `${x}px`, top: `${L.blush.y}px`, width: `${L.blush.w}px`, height: `${L.blush.h}px`,

@@ -115,7 +115,7 @@ export interface MotionSpec {
   hiddenEyeScale: number;
   transitions: Record<
     | 'eye' | 'lid' | 'lowLid' | 'pupil' | 'highlight' | 'brow' | 'mouth' | 'face'
-    | 'closedArcs' | 'stars' | 'gears' | 'sparks' | 'tongue' | 'blush' | 'accent',
+    | 'closedArcs' | 'stars' | 'gears' | 'sparks' | 'tongue' | 'blush' | 'accent' | 'head',
     Transition[]
   >;
   rise: RiseMotion;
@@ -201,6 +201,8 @@ export interface FaceStyle {
   brows: BrowStyle;
   mouth: MouthMode;
   shine: boolean;
+  /** The soft head shape behind the eyes, at rest (design/referencia-cara-reposo.png). */
+  head: boolean;
 }
 
 // ── Emotions ─────────────────────────────────────────────────────────────────
@@ -456,6 +458,10 @@ export interface LayersSpec {
   };
   tongue: Rect & { radius: [number, number, number, number]; origin: Pair; fill: LinearGradient };
   blush: { enabled: boolean; x: Pair; y: number; w: number; h: number; fill: RadialGradient };
+  /** A rounded square with slightly pinched sides behind the eyes: a superellipse
+   *  |x/(w/2)|^n + |y/(h/2)|^n = 1 whose radius shrinks by `pinch` at the middle
+   *  of each side. Shown in emotions only, when the head style is on. */
+  head: { cx: number; cy: number; w: number; h: number; n: number; pinch: number; fill: LinearGradient; stroke: { color: Hex; width: number } };
 }
 
 export interface LidPartSpec {
@@ -651,6 +657,7 @@ export interface FaceVisual {
     gears: LayerVisual;
     tongue: LayerVisual;
     blush: Visibility;
+    head: Visibility;
   };
   components: Record<ComponentKind, ComponentVisual>;
 }

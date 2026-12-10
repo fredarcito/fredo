@@ -3,6 +3,7 @@
 // animate through the CSS transitions carried in those styles.
 
 import { animation, easing, fontStack, gradient, keyframesCss, textStyle, visualToStyles, type StyleObject } from './css.ts';
+import { headPath } from './compute.ts';
 import { t } from './i18n.ts';
 import type { ButtonElement, ComponentKind, ExpandSpec, FaceSpec, FaceVisual, Locale, Pair, StrokeDraw } from './types.ts';
 import { COMPONENTS } from './types.ts';
@@ -108,6 +109,7 @@ export class DomRenderer {
 
     // ── Face (everything that moves with the head) ──
     const face = this.track('face', h('div', this.screen));
+    this.buildHead(face, id);
     this.track('blushL', h('div', face));
     this.track('blushR', h('div', face));
     this.track('browL', h('div', face));
@@ -166,6 +168,19 @@ export class DomRenderer {
       this.resize = new ResizeObserver(fit);
       this.resize.observe(container);
     }
+  }
+
+  private buildHead(parent: HTMLElement, id: number): void {
+    const L = this.spec.layers.head;
+    const size = this.spec.canvas.size;
+    const svg = this.track('head', s('svg', parent, { width: size, height: size, viewBox: `0 0 ${size} ${size}`, 'aria-hidden': 'true' }));
+    // CSS angle → SVG gradient vector (180° = top to bottom).
+    const rad = (L.fill.angle * Math.PI) / 180;
+    const dx = Math.sin(rad) / 2;
+    const dy = -Math.cos(rad) / 2;
+    const grad = s('linearGradient', s('defs', svg), { id: `fredo-head-${id}`, x1: 0.5 - dx, y1: 0.5 - dy, x2: 0.5 + dx, y2: 0.5 + dy });
+    for (const st of L.fill.stops) s('stop', grad, { offset: st.at / 100, 'stop-color': st.color });
+    s('path', svg, { d: headPath(L), fill: `url(#fredo-head-${id})`, stroke: L.stroke.color, 'stroke-width': L.stroke.width });
   }
 
   private buildStars(parent: HTMLElement, id: number): void {

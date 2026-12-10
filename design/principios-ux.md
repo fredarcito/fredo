@@ -32,11 +32,16 @@ que un reloj en la muñeca. Por eso la legibilidad pesa todavía más.
 11. **Sin vibración.** La placa no vibra: los avisos se marcan con reacciones
     de la cara y, más adelante, sonido.
 
-## El personaje: solo ojos
+## El personaje: ojos sobre una cabeza suave
 
-Fredo es solo ojos, en reposo y en las apps: sin boca, cejas ni rubor
-(`defaults` de `face.json`: cejas `none`, boca `never`; el estilo con boca y
-cejas sigue disponible como opción). Las emociones se leen en los ojos:
+Fredo es solo ojos: sin boca, cejas ni rubor (`defaults` de `face.json`:
+cejas `none`, boca `never`; el estilo con boca y cejas sigue disponible como
+opción). En reposo, los ojos van sobre una cabeza suave
+(`referencia-cara-reposo.png`, `layers.head`): un cuadrado muy redondeado con
+los lados apenas hundidos, relleno oscuro con un degradé suave y un borde
+fino, sin brillo. Al achicarse (apps, dial) la cabeza se desvanece y queda el
+círculo de ojos. La lengua, las chispas y los engranajes quedan como extras
+para momentos puntuales (la lengua asoma en playful). Las emociones se leen en los ojos:
 párpados, ^^ (sin la sonrisita de abajo), estrellas, engranajes. Ajustes para
 leerse sin boca: happy cierra los ojos (^^, igual que content por ahora),
 surprised abre mucho los ojos con pupilas normales, y worried inclina los
