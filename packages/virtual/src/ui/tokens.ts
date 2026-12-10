@@ -59,6 +59,33 @@ export const TOKENS = {
     closeMs: 420,
     snapMs: 260,
     longPressMs: 600,
+    /** Elements rise into place like the face's components (face.json motion.rise). */
+    rise: {
+      offset: spec.motion.rise.offset, // 18
+      opacityMs: spec.motion.rise.opacity.ms, // 280
+      moveMs: spec.motion.rise.move.ms, // 560
+      firstDelayMs: 300, // list title riseDelayMs
+      staggerMs: 90, // list rows staggerMs
+      maxDelayMs: 900,
+    },
+    /** Numbers count up and sparklines draw in. */
+    countMs: 700,
+    drawMs: 700,
+  },
+  view: {
+    /** Fredo stays above a view: the face shrinks to this scale… */
+    faceScale: 0.3,
+    /** …with its eyes centered at this height (like the list component's eyes, y 34–70). */
+    eyesY: 50,
+    /** Where the eyes sit in the neutral face (center of the eye boxes, y 136 + 98 / 2). */
+    neutralEyesY: 185,
+    /** Content stays below this line: under the small face and its round
+     *  background (center 202 − 147 = 55, radius 202 × 0.3 ≈ 61 → bottom ≈ 116). */
+    contentTop: 118,
+    /** The content's center moves down by this much to make room. */
+    contentShift: 26,
+    /** The small face looks down at the content (gaze y, -1..1). */
+    gazeY: 0.6,
   },
   dial: {
     /** The face shrinks to this scale in the middle of the dial. */

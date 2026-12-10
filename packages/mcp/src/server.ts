@@ -179,14 +179,15 @@ export function createFredoMcpServer(options: FredoMcpOptions = {}): McpServer {
         "Compose a small screen (a view) from Fredo's catalog and show it on the user's desk robot. It stays until the next message or until the user long-presses it.",
         'The view is checked against the catalog; if it is invalid, the error lists what to fix: correct the view and call again.',
         'To keep it as an app in the robot\'s dial, call fredo_save_module with the same view.',
+        'Optional mood: an emotion Fredo shows before the view and keeps in the small face above it (e.g. playful for a joke, worried for an alert). Default: happy if a delta goes up, worried if one goes down, else neutral.',
         '',
         catalogPrompt(),
       ].join('\n'),
-      inputSchema: { view: ViewShape },
+      inputSchema: { view: ViewShape, mood: MESSAGES.view.shape.mood },
     },
     async args => {
       try {
-        return delivered(await fredo.view({ view: args.view, source: source() }));
+        return delivered(await fredo.view({ view: args.view, ...(args.mood && { mood: args.mood }), source: source() }));
       } catch (err) {
         return failure(err, 'view');
       }
@@ -203,6 +204,7 @@ export function createFredoMcpServer(options: FredoMcpOptions = {}): McpServer {
         name: z.string().min(1).max(24).describe('Shown under the app in the dial.'),
         icon: z.string().optional().describe('Lucide icon name in kebab-case, e.g. "cloud-rain".'),
         monogram: z.string().min(1).max(2).optional().describe('One or two letters, used when there is no icon.'),
+        mood: MESSAGES.view.shape.mood,
         id: z.string().optional().describe('Default: made from the name. Same id replaces.'),
         view: ViewShape,
       },

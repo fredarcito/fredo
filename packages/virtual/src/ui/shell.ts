@@ -9,8 +9,10 @@
 // The face shrinks to the middle of the dial; views open from the eyes and
 // close back into them. Styles and timings: PROVISORIO (tokens.ts).
 
+import type { Emotion } from '@fredo/face';
 import { angleAt, itemAngle, itemLook, pointAt, selectedIndex, slotDeg } from './dial-math.ts';
-import { css, fitToCircle, iconSvg, monogram, renderView, type ViewLike } from './render.ts';
+import { viewMood } from './mood.ts';
+import { animateIn, css, fitToCircle, iconSvg, monogram, renderView, type ViewLike } from './render.ts';
 import { TOKENS } from './tokens.ts';
 
 export type Screen = 'face' | 'dial' | 'app' | 'view';
@@ -21,7 +23,14 @@ export interface AppLike {
   name: string;
   icon?: string | undefined;
   monogram?: string | undefined;
+  mood?: Emotion | undefined;
   view: ViewLike;
+}
+
+/** What the shell asks of the face while a view is open (the Face in the app). */
+export interface FaceHooks {
+  show(mode: Emotion): void;
+  gaze(x: number | null, y?: number): void;
 }
 
 export interface ShellOptions {
@@ -36,6 +45,8 @@ export interface ShellOptions {
   onDismissView?: () => void;
   /** Called on every screen change. */
   onScreen?: (screen: Screen) => void;
+  /** The face, to set its mood for an app and point its eyes at the content. */
+  face?: FaceHooks;
 }
 
 const T = TOKENS;
@@ -142,7 +153,7 @@ export class Shell {
     if (this.screen !== 'face' || this.apps.length === 0) return false;
     if (this.opts.canOpenDial && !this.opts.canOpenDial()) return false;
     this.go('dial');
-    css(this.faceHost, { transform: `scale(${T.dial.faceScale})`, opacity: '1', pointerEvents: 'none' });
+    css(this.faceHost, { transform: `scale(${T.dial.faceScale})`, opacity: '1', pointerEvents: 'none', zIndex: '' });
     css(this.dialLayer, { opacity: '1', pointerEvents: 'auto' });
     this.layoutDial();
     return true;
@@ -154,6 +165,7 @@ export class Shell {
     if (this.screen !== 'dial' || !app) return false;
     this.rotateTo(i);
     this.go('app');
+    this.opts.face?.show(viewMood(app.view, app.mood));
     this.showContent(app.view);
     return true;
   }
@@ -166,15 +178,19 @@ export class Shell {
 
   /** Back to the face, animated. */
   close(): void {
-    if (this.screen === 'face') return;
+    const was = this.screen;
+    if (was === 'face') return;
     this.go('face');
+    if (was === 'app' || was === 'view') this.opts.face?.gaze(null);
+    // An app's mood is the shell's; a view's mood is the robot's to undo.
+    if (was === 'app') this.opts.face?.show('neutral');
     clearTimeout(this.closeTimer);
     css(this.viewLayer, {
       transition: `clip-path ${T.motion.closeMs}ms ${T.motion.ease}, opacity ${T.motion.closeMs}ms ${T.motion.ease}`,
       clipPath: `circle(0px at ${EYES_AT})`, opacity: '0', pointerEvents: 'none',
     });
     css(this.dialLayer, { opacity: '0', pointerEvents: 'none' });
-    css(this.faceHost, { transform: 'none', opacity: '1', pointerEvents: '' });
+    css(this.faceHost, { transform: 'none', opacity: '1', pointerEvents: '', zIndex: '' });
     this.closeTimer = setTimeout(() => this.viewLayer.replaceChildren(), T.motion.closeMs);
   }
 
@@ -193,9 +209,14 @@ export class Shell {
     clearTimeout(this.closeTimer);
     const el = renderView(view, this.opts.locale !== undefined ? { locale: this.opts.locale } : {});
     this.viewLayer.replaceChildren(el);
-    requestAnimationFrame(() => fitToCircle(el));
-    // From the eyes: the face sinks into them while the view grows out.
-    css(this.faceHost, { transform: 'scale(0.12)', opacity: '0', pointerEvents: 'none' });
+    requestAnimationFrame(() => {
+      fitToCircle(el);
+      animateIn(el);
+    });
+    // From the eyes: the view grows out of them while Fredo moves up, small,
+    // and keeps watching the content.
+    css(this.faceHost, { transform: this.miniFace(), opacity: '1', pointerEvents: 'none', zIndex: '4' });
+    this.opts.face?.gaze(0, T.view.gazeY);
     css(this.dialLayer, { opacity: '0', pointerEvents: 'none' });
     css(this.viewLayer, { transition: 'none', clipPath: `circle(18px at ${EYES_AT})`, opacity: '0', pointerEvents: 'auto' });
     void this.viewLayer.offsetWidth; // start the transition from the eyes
@@ -203,6 +224,14 @@ export class Shell {
       transition: `clip-path ${T.motion.openMs}ms ${T.motion.spring}, opacity 200ms ${T.motion.ease}`,
       clipPath: `circle(${T.canvas}px at ${EYES_AT})`, opacity: '1',
     });
+  }
+
+  /** The face's transform above a view: small, with its eyes at TOKENS.view.eyesY. */
+  private miniFace(): string {
+    const { faceScale: s, eyesY, neutralEyesY } = T.view;
+    const k = this.opts.size / T.canvas;
+    const eyes = C + (neutralEyesY - C) * s; // where the eyes land after scaling around the center
+    return `translateY(${((eyesY - eyes) * k).toFixed(1)}px) scale(${s})`;
   }
 
   // ── Dial ────────────────────────────────────────────────────────────────────

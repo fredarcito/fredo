@@ -321,6 +321,23 @@
             "elements"
           ],
           "description": "A Fredo view (see the fredo://catalog resource or fredo_view's description)."
+        },
+        "mood": {
+          "description": "Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
+          "type": "string",
+          "enum": [
+            "neutral",
+            "content",
+            "starry",
+            "smug",
+            "happy",
+            "playful",
+            "curious",
+            "worried",
+            "surprised",
+            "sleepy",
+            "angry"
+          ]
         }
       },
       "required": [
@@ -750,6 +767,23 @@
               "additionalProperties": false,
               "description": "A Fredo view (see the fredo://catalog resource or fredo_view's description)."
             },
+            "mood": {
+              "description": "Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
+              "type": "string",
+              "enum": [
+                "neutral",
+                "content",
+                "starry",
+                "smug",
+                "happy",
+                "playful",
+                "curious",
+                "worried",
+                "surprised",
+                "sleepy",
+                "angry"
+              ]
+            },
             "type": {
               "type": "string",
               "const": "view"
@@ -804,6 +838,23 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 2
+                  },
+                  "mood": {
+                    "description": "Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
+                    "type": "string",
+                    "enum": [
+                      "neutral",
+                      "content",
+                      "starry",
+                      "smug",
+                      "happy",
+                      "playful",
+                      "curious",
+                      "worried",
+                      "surprised",
+                      "sleepy",
+                      "angry"
+                    ]
                   },
                   "view": {
                     "type": "object",
@@ -1058,6 +1109,23 @@
           "minLength": 1,
           "maxLength": 2
         },
+        "mood": {
+          "description": "Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
+          "type": "string",
+          "enum": [
+            "neutral",
+            "content",
+            "starry",
+            "smug",
+            "happy",
+            "playful",
+            "curious",
+            "worried",
+            "surprised",
+            "sleepy",
+            "angry"
+          ]
+        },
         "view": {
           "type": "object",
           "properties": {
@@ -1133,6 +1201,23 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 2
+        },
+        "mood": {
+          "description": "Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
+          "type": "string",
+          "enum": [
+            "neutral",
+            "content",
+            "starry",
+            "smug",
+            "happy",
+            "playful",
+            "curious",
+            "worried",
+            "surprised",
+            "sleepy",
+            "angry"
+          ]
         },
         "view": {
           "type": "object",
@@ -1225,6 +1310,23 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 2
+              },
+              "mood": {
+                "description": "Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
+                "type": "string",
+                "enum": [
+                  "neutral",
+                  "content",
+                  "starry",
+                  "smug",
+                  "happy",
+                  "playful",
+                  "curious",
+                  "worried",
+                  "surprised",
+                  "sleepy",
+                  "angry"
+                ]
               },
               "view": {
                 "type": "object",

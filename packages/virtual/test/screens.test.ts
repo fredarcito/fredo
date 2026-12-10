@@ -81,29 +81,57 @@ describe('VirtualRobot screens (experimental)', () => {
     expect(face.calls.at(-1)).toEqual(['show', 'card', { title: 'Build listo' }]);
   });
 
-  it('puts the face back to neutral behind a view that replaces a component', () => {
-    robot.handle(cmd('ring', { value: 0.4 }));
+  it("shows the view's mood: the agent's, or one read from its deltas", () => {
+    robot.handle(cmd('view', { view, mood: 'playful' }));
+    expect(face.calls.at(-1)).toEqual(['show', 'playful']);
+    const up = { root: 'd', elements: { d: { type: 'delta', props: { value: 2.4 } } } };
+    robot.handle(cmd('view', { view: up }));
+    expect(face.calls.at(-1)).toEqual(['show', 'happy']);
+    const down = { root: 'd', elements: { d: { type: 'delta', props: { value: -1 } } } };
+    robot.handle(cmd('view', { view: down }));
+    expect(face.calls.at(-1)).toEqual(['show', 'worried']);
     robot.handle(cmd('view', { view }));
     expect(face.calls.at(-1)).toEqual(['show', 'neutral']);
-    face.calls = [];
-    robot.handle(cmd('view', { view }));
-    expect(face.calls).toEqual([]);
   });
 
-  it('closes a view on clear without replaying the neutral face', () => {
-    robot.handle(cmd('view', { view }));
-    face.calls = [];
+  it('goes back to the neutral face when a view is cleared', () => {
+    robot.handle(cmd('view', { view, mood: 'happy' }));
     robot.handle(cmd('clear', {}));
     expect(screens.current).toBe('face');
-    expect(face.calls).toEqual([]);
+    expect(face.calls.at(-1)).toEqual(['show', 'neutral']);
     expect(robot.resting).toBe(true);
   });
 
-  it('forgets a view the user dismissed with a long press', () => {
-    robot.handle(cmd('view', { view }));
+  it('beats the mood at full size before opening the view, unless a view is already open', () => {
+    const beating = new VirtualRobot(face, e => sent.push(e), 0, screens, 820);
+    beating.handle(cmd('view', { view, mood: 'playful' }));
+    expect(face.calls.at(-1)).toEqual(['show', 'playful']);
+    expect(screens.views).toHaveLength(0);
+    vi.advanceTimersByTime(819);
+    expect(screens.views).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    expect(screens.views).toHaveLength(1);
+    // Already showing a view: the next one replaces it right away.
+    beating.handle(cmd('view', { view, mood: 'happy' }));
+    expect(screens.views).toHaveLength(2);
+    beating.destroy();
+  });
+
+  it('a message during the beat cancels the view', () => {
+    const beating = new VirtualRobot(face, e => sent.push(e), 0, screens, 820);
+    beating.handle(cmd('view', { view }));
+    beating.handle(cmd('show', { title: 'Build listo' }));
+    vi.advanceTimersByTime(2000);
+    expect(screens.views).toHaveLength(0);
+    beating.destroy();
+  });
+
+  it('forgets a view the user dismissed, back to the neutral face', () => {
+    robot.handle(cmd('view', { view, mood: 'playful' }));
     robot.dismissView();
     expect(robot.showing).toBeNull();
     expect(robot.resting).toBe(true);
+    expect(face.calls.at(-1)).toEqual(['show', 'neutral']);
   });
 
   it('leaves the dial or an app when a message arrives', () => {

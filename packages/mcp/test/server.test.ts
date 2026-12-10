@@ -105,9 +105,9 @@ describe('@fredo/mcp views and modules (experimental)', () => {
 
   it('shows a valid view', async () => {
     const r = await connect();
-    const res = await client.callTool({ name: 'fredo_view', arguments: { view } });
+    const res = await client.callTool({ name: 'fredo_view', arguments: { view, mood: 'playful' } });
     expect(textOf(res)).toMatch(/^Shown on Fredo/);
-    expect(await r.next()).toMatchObject({ type: 'view', source: 'claude-code', view });
+    expect(await r.next()).toMatchObject({ type: 'view', source: 'claude-code', view, mood: 'playful' });
   });
 
   it('returns what to fix when the view is invalid', async () => {

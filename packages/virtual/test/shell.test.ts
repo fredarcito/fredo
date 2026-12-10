@@ -102,4 +102,22 @@ describe('Shell gestures (experimental)', () => {
     fire('pointerup', 202, 230);
     expect(shell.current).toBe('app');
   });
+
+  it('keeps Fredo small above an app, in the mood of the app, looking at it', () => {
+    const calls: unknown[][] = [];
+    const face = { show: (m: string) => void calls.push(['show', m]), gaze: (...a: unknown[]) => void calls.push(['gaze', ...a]) };
+    shell.destroy();
+    document.body.innerHTML = '<div id="face"></div>';
+    const host = document.getElementById('face')!;
+    shell = new Shell({ faceHost: host, size: 404, face });
+    shell.setModules([{ id: 'up', name: 'Up', mood: 'starry', view }]);
+    shell.openDial();
+    shell.openApp(0);
+    expect(calls).toEqual([['show', 'starry'], ['gaze', 0, TOKENS.view.gazeY]]);
+    expect(host.style.transform).toMatch(/translateY\(-\d+(\.\d)?px\) scale\(0\.3\)/);
+    expect(host.style.opacity).toBe('1');
+    shell.close();
+    expect(calls.slice(2)).toEqual([['gaze', null], ['show', 'neutral']]);
+    expect(host.style.transform).toBe('none');
+  });
 });

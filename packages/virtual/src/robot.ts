@@ -6,6 +6,7 @@ import type { Face } from '@fredo/face';
 import type { RobotCommand, RobotEvent } from '@fredo/protocol';
 import type { AppLike, Screen } from './ui/shell.ts';
 import type { ViewLike } from './ui/render.ts';
+import { viewMood } from './ui/mood.ts';
 
 /** The part of Face the robot drives (a fake in tests). */
 export type FaceLike = Pick<Face, 'show' | 'update' | 'react' | 'setConnected'>;
@@ -33,16 +34,21 @@ export class VirtualRobot {
   private hold: ReturnType<typeof setTimeout> | undefined;
   private held: RobotCommand[] = [];
   private readonly screens: ScreensLike | undefined;
+  private readonly beatMs: number;
 
   /**
    * @param reactionMs How long the answer reaction lasts (squash + react hold
    *   from face.json). Commands that arrive meanwhile wait, so the reaction is seen.
+   * @param screens The dial and views around the face (EXPERIMENTAL).
+   * @param beatMs How long the emotion beat before a view lasts (squash + beat
+   *   hold from face.json), as before a component.
    */
-  constructor(face: FaceLike, send: (event: RobotEvent) => void, reactionMs = 0, screens?: ScreensLike) {
+  constructor(face: FaceLike, send: (event: RobotEvent) => void, reactionMs = 0, screens?: ScreensLike, beatMs = 0) {
     this.face = face;
     this.send = send;
     this.reactionMs = reactionMs;
     this.screens = screens;
+    this.beatMs = beatMs;
   }
 
   /** Nothing from the hub on screen: the user may open the dial. */
@@ -71,7 +77,6 @@ export class VirtualRobot {
       return;
     }
     const same = this.current?.type === cmd.type;
-    const before = this.current?.type;
     this.stopTimers();
     this.current = { type: cmd.type, id: cmd.id };
     // A new message takes the screen: leave the dial, an app or a view.
@@ -104,7 +109,7 @@ export class VirtualRobot {
         return;
       }
       case 'record': {
-        if (cmd.action === 'stop') return this.rest(before === 'view');
+        if (cmd.action === 'stop') return this.rest();
         let elapsed = 0;
         this.face.show('rec', { elapsed });
         this.ticker = setInterval(() => this.face.update('rec', { elapsed: ++elapsed }), TICK_MS);
@@ -127,18 +132,29 @@ export class VirtualRobot {
         else this.face.show(cmd.emotion);
         return;
       case 'clear':
-        return this.rest(before === 'view');
-      case 'view':
-        // The face waits neutral behind the view, so closing it shows a resting face.
-        if (before !== undefined && before !== 'view') this.face.show('neutral');
-        this.screens?.showView(cmd.view);
+        return this.rest();
+      case 'view': {
+        // A beat of the view's mood first, at full size (as before a component);
+        // then the view opens and the small face above it keeps the mood.
+        this.face.show(viewMood(cmd.view, cmd.mood));
+        const open = this.screens?.current;
+        if (open === 'app' || open === 'view' || this.beatMs === 0) {
+          this.screens?.showView(cmd.view);
+          return;
+        }
+        this.screens?.close();
+        this.timer = setTimeout(() => this.screens?.showView(cmd.view), this.beatMs);
         return;
+      }
     }
   }
 
   /** The user long-pressed a view an agent sent: back to the resting face. */
   dismissView(): void {
-    if (this.current?.type === 'view') this.current = null;
+    if (this.current?.type !== 'view') return;
+    this.stopTimers();
+    this.current = null;
+    this.face.show('neutral');
   }
 
   /**
@@ -190,12 +206,12 @@ export class VirtualRobot {
     this.held = [];
   }
 
-  /** Back to the resting face. After a view the face is already neutral behind it. */
-  private rest(fromView = this.current?.type === 'view'): void {
+  /** Back to the resting face. */
+  private rest(): void {
     this.stopTimers();
     this.current = null;
     this.screens?.close();
-    if (!fromView) this.face.show('neutral');
+    this.face.show('neutral');
   }
 
   private startShowTimer(): void {

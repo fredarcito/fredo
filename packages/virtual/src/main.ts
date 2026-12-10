@@ -27,14 +27,16 @@ const face = new Face(host, {
 
 const socket = new ReconnectingWebSocket(hubUrl);
 const reactionMs = face.spec.motion.squash.ms + face.spec.motion.react.holdMs;
+const beatMs = face.spec.motion.squash.ms + face.spec.motion.beat.holdMs;
 const shell = new Shell({
   faceHost: host,
   size: SIZE,
   locale,
+  face,
   canOpenDial: () => robot?.resting ?? false,
   onDismissView: () => robot?.dismissView(),
 });
-robot = new VirtualRobot(face, event => socket.send(JSON.stringify(event)), reactionMs, shell);
+robot = new VirtualRobot(face, event => socket.send(JSON.stringify(event)), reactionMs, shell, beatMs);
 shell.stage.focus();
 
 // Offline until the hub answers.

@@ -101,8 +101,12 @@ export const ViewSpec = ViewShape.superRefine((input, ctx) => {
   for (const issue of result.issues) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
 });
 
+const mood = emotion
+  .optional()
+  .describe("Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).");
+
 export const ViewMessage = z
-  .object({ source, view: ViewSpec })
+  .object({ source, view: ViewSpec, mood })
   .describe('EXPERIMENTAL. Show a view. It stays until the next message, a clear, or a long press on the robot.');
 
 const moduleId = z
@@ -120,6 +124,7 @@ export const ModuleInput = z
       .optional()
       .describe('Lucide icon name for the dial, e.g. "bitcoin".'),
     monogram: z.string().min(1).max(2).optional().describe('One or two letters, used when there is no icon.'),
+    mood,
     view: ViewSpec,
   })
   .describe('EXPERIMENTAL. A saved view: an app in the dial.');
