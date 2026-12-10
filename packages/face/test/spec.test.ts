@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import { defaultSpec as spec } from '../src/spec.ts';
+import { COMPONENTS, EMOTIONS, EYE_STYLES } from '../src/types.ts';
+
+const HEX = /^#[0-9A-F]{6}$/;
+
+function walk(v: unknown, path: string, visit: (path: string, v: unknown) => void): void {
+  visit(path, v);
+  if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`, visit));
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`, visit);
+}
+
+describe('face.json', () => {
+  it('has every emotion, component and eye style', () => {
+    expect(Object.keys(spec.emotions).sort()).toEqual([...EMOTIONS].sort());
+    expect(Object.keys(spec.components).sort()).toEqual([...COMPONENTS].sort());
+    expect(Object.keys(spec.styles.eyes).sort()).toEqual([...EYE_STYLES].sort());
+  });
+
+  it('is plain data: finite numbers, uppercase hex colors, no CSS strings', () => {
+    walk(spec, 'spec', (path, v) => {
+      if (typeof v === 'number') expect(Number.isFinite(v), path).toBe(true);
+      if (typeof v === 'string' && !path.startsWith('spec.$comment') && !path.includes('typography')) {
+        if (v.startsWith('#')) expect(v, path).toMatch(HEX);
+        expect(v, path).not.toMatch(/px|deg|rgba|gradient|cubic-bezier|solid|calc\(/);
+      }
+    });
+  });
+
+  it('uses the approved defaults: neon, arch brows, mouth always, no shine', () => {
+    expect(spec.defaults).toEqual({ eyes: 'neon', brows: 'arch', mouth: 'always', shine: false });
+  });
+
+  it('keeps the spring curve and squash from the prototype', () => {
+    expect(spec.motion.easings.spring).toEqual([0.34, 1.28, 0.64, 1]);
+    expect(spec.motion.squash).toEqual({ scale: [1.16, 0.78], ms: 120 });
+  });
+
+  it('gives every component a beat emotion that exists', () => {
+    for (const c of COMPONENTS) expect(EMOTIONS).toContain(spec.components[c].beat);
+  });
+
+  it('uses flat colors for the ask buttons', () => {
+    const [no, yes] = spec.components.ask.eyes;
+    expect(no.fill).toBe('#F2777C');
+    expect(yes.fill).toBe('#5BD39A');
+    expect(no.shadow).toBeUndefined();
+    expect(yes.shadow).toBeUndefined();
+  });
+});
