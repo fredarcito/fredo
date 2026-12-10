@@ -138,13 +138,13 @@ describe('computeFace', () => {
       expect(rec.texts.map(t => t.text)).toEqual(['REC', '32:14']);
     });
   });
-  it('expands only the ask detail, and covers the buttons while open', () => {
+  it('expands the current component, and covers the ask buttons while open', () => {
     const open = computeFace(spec, state('ask', spec.defaults, { expanded: true }), SAMPLE_PROPS).components.ask;
     expect(open).toMatchObject({ active: true, expanded: true, interactive: false });
     const closed = computeFace(spec, state('ask', spec.defaults), SAMPLE_PROPS).components.ask;
     expect(closed).toMatchObject({ expanded: false, interactive: true });
     const elsewhere = computeFace(spec, state('card', spec.defaults, { expanded: true }), SAMPLE_PROPS).components;
     expect(elsewhere.ask.expanded).toBe(false);
-    expect(elsewhere.card.expanded).toBe(false);
+    expect(elsewhere.card.expanded).toBe(true);
   });
 });

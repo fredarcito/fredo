@@ -23,11 +23,12 @@ export interface DomRendererOptions {
   onExpand?: (open: boolean) => void;
 }
 
-/** DOM for a component's expandable text (ExpandSpec). */
+/** DOM for a component's expandable texts (ExpandSpec). */
 interface ExpandUi {
   kind: ComponentKind;
   spec: ExpandSpec;
-  text: HTMLElement;
+  /** One element per spec text ("rows" = the list's row host). */
+  sources: { id: string; el: HTMLElement }[];
   more: HTMLElement;
   panel: HTMLElement;
   full: HTMLElement;
@@ -289,8 +290,12 @@ export class DomRenderer {
 
   private buildExpand(kind: ComponentKind): void {
     const spec = this.spec.components[kind].expand;
-    const text = spec && this.texts.get(`${kind}.${spec.text}`);
-    if (!spec || !text) return;
+    if (!spec) return;
+    const sources = spec.texts.flatMap(id => {
+      const el = id === 'rows' ? this.rowHosts.get(kind) : this.texts.get(`${kind}.${id}`);
+      return el ? [{ id, el }] : [];
+    });
+    if (sources.length === 0) return;
     const { panel: p, motion: m } = spec;
     const ease = easing(this.spec, m.easing);
     const more = h('div', this.screen, {
@@ -312,13 +317,15 @@ export class DomRenderer {
       fontFamily: fontStack(this.spec, spec.hint.style.font), // the panel's own font would win otherwise
       marginTop: `${spec.hint.gap}px`, textAlign: 'center', whiteSpace: 'normal',
     });
-    const ui: ExpandUi = { kind, spec, text, more, panel, full, hint, open: false, hideTimer: undefined };
+    const ui: ExpandUi = { kind, spec, sources, more, panel, full, hint, open: false, hideTimer: undefined };
+    // A tap on a cut text opens the panel; on a whole text it falls through (e.g. closes a card).
     const open = (ev: Event) => {
+      if (!this.isExpandCut(ui)) return;
       ev.stopPropagation();
-      if (isCut(text)) this.opts.onExpand?.(true);
+      this.opts.onExpand?.(true);
     };
     more.addEventListener('click', open);
-    text.addEventListener('click', open);
+    for (const src of sources) src.el.addEventListener('click', open);
     panel.addEventListener('click', ev => {
       ev.stopPropagation();
       this.opts.onExpand?.(false);
@@ -326,28 +333,59 @@ export class DomRenderer {
     this.expands.push(ui);
   }
 
+  /** Elements whose overflow decides whether "See more" shows. */
+  private cutTargets(ui: ExpandUi): HTMLElement[] {
+    return ui.sources.flatMap(({ id, el }) =>
+      id === 'rows' ? (this.rows.get(ui.kind) ?? []).map(r => r.label) : [el]);
+  }
+
+  private isExpandCut(ui: ExpandUi): boolean {
+    return this.cutTargets(ui).some(isCut);
+  }
+
+  /** Full texts, one paragraph per source (rows: one line per item). */
+  private fillPanel(ui: ExpandUi): void {
+    ui.full.replaceChildren();
+    ui.sources.forEach(({ id, el }, i) => {
+      const text = id === 'rows'
+        ? (this.rows.get(ui.kind) ?? []).map(r => `${r.time.textContent ?? ''}  ${r.label.textContent ?? ''}`).join('\n')
+        : el.textContent ?? '';
+      if (!text) return;
+      h('div', ui.full, i > 0 && ui.full.childElementCount > 0 ? { marginTop: `${ui.spec.hint.gap}px` } : {}).textContent = text;
+    });
+  }
+
   /** "See more" under a cut text, and the full-text panel opening or closing. */
   private renderExpand(ui: ExpandUi, v: FaceVisual, styles: Record<string, StyleObject>): void {
     const cv = v.components[ui.kind];
-    const { text, more, panel, full, spec } = ui;
-    const cut = isCut(text);
-    text.style.cursor = cv.active && cut ? 'pointer' : '';
+    const { more, panel, full, spec } = ui;
+    const cut = cv.active && this.isExpandCut(ui);
+    for (const t of this.cutTargets(ui)) t.style.cursor = cut ? 'pointer' : '';
 
-    // The link follows the text's own rise (opacity, offset and timing).
-    const showMore = cv.active && !cv.expanded && cut;
+    // The link sits under the last text and follows its rise (opacity, offset and timing).
+    const last = ui.sources[ui.sources.length - 1]!;
+    const anchor = last.id === 'rows' ? this.rows.get(ui.kind)?.at(-1)?.el ?? last.el : last.el;
+    const anchorKey = last.id === 'rows' ? `${ui.kind}.row${(this.rows.get(ui.kind)?.length ?? 1) - 1}` : `${ui.kind}.${last.id}`;
+    const showMore = cut && !cv.expanded;
     more.style.display = showMore ? 'block' : 'none';
     if (showMore) {
-      const ts = styles[`${ui.kind}.${spec.text}`] ?? {};
-      more.style.top = `${text.offsetTop + text.offsetHeight + spec.more.gap}px`;
+      const ts = styles[anchorKey] ?? {};
+      more.style.top = `${offsetIn(anchor, this.screen).top + anchor.offsetHeight + spec.more.gap}px`;
       for (const k of ['opacity', 'transform', 'transition'] as const) {
         const value = ts[k];
         more.style[k] = value === undefined ? '' : String(value);
       }
     }
 
-    const box = () => ({ left: text.offsetLeft, top: text.offsetTop, width: text.offsetWidth, height: text.offsetHeight });
+    const box = () => ({ ...offsetIn(last.el, this.screen), width: last.el.offsetWidth, height: last.el.offsetHeight });
     const place = (b: { left: number; top: number; width: number; height: number }) =>
       Object.assign(panel.style, { left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` });
+
+    // The component's own texts hide behind the open panel (wider ones would peek out at its sides).
+    const hideTexts = cv.active && cv.expanded;
+    for (const [id, el] of this.texts) if (id.startsWith(`${ui.kind}.`)) el.style.visibility = hideTexts ? 'hidden' : '';
+    const rowHost = this.rowHosts.get(ui.kind);
+    if (rowHost) rowHost.style.visibility = hideTexts ? 'hidden' : '';
 
     if (!cv.active) {
       // Component gone: close at once.
@@ -360,7 +398,7 @@ export class DomRenderer {
     if (cv.expanded && !ui.open) {
       ui.open = true;
       clearTimeout(ui.hideTimer);
-      full.textContent = text.textContent;
+      this.fillPanel(ui);
       panel.scrollTop = 0;
       place(box());
       panel.style.display = 'block';
@@ -389,8 +427,9 @@ export class DomRenderer {
     while (rows.length > data.length) rows.pop()?.el.remove();
     while (rows.length < data.length) {
       const row = h('div', host);
-      const time = h('span', row, textStyle(this.spec, el.time));
-      const label = h('span', row, textStyle(this.spec, el.label));
+      const time = h('span', row, { ...textStyle(this.spec, el.time), flexShrink: '0' });
+      // minWidth 0 lets a long label shrink and end in "…" (maxLines).
+      const label = h('span', row, { ...textStyle(this.spec, el.label), minWidth: '0' });
       rows.push({ el: row, time, label });
       this.styled.set(`${kind}.row${rows.length - 1}`, row);
     }
@@ -438,6 +477,17 @@ export class DomRenderer {
 }
 
 /** The text overflows its clamp (maxLines: extra lines, or a single line cut). */
+/** Position of `el` relative to `root` (offsetParent chain). */
+function offsetIn(el: HTMLElement, root: HTMLElement): { left: number; top: number } {
+  let left = 0;
+  let top = 0;
+  for (let n: HTMLElement | null = el; n && n !== root; n = n.offsetParent as HTMLElement | null) {
+    left += n.offsetLeft;
+    top += n.offsetTop;
+  }
+  return { left, top };
+}
+
 function isCut(el: HTMLElement): boolean {
   return el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
 }

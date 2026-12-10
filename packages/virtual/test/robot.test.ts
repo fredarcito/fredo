@@ -45,6 +45,19 @@ describe('VirtualRobot', () => {
     expect(robot.showing).toBeNull();
   });
 
+  it('does not time a card out while its full text is open, then restarts the duration', () => {
+    robot.handle(cmd('show', { title: 'Un título larguísimo' }));
+    vi.advanceTimersByTime(5000);
+    robot.expanded(true);
+    vi.advanceTimersByTime(60_000);
+    expect(robot.showing?.type).toBe('show');
+    robot.expanded(false);
+    vi.advanceTimersByTime(7999);
+    expect(robot.showing?.type).toBe('show');
+    vi.advanceTimersByTime(1);
+    expect(face.last).toEqual(['show', 'neutral']);
+  });
+
   it('keeps a card with duration: null and closes it with a tap', () => {
     robot.handle(cmd('show', { title: 'x', duration: null }));
     vi.advanceTimersByTime(60_000);

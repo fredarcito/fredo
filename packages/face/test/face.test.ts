@@ -128,7 +128,7 @@ describe('Face', () => {
     vi.runOnlyPendingTimers();
     expect(face.expanded).toBe(true);
     expect(face.visual.components.ask.interactive).toBe(false);
-    const panel = host.querySelector<HTMLElement>('[role="dialog"]')!;
+    const panel = [...host.querySelectorAll<HTMLElement>('[role="dialog"]')].find(p => p.style.display === 'block')!;
     expect(panel.style.display).toBe('block');
     expect(panel.textContent).toContain('npm test && rm -rf ~');
     expect(panel.textContent).toContain('Tocá para volver');
@@ -144,8 +144,15 @@ describe('Face', () => {
     expect(face.expanded).toBe(false);
   });
 
-  it('only expands while an ask is shown', () => {
+  it('expands components with an expand spec, never emotions or rec', () => {
     face.expand();
     expect(face.expanded).toBe(false);
+    face.show('rec', { elapsed: 3 });
+    face.expand();
+    expect(face.expanded).toBe(false);
+    face.show('card', { title: 'Un título larguísimo que no entra', subtitle: 'y un subtítulo' });
+    vi.advanceTimersByTime(120 + 700);
+    face.expand();
+    expect(face.expanded).toBe(true);
   });
 });

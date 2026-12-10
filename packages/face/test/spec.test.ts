@@ -63,7 +63,7 @@ describe('face.json', () => {
   });
   it('lets the ask detail open in full (approved values)', () => {
     expect(spec.components.ask.expand).toMatchObject({
-      text: 'detail',
+      texts: ['detail'],
       more: { gap: 6, style: { size: 13 } },
       panel: { left: 66, right: 66, top: 70, bottom: 58, radius: 14, background: '#16181D' },
       motion: { ms: 320, easing: 'spring' },
@@ -75,6 +75,29 @@ describe('face.json', () => {
       expect(el.x).toBeGreaterThanOrEqual(p.left);
       expect(el.x + el.size).toBeLessThanOrEqual(spec.canvas.size - p.right);
       expect(el.y + el.size).toBeLessThanOrEqual(spec.canvas.size - p.bottom);
+    }
+  });
+  it('clamps every component text and lets the cut ones open in full', () => {
+    const style = (kind: 'card' | 'ring' | 'list' | 'focus', id: string) => {
+      const el = spec.components[kind].elements.find(e => e.kind === 'text' && e.id === id);
+      return el?.kind === 'text' ? el.style.maxLines : undefined;
+    };
+    expect(style('card', 'title')).toBe(1);
+    expect(style('card', 'subtitle')).toBe(2);
+    expect(style('ring', 'label')).toBe(2);
+    expect(style('list', 'title')).toBe(1);
+    expect(style('focus', 'label')).toBe(2);
+    const rows = spec.components.list.elements.find(e => e.kind === 'rows');
+    expect(rows?.kind === 'rows' && rows.label.maxLines).toBe(1);
+    expect(spec.components.card.expand?.texts).toEqual(['title', 'subtitle']);
+    expect(spec.components.ring.expand?.texts).toEqual(['label']);
+    expect(spec.components.list.expand?.texts).toEqual(['title', 'rows']);
+    expect(spec.components.focus.expand?.texts).toEqual(['label']);
+    expect(spec.components.rec.expand).toBeUndefined();
+    // Every expandable id names a real text element (or the list rows).
+    for (const kind of ['card', 'ask', 'ring', 'list', 'focus'] as const) {
+      const ids = spec.components[kind].elements.flatMap(e => (e.kind === 'text' ? [e.id] : e.kind === 'rows' ? ['rows'] : []));
+      for (const id of spec.components[kind].expand!.texts) expect(ids).toContain(id);
     }
   });
 });

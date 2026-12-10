@@ -16,6 +16,10 @@ export function isEmotion(spec: FaceSpec, mode: Mode): mode is Emotion {
   return Object.hasOwn(spec.emotions, mode);
 }
 
+export function isComponent(mode: Mode): mode is ComponentKind {
+  return (COMPONENTS as readonly string[]).includes(mode);
+}
+
 const tr = (prop: TransitionProp, timing: Timing, delayMs?: number): Transition => {
   const d = delayMs ?? timing.delayMs;
   return d ? { prop, ms: timing.ms, easing: timing.easing, delayMs: d } : { prop, ms: timing.ms, easing: timing.easing };

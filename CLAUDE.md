@@ -85,4 +85,5 @@ Decisiones visuales cerradas:
 - La boca y los ojos cerrados de "contento" toman el color de los ojos (blancos en los estilos blanco e iris).
 - Pregunta (`ask`): título en 1 línea y detalle en hasta 2 líneas, con "…", y los textos 22 px más arriba que en el prototipo para no tocar los botones. Los límites los pone la cara (`maxLines` en `face.json`), no cada integrador.
 - Si el detalle no entra, aparece "Ver más": al tocarlo se abre un panel con el texto completo que tapa los botones (no se puede aprobar mientras se lee); un toque lo cierra (`ask.expand` en `face.json`).
+- Todos los componentes limitan sus textos: títulos en 1 línea y textos secundarios en 2, con "…" (tarjeta, anillo, lista y foco; cada fila de la lista en 1 línea). Si algo se corta, aparece el mismo "Ver más" con el texto completo (`expand` de cada componente en `face.json`). Mientras se lee, una tarjeta `show` no se cierra sola: su duración vuelve a empezar al cerrar el panel.
 - Legibilidad primero: toda combinación de estilos tiene que funcionar en todas las emociones y componentes.

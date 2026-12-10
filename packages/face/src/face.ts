@@ -2,7 +2,7 @@
 // (squash → emotion beat → component, reactions, idle mischief) and renders
 // through computeFace + DomRenderer.
 
-import { computeFace, isEmotion } from './compute.ts';
+import { computeFace, isComponent, isEmotion } from './compute.ts';
 import { DomRenderer } from './dom.ts';
 import { resolveLocale } from './i18n.ts';
 import { defaultSpec } from './spec.ts';
@@ -26,6 +26,8 @@ export interface FaceOptions {
   idle?: boolean;
   /** Called when a button of the `ask` component is pressed. */
   onAnswer?: (approved: boolean) => void;
+  /** Called when the full-text panel opens or closes (e.g. to pause a timer while reading). */
+  onExpand?: (open: boolean) => void;
   /** Called whenever the displayed mode changes (including beats and reactions). */
   onModeChange?: (mode: Mode) => void;
 }
@@ -74,7 +76,7 @@ export class Face {
     return this.connected;
   }
 
-  /** The ask detail is open in full. */
+  /** The current component's texts are open in full. */
   get expanded(): boolean {
     return this.state.expanded === true;
   }
@@ -179,12 +181,15 @@ export class Face {
   }
 
   /**
-   * Open (or close) the full text of the ask detail, as tapping "See more" does.
-   * While open the buttons are covered and answer() is ignored.
+   * Open (or close) the full texts of the current component, as tapping
+   * "See more" does. In ask the buttons are covered and answer() is ignored.
    */
   expand(open = true): void {
-    if (open && (this.state.mode !== 'ask' || !this.spec.components.ask.expand)) return;
-    if (this.expanded !== open) this.set({ expanded: open });
+    const mode = this.state.mode;
+    if (open && !(isComponent(mode) && this.spec.components[mode].expand)) return;
+    if (this.expanded === open) return;
+    this.set({ expanded: open });
+    this.opts.onExpand?.(open);
   }
 
   /** Answer the current `ask` (same as pressing a button). Ignored while the detail is open. */

@@ -388,9 +388,13 @@ export interface ComponentSpec {
  * component (so the buttons cannot be pressed while reading); a tap closes it.
  */
 export interface ExpandSpec {
-  /** Id of the text element that can be expanded. */
-  text: string;
-  /** "See more" link: `gap` px under the text. */
+  /**
+   * Ids of the text elements shown in full, in order ("rows" = every list row
+   * as "time  label"). "See more" sits under the last one; the panel opens
+   * when any of them is cut.
+   */
+  texts: string[];
+  /** "See more" link: `gap` px under the last text. Paragraphs are `hint.gap` apart. */
   more: { gap: number; style: TextStyle };
   /** Panel box (insets from the canvas edges), padding and text. */
   panel: {
@@ -524,7 +528,7 @@ export interface FaceState {
   gaze: Pair | null;
   style: FaceStyle;
   locale: Locale;
-  /** The ask detail is open in full (see ExpandSpec). */
+  /** The current component's texts are open in full (see ExpandSpec). */
   expanded?: boolean;
 }
 

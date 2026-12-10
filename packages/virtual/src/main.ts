@@ -15,6 +15,7 @@ const face = new Face(host, {
   size: 466,
   locale: params.get('lang') ?? navigator.language,
   onAnswer: approved => robot?.answer(approved),
+  onExpand: open => robot?.expanded(open),
 });
 
 const socket = new ReconnectingWebSocket(hubUrl);

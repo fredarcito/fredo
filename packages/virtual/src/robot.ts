@@ -15,6 +15,8 @@ export class VirtualRobot {
   private readonly send: (event: RobotEvent) => void;
   private current: { type: RobotCommand['type']; id: string } | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Duration of the current `show` (null = fixed), restarted after reading its full text. */
+  private showMs: number | null = null;
   private ticker: ReturnType<typeof setInterval> | undefined;
   private readonly reactionMs: number;
   private hold: ReturnType<typeof setTimeout> | undefined;
@@ -52,7 +54,8 @@ export class VirtualRobot {
     switch (cmd.type) {
       case 'show':
         this.face.show('card', { title: cmd.title, ...(cmd.subtitle !== undefined && { subtitle: cmd.subtitle }) });
-        if (cmd.duration !== null) this.timer = setTimeout(() => this.rest(), cmd.duration);
+        this.showMs = cmd.duration;
+        this.startShowTimer();
         return;
       case 'ask':
         this.face.show('ask', {
@@ -102,6 +105,17 @@ export class VirtualRobot {
     }
   }
 
+  /**
+   * The Face's full-text panel opened or closed. A `show` card does not time
+   * out while it is being read; its full duration starts again on close.
+   */
+  expanded(open: boolean): void {
+    if (this.current?.type !== 'show') return;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    if (!open) this.startShowTimer();
+  }
+
   /** A tap on the screen closes a `show` card. */
   tap(): void {
     if (this.current?.type === 'show') this.rest();
@@ -143,6 +157,10 @@ export class VirtualRobot {
     this.stopTimers();
     this.current = null;
     this.face.show('neutral');
+  }
+
+  private startShowTimer(): void {
+    if (this.showMs !== null) this.timer = setTimeout(() => this.rest(), this.showMs);
   }
 
   private stopTimers(): void {
