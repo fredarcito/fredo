@@ -423,7 +423,8 @@ export interface LayersSpec {
     origin: Pair;
     hiddenScale: number;
     shine: { blur: number; alpha: number };
-    paths: { from: Pair; ctrl: Pair; to: Pair; width: number }[];
+    /** mouth: the small smile under the closed eyes, hidden when the mouth style is never. */
+    paths: { from: Pair; ctrl: Pair; to: Pair; width: number; mouth?: boolean }[];
   };
   stars: {
     origin: Pair;
@@ -644,7 +645,7 @@ export interface FaceVisual {
   brows: [BrowVisual, BrowVisual];
   mouth: MouthVisual;
   layers: {
-    closedArcs: LayerVisual & { color: Hex };
+    closedArcs: LayerVisual & { color: Hex; mouth: boolean };
     stars: LayerVisual;
     sparks: LayerVisual;
     gears: LayerVisual;

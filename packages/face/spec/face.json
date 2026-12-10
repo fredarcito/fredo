@@ -240,7 +240,7 @@
     },
     "mouthShapes": { "crescent": { "ellipse": [62,48], "edgePct": 97 } }
   },
-  "defaults": { "eyes": "neon", "brows": "arch", "mouth": "always", "shine": false },
+  "defaults": { "eyes": "neon", "brows": "none", "mouth": "never", "shine": false },
   "connection": {
     "offline": { "emotion": "sleepy", "opacity": 0.5, "gaze": false, "idle": false },
     "online": { "react": "surprised", "back": "neutral" }
@@ -841,7 +841,7 @@
       "paths": [
         { "from": [116,200], "ctrl": [149,158], "to": [182,200], "width": 11 },
         { "from": [222,200], "ctrl": [255,158], "to": [288,200], "width": 11 },
-        { "from": [184,242], "ctrl": [202,260], "to": [220,242], "width": 7 }
+        { "from": [184,242], "ctrl": [202,260], "to": [220,242], "width": 7, "mouth": true }
       ]
     },
     "stars": {

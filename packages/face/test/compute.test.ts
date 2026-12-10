@@ -38,7 +38,8 @@ describe('computeFace', () => {
   });
 
   describe('rules that are not data', () => {
-    const neon = { ...spec.defaults };
+    // The full face (brows and mouth) is still a style option; most checks use it.
+    const neon = { ...spec.defaults, brows: 'arch' as const, mouth: 'always' as const };
     const white = { ...spec.defaults, eyes: 'white' as const };
 
     it('pushes the pupil into the visible part of the eye when the lid comes down', () => {
@@ -67,6 +68,17 @@ describe('computeFace', () => {
       expect(starry.eyes.map(e => e.opacity)).toEqual([0, 0]);
       expect(starry.layers.stars.opacity).toBe(1);
       expect(starry.layers.sparks.opacity).toBe(1);
+    });
+
+    it('eyes only by default: no brows or mouth in any emotion, and no smile under closed eyes', () => {
+      for (const mode of ALL_MODES) {
+        const v = computeFace(spec, state(mode, spec.defaults));
+        expect(v.mouth.opacity, mode).toBe(0);
+        expect(v.brows.map(b => b.opacity), mode).toEqual([0, 0]);
+        expect(v.layers.tongue.opacity, mode).toBe(0);
+        expect(v.layers.closedArcs.mouth, mode).toBe(false);
+      }
+      expect(computeFace(spec, state('content', neon)).layers.closedArcs.mouth).toBe(true);
     });
 
     it('shows the tongue only in playful, and never without a mouth', () => {

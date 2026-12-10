@@ -27,8 +27,8 @@ describe('face.json', () => {
     });
   });
 
-  it('uses the approved defaults: neon, arch brows, mouth always, no shine', () => {
-    expect(spec.defaults).toEqual({ eyes: 'neon', brows: 'arch', mouth: 'always', shine: false });
+  it('uses the approved defaults: neon eyes only (no brows, no mouth), no shine', () => {
+    expect(spec.defaults).toEqual({ eyes: 'neon', brows: 'none', mouth: 'never', shine: false });
   });
 
   it('keeps the spring curve and squash from the prototype', () => {

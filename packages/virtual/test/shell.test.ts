@@ -122,23 +122,16 @@ describe('Shell gestures (experimental)', () => {
   });
 });
 
-describe('eyes only when small', () => {
-  it('hides the mouth and brows above a view and in the dial, and brings them back on the face', async () => {
+describe('circle of eyes when small', () => {
+  it('shows the circle above a view and in the dial, and hides it on the face', async () => {
     const { Shell } = await import('../src/ui/shell.ts');
     const host = document.createElement('div');
-    for (const p of ['mouth', 'browL', 'eyeL']) {
-      const el = document.createElement('div');
-      el.dataset.part = p;
-      host.append(el);
-    }
     document.body.append(host);
     const shell = new Shell({ faceHost: host, size: 466 });
     expect(host.classList.contains('fredo-eyes-only')).toBe(false);
     shell.showView({ root: 'a', elements: { a: { type: 'title', props: { text: 'Hola' }, children: [] } } });
     expect(host.classList.contains('fredo-eyes-only')).toBe(true);
-    const style = document.getElementById('fredo-eyes-only')?.textContent ?? '';
-    expect(style).toContain('[data-part="mouth"]');
-    expect(style).not.toContain('[data-part="eyeL"]');
+    expect(document.getElementById('fredo-eyes-only')?.textContent).toContain('[data-fredo-pod]');
     shell.close();
     expect(host.classList.contains('fredo-eyes-only')).toBe(false);
     shell.setModules([{ id: 'a', name: 'A', view: { root: 'a', elements: { a: { type: 'title', props: { text: 'A' }, children: [] } } } }]);

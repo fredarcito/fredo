@@ -282,6 +282,7 @@ export function visualToStyles(spec: FaceSpec, v: FaceVisual): Styles {
     filter: dropShadow(lv.closedArcs.shadow),
   };
   s.closedArcsStroke = { stroke: lv.closedArcs.color };
+  s.closedArcsMouth = { opacity: lv.closedArcs.mouth ? 1 : 0 };
   s.stars = {
     position: 'absolute', left: '0px', top: '0px', opacity: lv.stars.opacity, transform: `scale(${lv.stars.scale})`,
     transformOrigin: origin(L.stars.origin), transition: transition(spec, lv.stars.transition), filter: dropShadow(lv.stars.shadow),

@@ -54,20 +54,16 @@ const C = T.canvas / 2;
 /** Where the eyes are on the canvas, for views that open from them. */
 const EYES_AT = '50% 46%';
 
-// PROVISORIO: when Fredo is small (above a view or in the dial's center) it
-// becomes a circle of eyes (design/referencia-apps-ojos.png): the mouth,
-// tongue, brows and blush fade out, and its round screen gets a thin flat
-// border, with an optional progress arc on it. No glow. The eyes still carry
-// the mood (closed arcs, stars, lids).
+// PROVISORIO: when Fredo (eyes only, face.json defaults) is small — above a
+// view or in the dial's center — it becomes a circle of eyes
+// (design/referencia-apps-ojos.png): its round screen gets a thin flat border,
+// with an optional progress arc on it. No glow.
 const EYES_ONLY = 'fredo-eyes-only';
-const HIDDEN_PARTS = ['mouth', 'tongue', 'browL', 'browR', 'blushL', 'blushR'];
 function installEyesOnlyStyle(): void {
   if (document.getElementById(EYES_ONLY)) return;
   const style = document.createElement('style');
   style.id = EYES_ONLY;
-  const parts = HIDDEN_PARTS.map(p => `[data-part="${p}"]`).join(',');
   style.textContent =
-    `.${EYES_ONLY} :is(${parts}) { opacity: 0 !important; }\n` +
     `[data-fredo-pod] { opacity: 0; transition: opacity ${T.motion.closeMs}ms ${T.motion.ease}; }\n` +
     `.${EYES_ONLY} > [data-fredo-pod] { opacity: 1; }`;
   document.head.append(style);

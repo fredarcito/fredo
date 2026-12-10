@@ -32,13 +32,19 @@ que un reloj en la muñeca. Por eso la legibilidad pesa todavía más.
 11. **Sin vibración.** La placa no vibra: los avisos se marcan con reacciones
     de la cara y, más adelante, sonido.
 
+## El personaje: solo ojos
+
+Fredo es solo ojos, en reposo y en las apps: sin boca, cejas ni rubor
+(`defaults` de `face.json`: cejas `none`, boca `never`; el estilo con boca y
+cejas sigue disponible como opción). Las emociones se leen en los ojos:
+párpados, ^^ (sin la sonrisita de abajo), estrellas, engranajes.
+
 ## El círculo de ojos
 
 Los ojos son la identidad de Fredo en todas las apps (`referencia-apps-ojos.png`):
 
-- Cara completa en reposo; al abrir una app o una vista, se achica a un
-  círculo de ojos arriba (o en el centro del dial). Quedan solo los ojos: sin
-  boca, cejas ni rubor.
+- Ojos grandes en reposo; al abrir una app o una vista, se achican a un
+  círculo de ojos arriba (o en el centro del dial).
 - El círculo tiene un borde fino y plano, **sin brillo** (decisión cerrada en
   CLAUDE.md: el brillo es una capa opcional, apagada).
 - El borde también informa: un arco de progreso (`progress` en una vista).

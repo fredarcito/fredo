@@ -144,7 +144,7 @@ export class DomRenderer {
 
   private track<T extends HTMLElement | SVGElement>(id: string, el: T): T {
     this.styled.set(id, el);
-    el.dataset.part = id; // lets a host hide parts (the virtual robot shows only the eyes when small)
+    el.dataset.part = id; // names each part in the DOM (for hosts and tests)
     return el;
   }
 
@@ -199,7 +199,8 @@ export class DomRenderer {
     const svg = this.track('closedArcs', s('svg', parent, { width: size, height: size, viewBox: `0 0 ${size} ${size}`, 'aria-hidden': 'true' }));
     const g = this.track('closedArcsStroke', s('g', svg, { fill: 'none', 'stroke-linecap': 'round' }));
     for (const p of L.paths) {
-      s('path', g, { d: `M${p.from[0]} ${p.from[1]} Q${p.ctrl[0]} ${p.ctrl[1]} ${p.to[0]} ${p.to[1]}`, 'stroke-width': p.width });
+      const path = s('path', g, { d: `M${p.from[0]} ${p.from[1]} Q${p.ctrl[0]} ${p.ctrl[1]} ${p.to[0]} ${p.to[1]}`, 'stroke-width': p.width });
+      if (p.mouth) this.track('closedArcsMouth', path);
     }
   }
 

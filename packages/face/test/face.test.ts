@@ -90,7 +90,7 @@ describe('Face', () => {
 
   it('applies style changes', () => {
     face.setStyle({ eyes: 'white', shine: true });
-    expect(face.style).toEqual({ eyes: 'white', brows: 'arch', mouth: 'always', shine: true });
+    expect(face.style).toEqual({ eyes: 'white', brows: 'none', mouth: 'never', shine: true });
     expect(face.visual.eyes[0].shadow.length).toBeGreaterThan(0);
   });
   it('goes sleepy and dimmed while offline, with no gaze or idle mischief', () => {

@@ -278,6 +278,7 @@ export function computeFace(spec: FaceSpec, state: FaceState, props: AnyComponen
       closedArcs: {
         ...layer(layerOn('closedArcs'), L.closedArcs.hiddenScale, inkGlow(L.closedArcs.shine.blur, L.closedArcs.shine.alpha), m.transitions.closedArcs),
         color: es.ink,
+        mouth: style.mouth !== 'never',
       },
       stars: layer(layerOn('stars'), L.stars.hiddenScale, style.shine ? L.stars.shine : [], m.transitions.stars),
       sparks: layer(layerOn('sparks'), L.sparks.hiddenScale, [], m.transitions.sparks),
