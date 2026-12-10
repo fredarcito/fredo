@@ -1,0 +1,49 @@
+# Principios de UX para las apps de Fredo
+
+Fuente: la guía de ProtoPie sobre UX de smartwatches
+(https://www.protopie.io/blog/ultimate-guide-to-smartwatch-ux), adaptada a Fredo.
+Referencia visual: `referencia-apps-ojos.png`.
+
+Fredo no es un reloj: se mira desde el escritorio, a unos 50–70 cm, más lejos
+que un reloj en la muñeca. Por eso la legibilidad pesa todavía más.
+
+## Principios
+
+1. **Se entiende de un vistazo.** Un dato principal por vista, legible en 2 s.
+   Si mirar el teléfono o la compu es más simple, la vista sobra.
+2. **Poco esfuerzo.** Cada acción con la menor cantidad de pasos y gestos.
+   Solo lo esencial de cada app.
+3. **Gestos predecibles.** Hacia arriba abre el dial, hacia abajo vuelve a la
+   cara, tocar abre. Nunca un gesto que haga lo contrario de lo que se espera.
+4. **Navegación poco profunda.** Cara → dial → app: nada de apps dentro de apps.
+   Para moverse entre apps, de costado (páginas), no hacia adentro.
+5. **Letras legibles.** Nada chico ni fino. Mínimos provisorios: 20 px para
+   textos secundarios y 24 px para el texto normal en la pantalla de 466
+   (18 y 21 en el lienzo de 404), con peso 500 o más. Hay que probarlos en la placa.
+6. **El color ordena.** El color marca jerarquía y estado (bien, mal, info),
+   junto con la forma; nunca solo el color.
+7. **Pocas animaciones.** El contenido aparece enseguida; no se espera a una
+   animación para leer un dato. La vida está en los ojos de Fredo, no en el
+   contenido.
+8. **Avisos que se cierran con un gesto.** Claros, sin datos sensibles en pantalla.
+9. **Imágenes chicas.** Pocas y livianas: el hub las convierte antes de mandarlas.
+10. **Fredo muestra poco; la compu, el resto.** Lo que no entra va a "Ver más"
+    o se abre en la compu.
+11. **Sin vibración.** La placa no vibra: los avisos se marcan con reacciones
+    de la cara y, más adelante, sonido.
+
+## El círculo de ojos
+
+Los ojos son la identidad de Fredo en todas las apps (`referencia-apps-ojos.png`):
+
+- Cara completa en reposo; al abrir una app o una vista, se achica a un
+  círculo de ojos arriba (o en el centro del dial). Quedan solo los ojos: sin
+  boca, cejas ni rubor.
+- El círculo tiene un borde fino y plano, **sin brillo** (decisión cerrada en
+  CLAUDE.md: el brillo es una capa opcional, apagada).
+- El borde también informa: un arco de progreso (`progress` en una vista).
+- Los ojos siguen mostrando el ánimo de la vista y miran el contenido.
+
+Pendiente de decidir: puntos de página y deslizamiento lateral entre apps;
+estados del asistente en el círculo (escuchando, pensando, aviso); el
+tamaño final del círculo y de las letras, probado en la placa.
