@@ -13,6 +13,8 @@ export const DEFAULTS = {
   showDurationMs: 8000,
   /** How long an `ask` waits for an answer before resolving with `approved: null`. */
   askTimeoutMs: 120_000,
+  /** A thinking or listening status that nobody updates turns itself off after this (EXPERIMENTAL). */
+  statusTimeoutMs: 600_000,
 } as const;
 
 const text = z.string().min(1);
@@ -160,6 +162,22 @@ export const moduleIdFrom = (name: string): string =>
     .slice(0, 48)
     .replace(/-+$/, '') || 'module';
 
+export const STATUS_STATES = ['thinking', 'listening', 'answering', 'alert', 'idle'] as const;
+export type StatusState = (typeof STATUS_STATES)[number];
+
+export const StatusMessage = z
+  .object({
+    source,
+    state: z
+      .enum(STATUS_STATES)
+      .describe(
+        'thinking: an arc turns on the rim of Fredo\'s head. listening: bars move on both sides. answering: happy closed eyes for a moment, then rest. alert: a dot that pulses until someone taps the head. idle: this source is done.',
+      ),
+  })
+  .describe(
+    'EXPERIMENTAL. What the agent is doing, drawn on Fredo\'s head without covering the screen. The hub combines every source (alert > listening > thinking); thinking and listening turn off by themselves after 10 minutes without news.',
+  );
+
 export const CancelMessage = z.object({
   source,
   id: text.describe('Id of the ask to withdraw (pending or queued).'),
@@ -176,6 +194,7 @@ export const MESSAGES = {
   clear: ClearMessage,
   cancel: CancelMessage,
   view: ViewMessage,
+  status: StatusMessage,
 } as const;
 
 export type MessageType = keyof typeof MESSAGES;
@@ -203,13 +222,16 @@ export const RobotCommand = z.discriminatedUnion('type', [
   CancelMessage.extend({ type: z.literal('cancel'), ...envelope }),
   ViewMessage.extend({ type: z.literal('view'), ...envelope }),
   z
+    .object({ type: z.literal('status'), ...envelope, state: z.enum(STATUS_STATES) })
+    .describe('EXPERIMENTAL. The combined status of every agent, sent on connect and whenever it changes. Not a screen message.'),
+  z
     .object({ type: z.literal('modules'), ...envelope, modules: z.array(Module) })
     .describe('EXPERIMENTAL. Every saved module, sent on connect and whenever they change. Not a screen message.'),
 ]);
 export type RobotCommand = z.output<typeof RobotCommand>;
 export type RobotCommandOf<T extends MessageType> = Extract<RobotCommand, { type: T }>;
-/** Commands that change the screen (everything but the `modules` sync). */
-export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' }>;
+/** Commands that change the screen (everything but the `modules` and `status` syncs). */
+export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' }>;
 
 // ── Robot → hub ───────────────────────────────────────────────────────────────
 
@@ -228,7 +250,10 @@ export const AnswerEvent = z.object({
   approved: z.boolean(),
 });
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent]);
+/** EXPERIMENTAL. The person tapped Fredo's head while it showed an alert. */
+export const SeenEvent = z.object({ type: z.literal('seen') });
+
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────

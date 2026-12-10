@@ -1,7 +1,7 @@
 // Test helpers shared by the packages that talk to the hub (sdk, mcp, hooks):
 // a robot over a real WebSocket that records the commands it receives.
 
-import { PROTOCOL_VERSION, type Module, type RobotCommand, type ScreenCommand } from '@fredo/protocol';
+import { PROTOCOL_VERSION, type Module, type RobotCommand, type ScreenCommand, type StatusState } from '@fredo/protocol';
 import type { Hub } from './server.ts';
 
 export interface FakeRobot {
@@ -9,6 +9,10 @@ export interface FakeRobot {
   readonly received: ScreenCommand[];
   /** Every `modules` list received, in order (one on connect, one per change). */
   readonly modules: Module[][];
+  /** Every combined status received, in order (one on connect, one per change). */
+  readonly statuses: StatusState[];
+  /** Tap the head while it shows an alert. */
+  seen(): void;
   /** The next command received, in order (waits if none yet). */
   next(): Promise<ScreenCommand>;
   /** Press ✓ or ✗ on an ask. */
@@ -31,10 +35,12 @@ export async function connectFakeRobot(hub: Hub, name = 'test'): Promise<FakeRob
   const ws = new WebSocket(`${hub.url.replace('http', 'ws')}/ws`);
   const received: ScreenCommand[] = [];
   const modules: Module[][] = [];
+  const statuses: StatusState[] = [];
   const waiters: Array<() => void> = [];
   ws.addEventListener('message', e => {
     const cmd = JSON.parse(String(e.data)) as RobotCommand;
     if (cmd.type === 'modules') modules.push(cmd.modules);
+    else if (cmd.type === 'status') statuses.push(cmd.state);
     else received.push(cmd);
     waiters.splice(0).forEach(w => w());
   });
@@ -46,6 +52,10 @@ export async function connectFakeRobot(hub: Hub, name = 'test'): Promise<FakeRob
   return {
     received,
     modules,
+    statuses,
+    seen() {
+      ws.send(JSON.stringify({ type: 'seen' }));
+    },
     async next() {
       while (received.length <= cursor) await new Promise<void>(r => waiters.push(r));
       return received[cursor++]!;

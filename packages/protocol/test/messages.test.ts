@@ -16,6 +16,7 @@ const EXAMPLES: { [T in MessageType]: MessageInput<T> } = {
   clear: {},
   cancel: { id: 'ask-1' },
   view: { view: { root: 'm', elements: { m: { type: 'center', children: ['t'] }, t: { type: 'title', props: { text: 'BTC' } } } } },
+  status: { source: 'claude-code', state: 'thinking' },
 };
 
 describe('messages', () => {
@@ -27,7 +28,7 @@ describe('messages', () => {
     expect(MESSAGES.show.parse({ title: 'x' }).duration).toBe(DEFAULTS.showDurationMs);
     expect(MESSAGES.show.parse({ title: 'x', duration: null }).duration).toBeNull();
     expect(MESSAGES.ask.parse({ title: 'x' }).timeoutMs).toBe(DEFAULTS.askTimeoutMs);
-    expect(DEFAULTS).toEqual({ showDurationMs: 8000, askTimeoutMs: 120_000 });
+    expect(DEFAULTS).toEqual({ showDurationMs: 8000, askTimeoutMs: 120_000, statusTimeoutMs: 600_000 });
   });
 
   it('rejects invalid bodies', () => {
@@ -37,6 +38,7 @@ describe('messages', () => {
     expect(MESSAGES.face.safeParse({ emotion: 'bored' }).success).toBe(false);
     expect(MESSAGES.ask.safeParse({ title: 'x', timeoutMs: 0 }).success).toBe(false);
     expect(MESSAGES.cancel.safeParse({}).success).toBe(false);
+    expect(MESSAGES.status.safeParse({ state: 'sleeping' }).success).toBe(false);
   });
 
   it('wraps every message as a robot command', () => {
@@ -50,6 +52,7 @@ describe('messages', () => {
     expect(RobotEvent.parse({ type: 'answer', id: 'a', approved: true }).type).toBe('answer');
     expect(RobotEvent.parse({ type: 'hello', protocol: 1, robot: { kind: 'virtual' } }).type).toBe('hello');
     expect(RobotEvent.safeParse({ type: 'answer', id: 'a', approved: null }).success).toBe(false);
+    expect(RobotEvent.parse({ type: 'seen' }).type).toBe('seen');
   });
 
   it('allows a null decision only with no approval', () => {

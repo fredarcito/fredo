@@ -351,6 +351,32 @@
       ],
       "description": "EXPERIMENTAL. Show a view. It stays until the next message, a clear, or a long press on the robot."
     },
+    "StatusMessage": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "thinking",
+            "listening",
+            "answering",
+            "alert",
+            "idle"
+          ],
+          "description": "thinking: an arc turns on the rim of Fredo's head. listening: bars move on both sides. answering: happy closed eyes for a moment, then rest. alert: a dot that pulses until someone taps the head. idle: this source is done."
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "description": "EXPERIMENTAL. What the agent is doing, drawn on Fredo's head without covering the screen. The hub combines every source (alert > listening > thinking); thinking and listening turn off by themselves after 10 minutes without news."
+    },
     "RobotCommand": {
       "oneOf": [
         {
@@ -812,6 +838,37 @@
             "id"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "status"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "thinking",
+                "listening",
+                "answering",
+                "alert",
+                "idle"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "state"
+          ],
+          "additionalProperties": false,
+          "description": "EXPERIMENTAL. The combined status of every agent, sent on connect and whenever it changes. Not a screen message."
         },
         {
           "type": "object",

@@ -4,11 +4,12 @@
 import { serve, type ServerType } from '@hono/node-server';
 import { createNodeWebSocket } from '@hono/node-ws';
 import {
-  MESSAGES, ModuleInput, PROTOCOL_VERSION, RobotEvent, type ErrorResult, type RobotCommand,
+  MESSAGES, ModuleInput, PROTOCOL_VERSION, RobotEvent, type ErrorResult, type RobotCommand, type StatusState,
 } from '@fredo/protocol';
 import { Hono, type Context } from 'hono';
 import { ConflictError, Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './dispatcher.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
+import { StatusBoard } from './status.ts';
 
 export const DEFAULT_PORT = 7777;
 export const DEFAULT_HOST = '127.0.0.1';
@@ -21,6 +22,8 @@ export interface HubOptions {
   host?: string;
   /** Where saved modules live (EXPERIMENTAL). Default: in memory. */
   modules?: ModuleStore;
+  /** How long thinking or listening lasts without news (EXPERIMENTAL). Default DEFAULTS.statusTimeoutMs. */
+  statusTimeoutMs?: number;
 }
 
 export interface RobotInfo {
@@ -34,6 +37,7 @@ export interface Hub {
   readonly port: number;
   readonly dispatcher: Dispatcher;
   readonly modules: ModuleStore;
+  readonly status: StatusBoard;
   close(): Promise<void>;
 }
 
@@ -58,7 +62,11 @@ async function readJson(c: Context): Promise<unknown> {
   }
 }
 
-export function createApp(dispatcher: Dispatcher, modules: ModuleStore = new MemoryModuleStore()) {
+export function createApp(
+  dispatcher: Dispatcher,
+  modules: ModuleStore = new MemoryModuleStore(),
+  status: StatusBoard = new StatusBoard(() => {}),
+) {
   const app = new Hono();
   const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
   const robots = new Map<RobotLink, RobotInfo>();
@@ -129,6 +137,16 @@ export function createApp(dispatcher: Dispatcher, modules: ModuleStore = new Mem
     return c.json({ id, deleted: true as const });
   });
 
+  // ── Status (EXPERIMENTAL) ───────────────────────────────────────────────────
+  // Accepted with no robot too: hooks report status whether or not Fredo is on.
+  app.post('/status', async c => {
+    const parsed = MESSAGES.status.safeParse(await readJson(c));
+    if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
+    const state = status.set(parsed.data.source ?? '', parsed.data.state);
+    return c.json({ state }, 202);
+  });
+  app.get('/status', c => c.json({ state: status.state }));
+
   app.post('/cancel', async c => {
     const parsed = MESSAGES.cancel.safeParse(await readJson(c));
     if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
@@ -172,7 +190,10 @@ export function createApp(dispatcher: Dispatcher, modules: ModuleStore = new Mem
             void modulesCommand().then(cmd => {
               if (link === self) self.send(cmd);
             });
-          } else if (link) {
+            self.send(statusCommand(status.state));
+          } else if (link && msg.type === 'seen') {
+            status.seen();
+          } else if (link && msg.type === 'answer') {
             dispatcher.answer(msg.id, msg.approved, link);
           }
         },
@@ -196,10 +217,18 @@ export function createApp(dispatcher: Dispatcher, modules: ModuleStore = new Mem
   return { app, injectWebSocket, closeSockets };
 }
 
+let statusSeq = 0;
+const statusCommand = (state: StatusState): RobotCommand => ({
+  type: 'status',
+  id: `status-${Date.now().toString(36)}-${++statusSeq}`,
+  state,
+});
+
 export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const dispatcher = new Dispatcher();
   const modules = opts.modules ?? new MemoryModuleStore();
-  const { app, injectWebSocket, closeSockets } = createApp(dispatcher, modules);
+  const status = new StatusBoard(state => dispatcher.sync(statusCommand(state)), opts.statusTimeoutMs);
+  const { app, injectWebSocket, closeSockets } = createApp(dispatcher, modules, status);
   const host = opts.host ?? DEFAULT_HOST;
   return new Promise(resolve => {
     let server: ServerType;
@@ -210,9 +239,11 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
         port: info.port,
         dispatcher,
         modules,
+        status,
         close: () =>
           new Promise<void>(done => {
             dispatcher.close();
+            status.close();
             closeSockets();
             if ('closeAllConnections' in server) server.closeAllConnections();
             server.close(() => done());

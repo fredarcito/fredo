@@ -122,3 +122,25 @@ describe('isAllowedOrigin', () => {
     expect(isAllowedOrigin('null')).toBe(false);
   });
 });
+
+describe('status (experimental)', () => {
+  it('accepts a status with no robot, sends the combined one on connect and on changes, and clears alerts when seen', async () => {
+    expect(await (await post('/status', { source: 'claude-code', state: 'thinking' })).json()).toEqual({ state: 'thinking' });
+    const robot = await connectRobot();
+    await until(() => robot.statuses.length > 0);
+    expect(robot.statuses).toEqual(['thinking']);
+    await post('/status', { source: 'mail', state: 'alert' });
+    await until(() => robot.statuses.length > 1);
+    robot.seen();
+    await until(() => robot.statuses.length > 2);
+    await post('/status', { source: 'claude-code', state: 'answering' });
+    await until(() => robot.statuses.length > 3);
+    expect(robot.statuses).toEqual(['thinking', 'alert', 'thinking', 'answering']);
+    expect(robot.received).toEqual([]); // not a screen message
+    expect(await (await fetch(`${hub.url}/status`)).json()).toEqual({ state: 'idle' });
+  });
+
+  it('rejects an unknown state', async () => {
+    expect((await post('/status', { state: 'sleeping' })).status).toBe(400);
+  });
+});
