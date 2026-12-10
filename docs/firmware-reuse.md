@@ -46,7 +46,7 @@ Medí el código de XiaoZhi (commit `aef367f`, 8 de diciembre de 2026) para ver 
 | Pieza | De dónde | Cómo entra | Tamaño y acople |
 |---|---|---|---|
 | Servicio de audio: micrófonos → cancelación de eco → palabra de activación → Opus, y Opus → parlante, con remuestreo y colas | `main/audio/` de XiaoZhi: `audio_service`, `engines/afe_audio_engine`, `wake_words/esp_wake_word`, `codecs/box_audio_codec`, `fixed_queue` | **Copiado** (MIT) | Unas 3.000 de sus 5.500 líneas (el resto son códecs de otras placas). Bien separado: depende de la clase `AudioCodec`, de una estructura de paquete de `protocol.h` y de una sola llamada a `Board` |
-| Inicialización de la placa: I2C, AXP2101, QSPI, pantalla CO5300 con su `rounder_cb`, táctil CST9217, códecs | `main/boards/waveshare/esp32-s3-touch-amoled-1.75/` (375 líneas) y `boards/common/axp2101` | **Copiado y recortado** | Sacamos lo atado a su aplicación: temporizador de ahorro, botones, herramientas MCP y la pantalla de chat |
+| Inicialización de la placa: I2C, AXP2101, QSPI, pantalla CO5300 con su `rounder_cb`, táctil CST9217, códecs | `main/boards/waveshare/esp32-s3-touch-amoled-1.75/` (375 líneas) y `boards/common/axp2101` | **Copiado y recortado** (propuesta nueva: BSP de Waveshare como dependencia, ver "Segunda fuente: Muse") | Sacamos lo atado a su aplicación: temporizador de ahorro, botones, herramientas MCP y la pantalla de chat |
 | Descarga e instalación de OTA | Parte de `main/ota.cc` (600 líneas), sobre `esp_https_ota` | **Copiado y adaptado** | La consulta de versión la hace nuestro hub con su propio formato |
 | Configuración del Wi-Fi (punto de acceso con página en 192.168.4.1) | Componente `78/esp-wifi-connect` ~4.0 | Dependencia | Cambiar nombre de la red y textos a Fredo |
 | Cliente WebSocket | `78/esp-ml307` (la capa de red que usa XiaoZhi) o `espressif/esp_websocket_client` | Dependencia | Habla nuestro contrato (`packages/protocol`) |
@@ -57,9 +57,28 @@ Medí el código de XiaoZhi (commit `aef367f`, 8 de diciembre de 2026) para ver 
 
 **Lo que escribimos nosotros:** la cara en LVGL, el cliente del contrato y una aplicación chica que une todo: conectarse al hub, mostrar lo que llega, mandar toques y respuestas, grabar y avisar de la palabra de activación.
 
-**El BSP de Waveshare** (`waveshare/esp32_s3_touch_amoled_1_75c`, [registro][ws-bsp]) queda como alternativa a la inicialización copiada. La de XiaoZhi ya está probada con audio en esta placa; el BSP no menciona audio en su página.
+**El BSP de Waveshare** (`waveshare/esp32_s3_touch_amoled_1_75c`, [registro][ws-bsp]) queda como alternativa a la inicialización copiada. La de XiaoZhi ya está probada con audio en esta placa; el BSP no menciona audio en su página. Muse usa el BSP 3.x con audio en esta placa, así que esa duda quedó resuelta.
 
 **Por qué no usamos `espressif/esp_xiaozhi`** ([registro][esp-xz]): es un cliente del flujo voz → LLM → voz de XiaoZhi. Su README solo documenta la conexión con `xiaozhi.me`, y pide que la aplicación provea el audio y la placa, que es justo lo que necesitamos resolver.
+
+### Segunda fuente: Muse Gadget SDK (Meta)
+
+Meta publica el firmware de sus "Muse Gadgets" ([sitio][muse], [repo][muse-repo], Apache-2.0). La 1.75C tiene perfil propio y probado: interfaz, push-to-talk, ajustes, imágenes, gestos de movimiento y batería. Está escrito en C, usa ESP-IDF 6.0.3, LVGL 9.6.0 y ESP-SR 2.5.2. Revisé la versión `799c86f`, del 9 de diciembre de 2026.
+
+Igual que XiaoZhi, está atado a su nube: la conexión va cifrada a Muse con una clave del dispositivo, el Wi-Fi se configura por Bluetooth desde la app de Muse, y la aplicación (`main/app.c`, unas 270 KB) es su chat. Nos sirve lo de abajo, no su protocolo.
+
+| Pieza | XiaoZhi | Muse | Para Fredo |
+|---|---|---|---|
+| Inicialización de la placa | Clase propia de 375 líneas (C++), con los drivers sueltos | Usa el **BSP de Waveshare** (`waveshare/esp32_s3_touch_amoled_1_75c` ^3.0.0) más un archivo de 439 líneas (`board_waveshare_s3_175c.c`) con audio, buffers y energía | **Propuesta: el BSP como dependencia**, y el archivo de Muse como referencia de cómo conectar el audio. Muse confirma que el BSP sirve con audio y táctil, lo que antes no estaba claro. Así copiamos menos código |
+| Audio: micrófonos, eco, Opus, parlante | Servicio continuo con el AFE de ESP-SR (eco + detección de voz + palabra de activación), unas 3.000 líneas | `muse_audio.c` (764 líneas) con cancelación de eco por software (`esp_aec`, 121 líneas), pensado para push-to-talk | **XiaoZhi.** Escuchar siempre para la palabra de activación es lo que hace su AFE. De Muse sirven sus mediciones de Opus en esta placa: 4,7 ms para codificar y 1,7 ms para decodificar 20 ms de audio |
+| Palabra de activación | MultiNet (palabra escrita como texto) | Modelo propio "Hey Muse" con la arquitectura de microWakeWord, entrenado solo con datos libres y voces sintéticas de Piper. 23 KB, 1,2 ms por cada 30 ms de audio en un ESP32-S3 (8–9 % de un núcleo). Apagado por defecto | **MultiNet primero**, como estaba. Muse prueba que un modelo propio entrenado gratis anda bien en este chip, y su runtime (Apache-2.0) es el candidato si MultiNet no alcanza. La receta está descrita, pero los scripts de entrenamiento no están en el repo |
+| OTA | Parte de `ota.cc` (600 líneas) sobre `esp_https_ota` | `main/ota.c` (1.060 líneas), atado a su configuración y a su firma de imágenes | **XiaoZhi**, más simple |
+| Configuración del Wi-Fi | Punto de acceso con página web (`esp-wifi-connect`) | Por Bluetooth desde la app de Muse | **XiaoZhi**: no tenemos app |
+| Levantar el robot | — | Gesto de levantar con la IMU QMI8658 (`qmi8658_motion.c`, 80 líneas, y `muse_motion`) | **Muse**: es el respaldo de "levantar para hablar" |
+| Ajustes de memoria y energía | — | El `sdkconfig` de la 1.75C explica cada ajuste: PSRAM octal a 80 MHz, buffers de Wi-Fi y lwIP en PSRAM, y por qué la RAM con DMA es justa. También el sueño liviano con batería | **Muse, como referencia** para el `sdkconfig` de Fredo |
+| Dibujo en pantalla | Buffer parcial | Buffer de 118 líneas: la pantalla en 4 franjas | Referencia para medir cuadros por segundo |
+
+**Resumen:** XiaoZhi sigue siendo la fuente del audio continuo, la OTA y el Wi-Fi. De Muse tomamos el uso del BSP para la placa, el gesto de levantar y los ajustes de memoria y energía. Y queda como plan B de la palabra de activación.
 
 ### Lenguaje: C++
 
@@ -115,6 +134,7 @@ Así `face.json` sigue siendo la única fuente de verdad. El XML de LVGL no sirv
 | Pieza | Licencia | Obligación |
 |---|---|---|
 | XiaoZhi (`78/xiaozhi-esp32`) | MIT, "Copyright (c) 2025 Shenzhen Xinzhi Future Technology Co., Ltd." y "Copyright (c) 2025 Project Contributors" ([LICENSE][xz-license]) | Si copiamos código, mantener el aviso y registrarlo en `THIRD_PARTY_NOTICES.md` |
+| Muse Gadget SDK (`facebookincubator/muse-gadget-sdk`) | Apache-2.0, "Copyright (c) Meta Platforms, Inc. and affiliates." ([repo][muse-repo]) | Si copiamos código: conservar el encabezado de cada archivo, incluir la licencia, marcar los archivos que modificamos y registrarlo en `THIRD_PARTY_NOTICES.md`. El modelo "Hey Muse" acredita datos CC BY en su `ATTRIBUTION.md` |
 | Ejemplos de Waveshare (1.75) | Apache-2.0 | Aviso y registro de cambios si copiamos código |
 | BSP de la 1.75C | No figura en la página del registro | Confirmar antes de publicar |
 | Componentes de Espressif y LVGL | Apache-2.0 y MIT | Avisos en `THIRD_PARTY_NOTICES.md` |
@@ -130,6 +150,7 @@ Cuando la Fase 1 copie los módulos de XiaoZhi, cada archivo copiado conserva su
 2. ~~Palabra de activación~~: **"Fredo"**, decidido el 10 de diciembre de 2026. Ver "Palabra de activación" abajo.
 3. **RTC:** confirmar con el esquemático si la 1.75C tiene RTC, y corregir `CLAUDE.md` si hace falta.
 4. **ESP-IDF 6.0.x** como versión base.
+5. **Inicialización de la placa:** usar el BSP de Waveshare como dependencia, como hace Muse, en lugar de copiar la clase de XiaoZhi.
 
 ## Palabra de activación
 
@@ -177,3 +198,5 @@ La firma exacta de las funciones de curvas y de las líneas de tiempo de animaci
 [mww]: https://github.com/kahrendt/microWakeWord
 [oww]: https://github.com/dscripka/openWakeWord
 [lv-perf]: https://github.com/Lzw655/esp-bsp/blob/master/components/esp_lvgl_port/docs/performance.md
+[muse]: https://gadgets.muse.ai/
+[muse-repo]: https://github.com/facebookincubator/muse-gadget-sdk
