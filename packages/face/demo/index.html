@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fredo · face demo</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; background: #0E0F12; }
+  .page { width: 1440px; min-height: 1100px; box-sizing: border-box; background: #0E0F12; color: #E8E9EC; font-family: Inter, sans-serif; padding: 64px 80px; display: flex; gap: 72px; align-items: center; }
+  .copy { width: 460px; flex-shrink: 0; display: flex; flex-direction: column; gap: 24px; }
+  .kicker { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #FFB547; }
+  h1 { margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 46px; line-height: 1.08; font-weight: 700; color: #F4F5F7; }
+  .intro { margin: 0; font-size: 18px; line-height: 1.55; color: #A9AEB8; }
+  .label { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #8B909C; }
+  code { display: block; font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #8FF0E2; background: #16181D; padding: 14px 16px; border-radius: 12px; border: 1px solid #2A2D35; }
+  .note { margin: 0; font-size: 15px; line-height: 1.5; color: #8B909C; }
+  .stage { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 28px; }
+  #face { width: 420px; height: 420px; }
+  .controls { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+  .heading { margin: 8px 0 0; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #8B909C; }
+  .heading.accent { margin: 0; color: #FFB547; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 660px; }
+  .ctl { font-family: Inter, sans-serif; font-size: 14px; font-weight: 600; padding: 10px 16px; border-radius: 999px; border: 1px solid #2A2D35; background: #16181D; color: #C9CDD4; cursor: pointer; min-height: 44px; }
+  .ctl:hover { background: #1E2026; color: #F4F5F7; }
+  .ctl[aria-pressed="true"] { background: #F4F5F7; color: #0E0F12; border-color: #F4F5F7; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="copy">
+    <p class="kicker" data-text="kicker"></p>
+    <h1 data-text="title"></h1>
+    <p class="intro" data-text="intro"></p>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <p class="label" data-text="devWrites"></p>
+      <code id="sdk"></code>
+    </div>
+    <p class="note" id="note"></p>
+  </div>
+  <div class="stage">
+    <div id="face"></div>
+    <div class="controls">
+      <p class="heading accent" data-text="styleHeading"></p>
+      <div class="row" id="eyes"></div>
+      <div class="row" id="shine"></div>
+      <div class="row"><span id="brows" style="display:contents"></span><span id="mouth" style="display:contents"></span></div>
+      <p class="heading" data-text="emotionsHeading"></p>
+      <div class="row" id="emotions"></div>
+      <p class="heading" data-text="componentsHeading"></p>
+      <div class="row" id="components"></div>
+      <p class="heading" data-text="language"></p>
+      <div class="row" id="locale"></div>
+    </div>
+  </div>
+</div>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

@@ -30,8 +30,6 @@ export interface FaceOptions {
   onModeChange?: (mode: Mode) => void;
 }
 
-type ShowArgs<M extends Mode> = M extends ComponentKind ? [mode: M, props?: ComponentProps[M]] : [mode: M];
-
 export class Face {
   readonly spec: FaceSpec;
   private readonly renderer: DomRenderer;
@@ -91,7 +89,10 @@ export class Face {
    * Show an emotion or a component. Squashes first; components are preceded by
    * their emotion beat (e.g. card → happy for 700 ms, then the card).
    */
-  show<M extends Mode>(...[mode, props]: ShowArgs<M>): void {
+  show<K extends ComponentKind>(mode: K, props?: ComponentProps[K]): void;
+  show(mode: Emotion): void;
+  show(mode: Mode, props?: ComponentProps[ComponentKind]): void;
+  show(mode: Mode, props?: ComponentProps[ComponentKind]): void {
     if (!isEmotion(this.spec, mode)) {
       if (!Object.hasOwn(this.spec.components, mode)) throw new Error(`Unknown face mode: ${String(mode)}`);
       if (props) this.props = { ...this.props, [mode]: props };
