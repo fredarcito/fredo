@@ -78,6 +78,8 @@ export const TOKENS = {
     closeMs: 420,
     snapMs: 260,
     longPressMs: 600,
+    /** Swiping sideways to the next app slides the content this far. */
+    pageSlidePx: 120,
   },
   view: {
     /** Fredo stays above a view with its head, only smaller: the face shrinks
@@ -94,6 +96,8 @@ export const TOKENS = {
     ringGapDeg: 62,
     /** The small face looks down at the content (gaze y, -1..1). */
     gazeY: 0.6,
+    /** Page dots under an open app (one per app, the open one lit). */
+    dots: { y: 368, d: 7, gap: 8, on: '#F4F5F7', off: '#3A3D45', max: 8 },
   },
   dial: {
     /** The face shrinks to this scale in the middle of the dial (same as above a view). */

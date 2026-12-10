@@ -197,3 +197,48 @@ describe('reading while a view is open', () => {
     shell.destroy();
   });
 });
+
+describe('paging between apps', () => {
+  const lit = () => {
+    const dots = [...document.querySelectorAll<HTMLElement>('[data-fredo-dots] > div')];
+    return { n: dots.length, on: dots.findIndex(d => d.dataset.on !== undefined) };
+  };
+  const openFirst = () => {
+    shell.openDial();
+    shell.openApp(0);
+  };
+
+  it('swipes left to the next app and right to the previous one, wrapping around, with page dots', () => {
+    openFirst();
+    expect(lit()).toEqual({ n: 3, on: 0 });
+    fire('pointerdown', 260, 200);
+    fire('pointermove', 180, 205);
+    fire('pointerup', 180, 205);
+    expect(shell.current).toBe('app');
+    expect(lit().on).toBe(1);
+    fire('pointerdown', 140, 200);
+    fire('pointermove', 220, 195);
+    fire('pointerup', 220, 195);
+    expect(lit().on).toBe(0);
+    expect(shell.pageApp(-1)).toBe(true);
+    expect(lit().on).toBe(2); // wraps to the last
+  });
+
+  it('follows the arrow keys in an app, and the dial shows the last app on top', () => {
+    openFirst();
+    shell.stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    expect(lit().on).toBe(1);
+    shell.close();
+    expect(shell.selected?.id).toBe('dos');
+  });
+
+  it('does not page from a view an agent sent, nor with a single app', () => {
+    shell.showView(view);
+    expect(shell.pageApp(1)).toBe(false);
+    shell.close();
+    shell.setModules([apps[0]!]);
+    openFirst();
+    expect(shell.pageApp(1)).toBe(false);
+    expect(lit().n).toBe(0);
+  });
+});

@@ -5,6 +5,7 @@
 //     ▲                   │                      │
 //     └──── long press ───┴──────────────────────┘
 //     └──── swipe down (from an app or a view) ──┘
+//   app ── swipe left / right ──▶ the next / previous app (page dots below)
 //
 // The face shrinks to the middle of the dial; views open from the eyes and
 // close back into them. Styles and timings: PROVISORIO (tokens.ts).
@@ -105,6 +106,8 @@ export class Shell {
   private readonly name: HTMLElement;
   private readonly viewLayer: HTMLElement;
   private readonly podArc: SVGPathElement;
+  private readonly dots: HTMLElement;
+  private appIndex = -1;
   private screen: Screen = 'face';
   private apps: AppLike[] = [];
   private items: HTMLElement[] = [];
@@ -162,6 +165,9 @@ export class Shell {
     this.viewLayer = layer(3);
     css(this.viewLayer, { clipPath: `circle(0px at ${EYES_AT})`, opacity: '0' });
 
+    this.dots = layer(5);
+    css(this.dots, { opacity: '0', transition: `opacity ${T.motion.closeMs}ms ${T.motion.ease}` });
+
     this.stage.addEventListener('pointerdown', this.onDown, true);
     // Move and release are heard on the whole window: a swipe that ends
     // outside the circle must still end the gesture.
@@ -186,12 +192,17 @@ export class Shell {
   /** The saved modules changed (from the hub). */
   setModules(apps: AppLike[]): void {
     const keep = this.selected?.id;
+    const open = this.apps[this.appIndex]?.id;
     this.apps = apps;
     const i = apps.findIndex(a => a.id === keep);
     this.rotation = i >= 0 ? i : 0;
     this.buildDial();
     if (this.screen === 'dial' && apps.length === 0) this.close();
-    if (this.screen === 'app' && !apps.some(a => a.id === keep)) this.close();
+    if (this.screen === 'app') {
+      this.appIndex = apps.findIndex(a => a.id === open);
+      if (this.appIndex < 0) this.close();
+      else this.showDots();
+    }
   }
 
   openDial(): boolean {
@@ -216,10 +227,51 @@ export class Shell {
     if (this.screen !== 'dial' || !app) return false;
     this.rotateTo(i);
     this.go('app');
+    this.appIndex = i;
     this.opts.face?.show(viewMood(app.view, app.mood));
     this.showContent(app.view);
     this.setProgress(null);
+    this.showDots();
     return true;
+  }
+
+  /** With an app open: the next (1) or previous (-1) app of the dial, sliding in from that side. */
+  pageApp(dir: 1 | -1): boolean {
+    const n = this.apps.length;
+    if (this.screen !== 'app' || n < 2) return false;
+    const i = (((this.appIndex + dir) % n) + n) % n;
+    const app = this.apps[i]!;
+    this.appIndex = i;
+    this.rotation = i; // the dial follows, so going back shows this app on top
+    this.layoutDial();
+    this.opts.face?.show(viewMood(app.view, app.mood));
+    this.showContent(app.view, dir);
+    this.showDots();
+    return true;
+  }
+
+  private showDots(): void {
+    const D = T.view.dots;
+    const n = Math.min(this.apps.length, D.max);
+    if (this.screen !== 'app' || n < 2) {
+      css(this.dots, { opacity: '0' });
+      this.dots.replaceChildren();
+      return;
+    }
+    const row = document.createElement('div');
+    row.dataset.fredoDots = '';
+    css(row, {
+      position: 'absolute', left: '0', right: '0', top: `${D.y}px`, display: 'flex', justifyContent: 'center', gap: `${D.gap}px`,
+    });
+    for (let k = 0; k < n; k++) {
+      const dot = document.createElement('div');
+      const on = k === Math.min(this.appIndex, n - 1);
+      if (on) dot.dataset.on = '';
+      css(dot, { width: `${D.d}px`, height: `${D.d}px`, borderRadius: '50%', background: on ? D.on : D.off });
+      row.append(dot);
+    }
+    this.dots.replaceChildren(row);
+    css(this.dots, { opacity: '1' });
   }
 
   /** Show a view an agent sent (from any screen). progress (0..1) draws an
@@ -255,6 +307,8 @@ export class Shell {
     css(this.faceHost, { transform: 'none', opacity: '1', pointerEvents: '', zIndex: '' });
     this.faceHost.classList.remove(EYES_ONLY);
     this.setProgress(null);
+    this.appIndex = -1;
+    css(this.dots, { opacity: '0' });
     this.closeTimer = setTimeout(() => this.viewLayer.replaceChildren(), T.motion.closeMs);
   }
 
@@ -300,9 +354,25 @@ export class Shell {
 
   // ── Views ───────────────────────────────────────────────────────────────────
 
-  private showContent(view: ViewLike): void {
+  private showContent(view: ViewLike, slideFrom?: 1 | -1): void {
     clearTimeout(this.closeTimer);
     const el = renderView(view, this.opts.locale !== undefined ? { locale: this.opts.locale } : {});
+    const old = this.viewLayer.firstElementChild as HTMLElement | null;
+    if (slideFrom !== undefined && old) {
+      // Sideways to the next app: the old content leaves, the new one comes in from that side.
+      const px = T.motion.pageSlidePx;
+      const move = `transform ${T.motion.snapMs}ms ${T.motion.ease}, opacity ${T.motion.snapMs}ms ${T.motion.ease}`;
+      for (const e of [...this.viewLayer.children].slice(0, -1)) e.remove(); // a slide still leaving
+      css(old, { position: 'absolute', inset: '0', transition: move, transform: `translateX(${-slideFrom * px}px)`, opacity: '0' });
+      css(el, { position: 'absolute', inset: '0', transition: 'none', transform: `translateX(${slideFrom * px}px)`, opacity: '0' });
+      this.viewLayer.append(el);
+      void el.offsetWidth;
+      css(el, { transition: move, transform: 'none', opacity: '1' });
+      setTimeout(() => old.remove(), T.motion.snapMs);
+      requestAnimationFrame(() => fitToCircle(el));
+      this.startReading();
+      return;
+    }
     this.viewLayer.replaceChildren(el);
     // Glanceable: the content is there at once (no staggered rise or counting).
     requestAnimationFrame(() => fitToCircle(el));
@@ -478,6 +548,7 @@ export class Shell {
       const dx = x - p.x;
       const dy = y - p.y;
       if (dy > SWIPE_PX && dy > Math.abs(dx)) this.back();
+      else if (this.screen === 'app' && Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) this.pageApp(dx < 0 ? 1 : -1);
       return;
     }
     if (this.screen !== 'dial') return;
@@ -518,8 +589,8 @@ export class Shell {
   private onKey = (e: KeyboardEvent): void => {
     const keys: Record<string, () => void> = {
       ArrowUp: () => this.openDial(),
-      ArrowRight: () => this.screen === 'dial' && this.rotateTo(Math.round(this.rotation) + 1),
-      ArrowLeft: () => this.screen === 'dial' && this.rotateTo(Math.round(this.rotation) - 1),
+      ArrowRight: () => (this.screen === 'app' ? this.pageApp(1) : this.screen === 'dial' && this.rotateTo(Math.round(this.rotation) + 1)),
+      ArrowLeft: () => (this.screen === 'app' ? this.pageApp(-1) : this.screen === 'dial' && this.rotateTo(Math.round(this.rotation) - 1)),
       Enter: () => this.screen === 'dial' && this.openApp(),
       Escape: () => this.back(),
     };

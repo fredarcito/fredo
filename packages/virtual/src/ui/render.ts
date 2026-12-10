@@ -198,7 +198,9 @@ function component(type: string, p: Record<string, unknown>, opts: RenderOptions
         const round = label === '' && icon !== '';
         const { d } = T.size.iconButton;
         const b = el('button', {
-          ...oneLine, font: `600 ${T.size.button}px/1 ${T.font.body}`, color: t === 'neutral' ? T.color.title : '#0B0D10',
+          ...oneLine, font: `600 ${T.size.button}px/1 ${T.font.body}`,
+          // Light ink on the dark fills (neutral, info), dark ink on the light ones (good, bad).
+          color: t === 'neutral' || t === 'info' ? T.color.title : '#0B0D10',
           background: T.buttonFill[t], border: '0', borderRadius: '999px', cursor: 'pointer',
           padding: round ? '0' : '12px 20px', width: round ? `${d}px` : undefined, height: round ? `${d}px` : undefined,
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flex: 'none',
