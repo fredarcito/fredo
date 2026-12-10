@@ -362,7 +362,7 @@ export class Shell {
       const d = T.dial.item;
       css(e, {
         position: 'absolute', left: '0', top: '0', width: `${d}px`, height: `${d}px`, borderRadius: '50%',
-        background: T.dial.itemFill, boxShadow: `inset 0 0 0 1.5px ${T.dial.itemRim}`, color: T.color.ink,
+        background: T.color.surface, boxShadow: `inset 0 0 0 1.5px ${T.color.rim}`, color: T.color.ink,
         display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', willChange: 'transform',
       });
       if (app.icon) e.append(iconSvg(app.icon, T.dial.iconSize));

@@ -30,8 +30,10 @@ export const TOKENS = {
     title: '#F4F5F7', // card title
     text: '#A9AEB8', // card subtitle
     label: '#8B909C', // list title
-    surface: '#111922', // list rows, panels (bluish)
-    divider: '#1C2733',
+    // Black on OLED: surfaces are black, set apart only by the head's barely visible rim.
+    surface: '#000000', // list rows, panels, monograms, dial apps
+    rim: 'rgba(23, 35, 45, 0.6)', // #17232D at 60 %, like the head's rim
+    divider: 'rgba(23, 35, 45, 0.6)',
     ink: '#67E8F9', // neon eye ink
   },
   tone: {
@@ -73,14 +75,14 @@ export const TOKENS = {
   },
   view: {
     /** Fredo stays above a view with its head, only smaller: the face shrinks
-     *  to this scale (head 296 × 236 → about 124 × 99)… */
-    faceScale: 0.42,
+     *  to this scale (head 296 × 236 → about 101 × 80)… */
+    faceScale: 0.34,
     /** …with the head's center at this height, so it is all on screen. */
-    podY: 70,
-    /** Content stays below this line: under the small head (70 + 50 + 10). */
-    contentTop: 130,
+    podY: 62,
+    /** Content stays below this line: under the small head (62 + 40 + 10). */
+    contentTop: 112,
     /** The content's center moves down by this much to make room. */
-    contentShift: 36,
+    contentShift: 28,
     /** A ring leaves this much free on each side of the top (degrees), where
      *  Fredo's small head is: its items spread over the rest. */
     ringGapDeg: 62,
@@ -92,9 +94,6 @@ export const TOKENS = {
     faceScale: 0.42,
     radius: 138,
     item: 60,
-    /** The dial is black (OLED): black apps with the head's barely visible rim. */
-    itemFill: '#000000',
-    itemRim: 'rgba(23, 35, 45, 0.6)', // #17232D at 60 %, like the head's rim
     iconSize: 28,
     topScale: 1.3,
     /** The name of the app on top, between the ring and Fredo's small head (which starts at 152). */

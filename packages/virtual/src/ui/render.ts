@@ -193,7 +193,7 @@ function component(type: string, p: Record<string, unknown>, opts: RenderOptions
 
 export function monogram(text: string, px: number): HTMLElement {
   return el('div', {
-    width: px, height: px, borderRadius: '50%', background: T.color.surface, color: T.color.ink, flex: 'none',
+    width: px, height: px, borderRadius: '50%', background: T.color.surface, boxShadow: `inset 0 0 0 1.5px ${T.color.rim}`, color: T.color.ink, flex: 'none',
     display: 'flex', alignItems: 'center', justifyContent: 'center', font: `700 ${Math.max(T.size.minText.secondary, Math.round(px * 0.42))}px/1 ${T.font.display}`,
     textTransform: 'uppercase', letterSpacing: '0.02em',
   }, text.slice(0, 2));
@@ -234,7 +234,7 @@ function layout(type: string, p: Record<string, unknown>, kids: HTMLElement[]): 
     case 'list': {
       const box = el('div', {
         display: 'flex', flexDirection: 'column', width: '260px', maxWidth: '100%', background: T.color.surface,
-        borderRadius: '16px', overflow: 'hidden',
+        boxShadow: `inset 0 0 0 1.5px ${T.color.rim}`, borderRadius: '16px', overflow: 'hidden',
       });
       kids.forEach((k, i) => {
         const row = el('div', {
