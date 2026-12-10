@@ -371,6 +371,8 @@ export type ElementSpec =
 export interface ComponentSpec {
   beat: Emotion;
   accent: Hex;
+  /** Whether the component's overlay takes pointer input while shown. */
+  pointer: boolean;
   eyes: [ComponentEye, ComponentEye];
   elements: ElementSpec[];
   answers?: { no: { react: Emotion }; yes: { react: Emotion }; back: Emotion };

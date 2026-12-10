@@ -423,6 +423,7 @@
     "card": {
       "beat": "happy",
       "accent": "#2E8FA3",
+      "pointer": false,
       "eyes": [
         { "x": 168, "y": 108, "w": 68, "h": 68, "radius": 34, "fill": "eye", "shadow": "eye" },
         { "x": 168, "y": 108, "w": 68, "h": 68, "radius": 34, "fill": "eye", "shadow": "eye" }
@@ -468,6 +469,7 @@
     "ask": {
       "beat": "curious",
       "accent": "#FFB547",
+      "pointer": true,
       "eyes": [
         { "x": 92, "y": 250, "w": 88, "h": 88, "radius": 44, "fill": "#F2777C" },
         { "x": 224, "y": 250, "w": 88, "h": 88, "radius": 44, "fill": "#5BD39A" }
@@ -543,6 +545,7 @@
     "ring": {
       "beat": "curious",
       "accent": "#2E8FA3",
+      "pointer": true,
       "eyes": [
         {
           "x": 52,
@@ -598,6 +601,7 @@
     "list": {
       "beat": "neutral",
       "accent": "#3A3D45",
+      "pointer": true,
       "eyes": [
         { "x": 172, "y": 34, "w": 22, "h": 36, "radius": 11, "fill": "eye", "shadow": "eye" },
         { "x": 210, "y": 34, "w": 22, "h": 36, "radius": 11, "fill": "eye", "shadow": "eye" }
@@ -631,6 +635,7 @@
     "rec": {
       "beat": "surprised",
       "accent": "#FF5A5F",
+      "pointer": true,
       "eyes": [
         {
           "x": 170,
@@ -713,6 +718,7 @@
     "focus": {
       "beat": "sleepy",
       "accent": "#2A2D35",
+      "pointer": true,
       "eyes": [
         {
           "x": 130,

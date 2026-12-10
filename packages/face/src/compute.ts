@@ -66,7 +66,7 @@ function computeComponent(
   const shine = state.style.shine;
   const out: ComponentVisual = {
     kind, active: on,
-    interactive: on && c.elements.some(e => e.kind === 'button'),
+    interactive: on && c.pointer,
     texts: [], strokes: {}, ripple: null, progress: null, rows: [], bars: [],
   };
   for (const el of c.elements) {

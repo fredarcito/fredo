@@ -1,0 +1,96 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Face } from '../src/face.ts';
+import type { Mode } from '../src/types.ts';
+
+describe('Face', () => {
+  let host: HTMLElement;
+  let face: Face;
+  let modes: Mode[];
+  const answers: boolean[] = [];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    modes = [];
+    answers.length = 0;
+    face = new Face(host, { size: 466, locale: 'es-AR', onModeChange: m => modes.push(m), onAnswer: a => answers.push(a) });
+  });
+  afterEach(() => {
+    face.destroy();
+    vi.useRealTimers();
+  });
+
+  it('plays the emotion beat before a component (squash 120 ms → beat 700 ms → component)', () => {
+    face.show('card', { title: 'Build ready', subtitle: 'main' });
+    vi.advanceTimersByTime(119);
+    expect(face.mode).toBe('neutral');
+    vi.advanceTimersByTime(1);
+    expect(face.mode).toBe('happy');
+    vi.advanceTimersByTime(700);
+    expect(face.mode).toBe('card');
+    expect(modes).toEqual(['happy', 'card']);
+  });
+
+  it('skips the beat when already in that emotion (list beat is neutral)', () => {
+    face.show('list', { title: 'Today', items: [] });
+    vi.advanceTimersByTime(120);
+    expect(face.mode).toBe('list');
+  });
+
+  it('reacts and comes back', () => {
+    face.react('surprised', 'neutral', 500);
+    vi.advanceTimersByTime(120);
+    expect(face.mode).toBe('surprised');
+    vi.advanceTimersByTime(500);
+    expect(face.mode).toBe('neutral');
+  });
+
+  it('does mischief every 15 s while resting, not while followed by the pointer', () => {
+    vi.advanceTimersByTime(15000 + 120);
+    expect(face.mode).toBe('playful');
+    vi.advanceTimersByTime(1400);
+    expect(face.mode).toBe('neutral');
+    face.gaze(0.2, 0.1);
+    vi.advanceTimersByTime(15000 + 120);
+    expect(face.mode).toBe('neutral');
+  });
+
+  it('ask buttons call onAnswer and react (yes → happy, no → worried)', () => {
+    face.show('ask', { label: 'Claude Code', title: '¿Aprobar?', detail: 'npm run deploy' });
+    vi.advanceTimersByTime(820);
+    const yes = host.querySelector<HTMLButtonElement>('button[data-answer="yes"]')!;
+    const no = host.querySelector<HTMLButtonElement>('button[data-answer="no"]')!;
+    expect(yes.getAttribute('aria-label')).toBe('Aprobar');
+    yes.click();
+    vi.advanceTimersByTime(120);
+    expect(face.mode).toBe('happy');
+    no.click();
+    vi.advanceTimersByTime(120);
+    expect(face.mode).toBe('worried');
+    expect(answers).toEqual([true, false]);
+  });
+
+  it('renders component content from props and updates it without a beat', () => {
+    face.show('focus', { remaining: 1499, label: 'focus mode' });
+    vi.advanceTimersByTime(820 + 16);
+    const text = () => [...host.querySelectorAll('[data-component="focus"] p')].map(p => p.textContent);
+    expect(text()).toEqual(['24:59', 'focus mode']);
+    face.update('focus', { remaining: 1498 });
+    vi.advanceTimersByTime(16);
+    expect(text()).toEqual(['24:58', 'focus mode']);
+    expect(face.mode).toBe('focus');
+  });
+
+  it('switches locale for accessible labels', () => {
+    face.setLocale('en');
+    expect(host.querySelector('button[data-answer="no"]')?.getAttribute('aria-label')).toBe('Deny');
+  });
+
+  it('applies style changes', () => {
+    face.setStyle({ eyes: 'white', shine: true });
+    expect(face.style).toEqual({ eyes: 'white', brows: 'arch', mouth: 'always', shine: true });
+    expect(face.visual.eyes[0].shadow.length).toBeGreaterThan(0);
+  });
+});

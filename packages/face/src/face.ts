@@ -1,0 +1,183 @@
+// Face: the behavior layer. Holds the state, runs the timing from the prototype
+// (squash → emotion beat → component, reactions, idle mischief) and renders
+// through computeFace + DomRenderer.
+
+import { computeFace, isEmotion } from './compute.ts';
+import { DomRenderer } from './dom.ts';
+import { resolveLocale } from './i18n.ts';
+import { defaultSpec } from './spec.ts';
+import type {
+  AnyComponentProps, ComponentKind, ComponentProps, Emotion, FaceSpec, FaceState, FaceStyle, FaceVisual,
+  Locale, Mode, Pair,
+} from './types.ts';
+
+export interface FaceOptions {
+  spec?: FaceSpec;
+  style?: Partial<FaceStyle>;
+  /** 'en' | 'es' or any BCP 47 tag ('es-AR' → 'es'). Defaults to 'en'. */
+  locale?: Locale | string;
+  /** Draw the bezel (accent ring) like the prototype. Default false. */
+  bezel?: boolean;
+  /** Rendered size in px. Omit to fit the container. */
+  size?: number;
+  /** Follow the mouse with the eyes. Default true. */
+  trackPointer?: boolean;
+  /** Idle mischief (playful wink every 15 s while resting). Default true. */
+  idle?: boolean;
+  /** Called when a button of the `ask` component is pressed. */
+  onAnswer?: (approved: boolean) => void;
+  /** Called whenever the displayed mode changes (including beats and reactions). */
+  onModeChange?: (mode: Mode) => void;
+}
+
+type ShowArgs<M extends Mode> = M extends ComponentKind ? [mode: M, props?: ComponentProps[M]] : [mode: M];
+
+export class Face {
+  readonly spec: FaceSpec;
+  private readonly renderer: DomRenderer;
+  private readonly opts: FaceOptions;
+  private state: FaceState;
+  private props: AnyComponentProps = {};
+  private beatTimer: ReturnType<typeof setTimeout> | undefined;
+  private squashTimer: ReturnType<typeof setTimeout> | undefined;
+  private idleTimer: ReturnType<typeof setInterval> | undefined;
+  private frame: number | null = null;
+
+  constructor(container: HTMLElement, opts: FaceOptions = {}) {
+    this.opts = opts;
+    this.spec = opts.spec ?? defaultSpec;
+    const locale = resolveLocale(opts.locale);
+    this.state = {
+      mode: 'neutral',
+      squash: false,
+      gaze: null,
+      style: { ...this.spec.defaults, ...opts.style },
+      locale,
+    };
+    this.renderer = new DomRenderer(container, this.spec, {
+      locale,
+      ...(opts.bezel !== undefined && { bezel: opts.bezel }),
+      ...(opts.size !== undefined && { size: opts.size }),
+      ...(opts.trackPointer !== false && { onPointer: (g: Pair | null) => this.gaze(g) }),
+      onAnswer: approved => this.answer(approved),
+    });
+    this.renderNow();
+    if (opts.idle !== false) {
+      const { everyMs, mode, back } = this.spec.motion.idle;
+      this.idleTimer = setInterval(() => {
+        if (this.state.mode === 'neutral' && this.state.gaze === null) this.react(mode, back);
+      }, everyMs);
+    }
+  }
+
+  get mode(): Mode {
+    return this.state.mode;
+  }
+
+  get style(): FaceStyle {
+    return { ...this.state.style };
+  }
+
+  get locale(): Locale {
+    return this.state.locale;
+  }
+
+  /** The visual state for the current state (data only; rendered on the next frame). */
+  get visual(): FaceVisual {
+    return computeFace(this.spec, this.state, this.props);
+  }
+
+  /**
+   * Show an emotion or a component. Squashes first; components are preceded by
+   * their emotion beat (e.g. card → happy for 700 ms, then the card).
+   */
+  show<M extends Mode>(...[mode, props]: ShowArgs<M>): void {
+    if (!isEmotion(this.spec, mode)) {
+      if (!Object.hasOwn(this.spec.components, mode)) throw new Error(`Unknown face mode: ${String(mode)}`);
+      if (props) this.props = { ...this.props, [mode]: props };
+    }
+    this.clearTimers();
+    const beat = isEmotion(this.spec, mode) ? undefined : this.spec.components[mode as ComponentKind].beat;
+    this.set({ squash: true });
+    this.squashTimer = setTimeout(() => {
+      if (beat && this.state.mode !== beat) {
+        this.set({ mode: beat, squash: false });
+        this.beatTimer = setTimeout(() => this.set({ mode }), this.spec.motion.beat.holdMs);
+      } else {
+        this.set({ mode, squash: false });
+      }
+    }, this.spec.motion.squash.ms);
+  }
+
+  /** Update a component's content without replaying the beat (e.g. a running timer). */
+  update<K extends ComponentKind>(kind: K, props: Partial<ComponentProps[K]>): void {
+    this.props = { ...this.props, [kind]: { ...this.props[kind], ...props } };
+    this.schedule();
+  }
+
+  /** Briefly switch to an emotion, then go back. */
+  react(mode: Emotion, back: Mode = 'neutral', ms: number = this.spec.motion.react.holdMs): void {
+    this.clearTimers();
+    this.set({ squash: true });
+    this.squashTimer = setTimeout(() => {
+      this.set({ mode, squash: false });
+      this.beatTimer = setTimeout(() => this.set({ mode: back }), ms);
+    }, this.spec.motion.squash.ms);
+  }
+
+  setStyle(partial: Partial<FaceStyle>): void {
+    this.set({ style: { ...this.state.style, ...partial } });
+  }
+
+  setLocale(locale: Locale | string): void {
+    const l = resolveLocale(locale);
+    this.renderer.setLocale(l);
+    this.set({ locale: l });
+  }
+
+  /** Point the eyes at (x, y) in -1..1 (screen-relative); null to stop following. */
+  gaze(x: number | Pair | null, y?: number): void {
+    if (x === null) return this.set({ gaze: null });
+    const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+    const [gx, gy] = Array.isArray(x) ? x : [x, y ?? 0];
+    this.set({ gaze: [clamp(gx), clamp(gy)] });
+  }
+
+  /** Answer the current `ask` (same as pressing a button). */
+  answer(approved: boolean): void {
+    const answers = this.spec.components.ask.answers;
+    this.opts.onAnswer?.(approved);
+    if (answers) this.react((approved ? answers.yes : answers.no).react, answers.back);
+  }
+
+  destroy(): void {
+    this.clearTimers();
+    clearInterval(this.idleTimer);
+    if (this.frame !== null) cancelAnimationFrame(this.frame);
+    this.renderer.destroy();
+  }
+
+  private clearTimers(): void {
+    clearTimeout(this.beatTimer);
+    clearTimeout(this.squashTimer);
+  }
+
+  private set(patch: Partial<FaceState>): void {
+    const prev = this.state.mode;
+    this.state = { ...this.state, ...patch };
+    if (this.state.mode !== prev) this.opts.onModeChange?.(this.state.mode);
+    this.schedule();
+  }
+
+  private schedule(): void {
+    if (this.frame !== null) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = null;
+      this.renderNow();
+    });
+  }
+
+  private renderNow(): void {
+    this.renderer.render(computeFace(this.spec, this.state, this.props));
+  }
+}

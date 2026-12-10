@@ -1,0 +1,326 @@
+// DOM renderer: builds the face tree once (same structure as the prototype) and,
+// on every render, re-applies the inline styles from visualToStyles(). Changes
+// animate through the CSS transitions carried in those styles.
+
+import { animation, gradient, keyframesCss, textStyle, visualToStyles, type StyleObject } from './css.ts';
+import { t } from './i18n.ts';
+import type { ButtonElement, ComponentKind, FaceSpec, FaceVisual, Locale, Pair, StrokeDraw } from './types.ts';
+import { COMPONENTS } from './types.ts';
+
+const SVG = 'http://www.w3.org/2000/svg';
+const UNITLESS = /^(opacity|fontWeight|zIndex|flex|lineHeight)$/;
+let uid = 0;
+
+export interface DomRendererOptions {
+  /** Draw the device bezel (accent ring) around the screen, like the prototype. */
+  bezel?: boolean;
+  /** Rendered size in px; omit to fit the container (kept square). */
+  size?: number;
+  locale?: Locale;
+  onPointer?: (gaze: Pair | null) => void;
+  onAnswer?: (approved: boolean) => void;
+}
+
+/** Same semantics as the prototype runtime: reset, then numbers become px. */
+export function applyStyle(el: HTMLElement | SVGElement, style: StyleObject | undefined): void {
+  el.style.cssText = '';
+  if (!style) return;
+  const decl = el.style as unknown as Record<string, string>;
+  for (const [k, v] of Object.entries(style)) {
+    if (k.startsWith('--')) el.style.setProperty(k, String(v));
+    else decl[k] = typeof v === 'number' && !UNITLESS.test(k) ? `${v}px` : String(v);
+  }
+}
+
+function setStatic(el: HTMLElement | SVGElement, style: StyleObject): void {
+  const decl = el.style as unknown as Record<string, string>;
+  for (const [k, v] of Object.entries(style)) decl[k] = typeof v === 'number' && !UNITLESS.test(k) ? `${v}px` : String(v);
+}
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, parent: Element | null, style?: StyleObject): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (style) setStatic(el, style);
+  parent?.appendChild(el);
+  return el;
+}
+
+function s<K extends keyof SVGElementTagNameMap>(tag: K, parent: Element | null, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  parent?.appendChild(el);
+  return el;
+}
+
+const pathD = (points: Pair[]) => points.map((p, i) => `${i ? 'L' : 'M'}${p[0]} ${p[1]}`).join(' ');
+
+export class DomRenderer {
+  readonly root: HTMLElement;
+  private readonly spec: FaceSpec;
+  private readonly opts: DomRendererOptions;
+  private readonly stage: HTMLElement;
+  private readonly screen: HTMLElement;
+  /** Elements whose inline style is fully driven by visualToStyles, by id. */
+  private readonly styled = new Map<string, HTMLElement | SVGElement>();
+  private readonly texts = new Map<string, HTMLElement>();
+  private readonly buttons: { el: HTMLButtonElement; spec: ButtonElement }[] = [];
+  private readonly rowHosts = new Map<ComponentKind, HTMLElement>();
+  private readonly rows = new Map<ComponentKind, { el: HTMLElement; time: HTMLElement; label: HTMLElement }[]>();
+  private resize: ResizeObserver | null = null;
+  private locale: Locale;
+
+  constructor(container: HTMLElement, spec: FaceSpec, opts: DomRendererOptions = {}) {
+    this.spec = spec;
+    this.opts = opts;
+    this.locale = opts.locale ?? 'en';
+    injectKeyframes(spec);
+    const id = ++uid;
+    const { canvas } = spec;
+    const outer = opts.bezel ? canvas.bezel.size : canvas.size;
+
+    this.root = h('div', container, { position: 'relative', overflow: 'hidden' });
+    this.root.className = 'fredo-face';
+    this.stage = h('div', this.root, { position: 'absolute', left: '0px', top: '0px', width: `${outer}px`, height: `${outer}px`, transformOrigin: '0 0' });
+
+    const host = opts.bezel ? this.track('bezel', h('div', this.stage)) : this.stage;
+    this.screen = h('div', host, {
+      position: 'relative', width: `${canvas.size}px`, height: `${canvas.size}px`, borderRadius: '50%',
+      background: gradient(canvas.background), overflow: 'hidden',
+      fontFamily: `'${spec.typography.fonts.body.family}', ${spec.typography.fonts.body.fallback}`, color: canvas.textColor,
+    });
+    this.screen.setAttribute('role', 'img');
+
+    // ── Face (everything that moves with the head) ──
+    const face = this.track('face', h('div', this.screen));
+    this.track('blushL', h('div', face));
+    this.track('blushR', h('div', face));
+    this.track('browL', h('div', face));
+    this.track('browR', h('div', face));
+    for (const side of ['L', 'R'] as const) {
+      const eye = this.track(`eye${side}`, h('div', face));
+      this.track(`pupil${side}`, h('div', eye));
+      this.track(`highlight${side}`, h('div', eye));
+      this.track(`lid${side}`, h('div', eye));
+      this.track(`low${side}`, h('div', eye));
+    }
+    this.buildStars(face, id);
+    this.buildGears(face);
+    this.buildClosedArcs(face);
+    this.track('mouth', h('div', face));
+    this.track('tongue', h('div', face));
+    this.buildSparks(face);
+
+    // ── Component overlays ──
+    for (const kind of COMPONENTS) this.buildComponent(kind);
+
+    // ── Pointer: gaze follows the mouse over the screen ──
+    this.screen.addEventListener('mousemove', e => {
+      const r = this.screen.getBoundingClientRect();
+      const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+      this.opts.onPointer?.([clamp(((e.clientX - r.left) / r.width) * 2 - 1), clamp(((e.clientY - r.top) / r.height) * 2 - 1)]);
+    });
+    this.screen.addEventListener('mouseleave', () => this.opts.onPointer?.(null));
+
+    this.setLocale(this.locale);
+    this.layout(container);
+  }
+
+  private track<T extends HTMLElement | SVGElement>(id: string, el: T): T {
+    this.styled.set(id, el);
+    return el;
+  }
+
+  private layout(container: HTMLElement): void {
+    const outer = this.opts.bezel ? this.spec.canvas.bezel.size : this.spec.canvas.size;
+    const apply = (size: number) => {
+      this.root.style.width = `${size}px`;
+      this.root.style.height = `${size}px`;
+      this.stage.style.transform = size === outer ? 'none' : `scale(${size / outer})`;
+    };
+    if (this.opts.size !== undefined) return apply(this.opts.size);
+    const fit = () => {
+      const r = container.getBoundingClientRect();
+      const size = Math.min(r.width || outer, r.height || r.width || outer);
+      apply(size);
+    };
+    fit();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resize = new ResizeObserver(fit);
+      this.resize.observe(container);
+    }
+  }
+
+  private buildStars(parent: HTMLElement, id: number): void {
+    const L = this.spec.layers.stars;
+    const size = this.spec.canvas.size;
+    const svg = this.track('stars', s('svg', parent, { width: size, height: size, viewBox: `0 0 ${size} ${size}`, 'aria-hidden': 'true' }));
+    const grad = s('radialGradient', s('defs', svg), { id: `fredo-star-${id}`, cx: (L.fill.at?.[0] ?? 50) / 100, cy: (L.fill.at?.[1] ?? 50) / 100, r: (L.fill.radius ?? 50) / 100 });
+    for (const st of L.fill.stops) s('stop', grad, { offset: st.at / 100, 'stop-color': st.color });
+    for (const poly of L.polygons) {
+      s('polygon', svg, {
+        points: poly.map(p => p.join(',')).join(' '), fill: `url(#fredo-star-${id})`,
+        stroke: L.stroke.color, 'stroke-width': L.stroke.width, 'stroke-linejoin': 'round',
+      });
+    }
+  }
+
+  private buildGears(parent: HTMLElement): void {
+    const L = this.spec.layers.gears;
+    const svg = this.track('gears', s('svg', parent, { width: L.size, height: L.size, viewBox: `0 0 ${L.size} ${L.size}`, 'aria-hidden': 'true' }));
+    for (const g of L.gears) {
+      const group = s('g', svg);
+      setStatic(group, { transformOrigin: `${g.center[0]}px ${g.center[1]}px`, animation: animation(this.spec, g.animation) });
+      s('polygon', group, { points: g.polygon.map(p => p.join(',')).join(' '), fill: L.color });
+      s('circle', group, { cx: g.center[0], cy: g.center[1], r: g.hole, fill: L.holeColor });
+    }
+  }
+
+  private buildClosedArcs(parent: HTMLElement): void {
+    const L = this.spec.layers.closedArcs;
+    const size = this.spec.canvas.size;
+    const svg = this.track('closedArcs', s('svg', parent, { width: size, height: size, viewBox: `0 0 ${size} ${size}`, 'aria-hidden': 'true' }));
+    const g = this.track('closedArcsStroke', s('g', svg, { fill: 'none', 'stroke-linecap': 'round' }));
+    for (const p of L.paths) {
+      s('path', g, { d: `M${p.from[0]} ${p.from[1]} Q${p.ctrl[0]} ${p.ctrl[1]} ${p.to[0]} ${p.to[1]}`, 'stroke-width': p.width });
+    }
+  }
+
+  private buildSparks(parent: HTMLElement): void {
+    const L = this.spec.layers.sparks;
+    const host = this.track('sparks', h('div', parent));
+    for (const l of L.lines) {
+      h('span', host, {
+        position: 'absolute', left: `${l.x}px`, top: `${l.y}px`, width: `${l.w}px`, height: `${l.h}px`,
+        borderRadius: `${L.radius}px`, background: L.color, transform: `rotate(${l.rot}deg)`,
+      });
+    }
+  }
+
+  private strokeSvg(parent: Element, w: number, h: number, strokes: StrokeDraw[], idFor: (i: number) => string): void {
+    const svg = s('svg', parent, { width: w, height: h, viewBox: `0 0 ${w} ${h}`, 'aria-hidden': 'true' });
+    strokes.forEach((st, i) => {
+      this.track(idFor(i), s('path', svg, {
+        d: pathD(st.points), stroke: st.color, 'stroke-width': st.width, fill: 'none',
+        'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': st.dash,
+      }));
+    });
+  }
+
+  private buildComponent(kind: ComponentKind): void {
+    const cs = this.spec.components[kind];
+    const size = this.spec.canvas.size;
+    const ov = this.track(`ov.${kind}`, h('div', this.screen));
+    ov.dataset.component = kind;
+    for (const el of cs.elements) {
+      const id = `${kind}.${el.id}`;
+      switch (el.kind) {
+        case 'text':
+          this.texts.set(id, this.track(id, h('p', ov)));
+          break;
+        case 'ripple':
+          this.track(id, h('div', ov));
+          break;
+        case 'stroke': {
+          const svg = s('svg', ov, { width: size, height: size, viewBox: `0 0 ${size} ${size}`, 'aria-hidden': 'true' });
+          setStatic(svg, { position: 'absolute', left: '0px', top: '0px' });
+          this.track(id, s('path', svg, {
+            d: pathD(el.points), stroke: el.color, 'stroke-width': el.width, fill: 'none',
+            'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': el.dash,
+          }));
+          break;
+        }
+        case 'button': {
+          const btn = h('button', ov, {
+            position: 'absolute', left: `${el.x}px`, top: `${el.y}px`, width: `${el.size}px`, height: `${el.size}px`,
+            borderRadius: `${el.size / 2}px`, border: '0', background: 'transparent', cursor: 'pointer', padding: '0',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          });
+          btn.type = 'button';
+          btn.dataset.answer = el.answer ? 'yes' : 'no';
+          btn.addEventListener('click', ev => { ev.stopPropagation(); this.opts.onAnswer?.(el.answer); });
+          this.strokeSvg(btn, el.icon.w, el.icon.h, el.icon.strokes, i => `${kind}.${el.id}${i}`);
+          this.buttons.push({ el: btn, spec: el });
+          break;
+        }
+        case 'progress': {
+          const svg = s('svg', ov, { width: size, height: size, viewBox: `0 0 ${size} ${size}`, 'aria-hidden': 'true' });
+          this.track(id, s('circle', svg, {
+            cx: el.cx, cy: el.cy, r: el.r, fill: 'none', stroke: el.color, 'stroke-width': el.width,
+            'stroke-linecap': 'round', 'stroke-dasharray': el.dash, transform: `rotate(${el.startDeg} ${el.cx} ${el.cy})`,
+          }));
+          break;
+        }
+        case 'rows': {
+          const host = h('div', ov, {
+            position: 'absolute', left: `${el.x}px`, width: `${el.w}px`, top: `${el.y}px`,
+            display: 'flex', flexDirection: 'column', gap: `${el.gap}px`,
+          });
+          this.rowHosts.set(kind, host);
+          this.rows.set(kind, []);
+          break;
+        }
+        case 'bars': {
+          const host = h('div', ov, {
+            position: 'absolute', left: `${el.x}px`, width: `${el.w}px`, top: `${el.y}px`, height: `${el.h}px`,
+            display: 'flex', gap: `${el.gap}px`, alignItems: 'center', justifyContent: 'center',
+          });
+          el.heights.forEach((_, i) => this.track(`${kind}.bar${i}`, h('span', host)));
+          break;
+        }
+      }
+    }
+  }
+
+  /** Make sure the list has one DOM row per item (rows are the only dynamic count). */
+  private syncRows(kind: ComponentKind, v: FaceVisual): void {
+    const host = this.rowHosts.get(kind);
+    const rows = this.rows.get(kind);
+    const el = this.spec.components[kind].elements.find(e => e.kind === 'rows');
+    if (!host || !rows || !el || el.kind !== 'rows') return;
+    const data = v.components[kind].rows;
+    while (rows.length > data.length) rows.pop()?.el.remove();
+    while (rows.length < data.length) {
+      const row = h('div', host);
+      const time = h('span', row, textStyle(this.spec, el.time));
+      const label = h('span', row, textStyle(this.spec, el.label));
+      rows.push({ el: row, time, label });
+      this.styled.set(`${kind}.row${rows.length - 1}`, row);
+    }
+    data.forEach((r, i) => {
+      const row = rows[i]!;
+      if (row.time.textContent !== r.item.time) row.time.textContent = r.item.time;
+      if (row.label.textContent !== r.item.label) row.label.textContent = r.item.label;
+    });
+  }
+
+  setLocale(locale: Locale): void {
+    this.locale = locale;
+    this.screen.setAttribute('aria-label', t(locale, 'faceLabel'));
+    for (const b of this.buttons) b.el.setAttribute('aria-label', t(locale, b.spec.answer ? 'approve' : 'deny'));
+  }
+
+  render(v: FaceVisual): void {
+    for (const kind of COMPONENTS) {
+      this.syncRows(kind, v);
+      for (const tv of v.components[kind].texts) {
+        const el = this.texts.get(`${kind}.${tv.id}`);
+        if (el && el.textContent !== tv.text) el.textContent = tv.text;
+      }
+    }
+    const styles = visualToStyles(this.spec, v);
+    for (const [id, el] of this.styled) applyStyle(el, styles[id]);
+    for (const b of this.buttons) b.el.tabIndex = v.components.ask.interactive ? 0 : -1;
+  }
+
+  destroy(): void {
+    this.resize?.disconnect();
+    this.root.remove();
+  }
+}
+
+function injectKeyframes(spec: FaceSpec): void {
+  if (typeof document === 'undefined' || document.getElementById('fredo-face-keyframes')) return;
+  const style = document.createElement('style');
+  style.id = 'fredo-face-keyframes';
+  style.textContent = keyframesCss(spec);
+  document.head.appendChild(style);
+}
