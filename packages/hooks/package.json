@@ -1,0 +1,23 @@
+{
+  "name": "@fredo/hooks",
+  "version": "0.1.0",
+  "description": "Ready-made Fredo integrations, starting with the Claude Code PermissionRequest hook.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "fredo-permission": "./src/permission-request.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@fredo/protocol": "0.1.0",
+    "@fredo/sdk": "0.1.0"
+  },
+  "devDependencies": {
+    "@fredo/hub": "0.1.0"
+  }
+}

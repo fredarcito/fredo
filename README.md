@@ -15,7 +15,7 @@ progress, lists, recording and focus mode.
 | `packages/hub` | Local Node service: HTTP API for callers, WebSocket for robots |
 | `packages/sdk` | `@fredo/sdk`: thin TypeScript client of the hub |
 | `packages/mcp` | MCP server (stdio): `fredo_show`, `fredo_ask`… Registered for this repo in `.mcp.json` |
-| `packages/hooks` | Integrations, starting with Claude Code `PermissionRequest` (planned) |
+| `packages/hooks` | Integrations: the Claude Code `PermissionRequest` hook |
 | `firmware` | ESP32-S3 firmware in C with ESP-IDF and LVGL (planned) |
 | `design` | `fredo-cara-prototipo.html` (approved prototype, open it directly) and `prototipo-cara.dc.html` (its source, with every value in `renderVals()`) |
 
@@ -59,3 +59,43 @@ curl -X POST localhost:7777/cancel -H "$H" -d '{"id":"<ask id>"}'
 The hub only listens on 127.0.0.1 and has no authentication yet. Message shapes:
 `packages/protocol` (`schema/protocol.json`). Behavior rules: `CLAUDE.md`,
 "Comportamiento del contrato". Open the robot with `?lang=en|es` or `?hub=ws://…/ws`.
+
+## Approve Claude Code permissions on Fredo
+
+The `PermissionRequest` hook (`packages/hooks`) asks on Fredo and answers Claude
+Code with allow or deny. On timeout (120 s), no answer, hub down or no robot it
+prints nothing, so Claude Code asks in the terminal as usual: it never approves or
+denies by itself.
+
+For this repo it is registered in `.claude/settings.local.json` (not committed).
+To use it in every project, add this to `~/.claude/settings.json`, with the
+absolute path of your checkout:
+
+```json
+{
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/permission-request.ts",
+            "timeout": 130
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+The hook timeout (130 s) is longer than the ask (120 s), so the ask always ends
+first. `FREDO_LANG=en|es` picks the language (default: `LANG`).
+
+## MCP
+
+`.mcp.json` registers the Fredo MCP server for this repo (`fredo_show`,
+`fredo_ask`…). Elsewhere: `claude mcp add fredo -- node --experimental-strip-types
+--no-warnings /path/to/fredo/packages/mcp/src/main.ts`. `fredo_ask` waits 110 s by
+default, under Claude Code's 2-minute threshold for moving MCP calls to the background.
