@@ -59,6 +59,7 @@ El SDK, la API HTTP y el MCP son capas finas sobre el mismo contrato. Ninguna ag
 - **`cancel`:** el emisor puede retirar su `ask`.
 - **Timeout de `ask`:** 120 s por defecto, configurable. Al agotarse responde `{ approved: null, reason: "timeout" }` y vuelve a neutral sin reacción. Nunca se aprueba ni se rechaza por timeout.
 - **Hook de Claude Code:** `null` significa sin decisión, y Claude Code tiene que preguntar en la terminal como siempre.
+- **Después de responder un `ask`:** el robot espera a que termine la reacción (aplastamiento + reacción, tiempos de `face.json`) antes de mostrar lo que estaba en la cola, para que se vea la respuesta.
 - **Robot desconectado:** emoción sleepy con toda la cara al 50 % de opacidad, sin gaze ni travesura en reposo. Al reconectar: surprised breve y vuelta a neutral.
 
 ## Stack

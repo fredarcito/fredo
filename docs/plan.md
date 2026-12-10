@@ -4,7 +4,7 @@ Cada paso termina con una demo que se puede probar y una pausa para revisar. No 
 
 ## Fase 0 — Sin la placa
 
-### Paso 1 — La cara (`packages/face`)
+### Paso 1 — La cara (`packages/face`) ✓
 Sacar la cara del prototipo sin perder nada del trabajo de animación.
 
 1. Armar el monorepo con npm workspaces y las carpetas vacías de cada paquete, cada una con un README de una línea que diga qué va ahí.
@@ -17,13 +17,13 @@ Sacar la cara del prototipo sin perder nada del trabajo de animación.
 3. `src/compute.ts`: `computeFace(spec, state, props)`, una función pura que es un port fiel de `renderVals()`, incluidas las reglas que no son datos (por ejemplo, dónde va la pupila según el párpado).
 4. `src/dom.ts` y `src/face.ts`: el renderer y la clase `Face` con `show(mode, props)`, `react()`, `setStyle()`, `gaze()`, la travesura en reposo y `onAnswer` para los botones de ask. El contenido de los componentes llega por props.
 5. `demo/`: la cara con los mismos controles del prototipo, levantada con `npm run demo`.
-6. Verificación: tests con Vitest (todas las emociones y componentes en los 4 estilos, sin `undefined` ni `NaN`) y capturas con Playwright de la demo y de `design/fredo-cara-prototipo.html` lado a lado.
+6. Verificación: tests con Vitest (todas las emociones y componentes en los 4 estilos, sin `undefined` ni `NaN`) y revisión visual de la demo contra `design/fredo-cara-prototipo.html`.
 
-### Paso 2 — Contrato y robot virtual
-1. Definir el contrato (`show`, `ask`, `ring`, `list`, `record`, `focus`, `face`) como tipos TypeScript y JSON Schema en un paquete compartido.
+### Paso 2 — Contrato y robot virtual ✓
+1. Definir el contrato (`show`, `ask`, `ring`, `list`, `record`, `focus`, `face`, más `clear` y `cancel`) como tipos TypeScript y JSON Schema en `packages/protocol`. Las reglas de comportamiento están en `CLAUDE.md`, "Comportamiento del contrato".
 2. `packages/hub`: servicio local en Node con WebSocket hacia los robots y API HTTP (por ejemplo, `POST /show`, y `POST /ask` que espera la respuesta).
 3. `packages/virtual`: la cara de `packages/face` conectada al hub.
-4. Demo: un `curl` muestra una tarjeta en el robot virtual, y un `ask` devuelve ✓ o ✗.
+4. Demo: un `curl` muestra una tarjeta en el robot virtual, y un `ask` devuelve ✓ o ✗ (`npm run virtual`).
 
 ### Paso 3 — SDK, MCP y Claude Code
 1. `packages/sdk`: `@fredo/sdk`, un cliente fino del hub.
