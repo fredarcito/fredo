@@ -2,3 +2,6 @@ export {
   DENY_MESSAGE, LABEL, askIdFor, decisionFor, describePermission, localeFrom, sourceFor,
   type Locale, type PermissionDecisionOutput, type PermissionRequestInput, type ToolCallInput,
 } from './permission.ts';
+export {
+  MIN_TURN_MS, NOTIFY_TYPES, describeNotification, describeStop, plainText, type NotifyInput,
+} from './notify-text.ts';

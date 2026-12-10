@@ -73,7 +73,16 @@ hook waiting, so a second hook (`withdraw.ts`) takes the question off Fredo: on
 `Stop` / `UserPromptSubmit` (the turn is over, e.g. you denied it). It runs in the
 background (`async`) and never affects Claude Code.
 
-For this repo both are registered in `.claude/settings.local.json` (not committed).
+A third hook (`notify.ts`) tells you on Fredo when Claude needs you:
+- **Claude is done** (`Stop`): a card with the project and Claude's answer (2 lines;
+  "See more" opens the rest). Only for turns of 30 s or more, timed from
+  `UserPromptSubmit`: for shorter ones you were likely watching
+  (`FREDO_NOTIFY_MIN_MS` changes it).
+- **Claude has a question** (`Notification`, `elicitation_dialog` and
+  `agent_needs_input`). Permission prompts have their own hook; the 60 s idle
+  reminder and subagents are left out on purpose.
+
+For this repo all three are registered in `.claude/settings.local.json` (not committed).
 To use them in every project, add this to `~/.claude/settings.json`, with the
 absolute path of your checkout:
 
@@ -94,8 +103,15 @@ absolute path of your checkout:
     ],
     "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/withdraw.ts", "async": true, "timeout": 10 }] }],
     "PostToolUseFailure": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/withdraw.ts", "async": true, "timeout": 10 }] }],
-    "Stop": [{ "hooks": [{ "type": "command", "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/withdraw.ts", "async": true, "timeout": 10 }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/withdraw.ts", "async": true, "timeout": 10 }] }]
+    "Stop": [{ "hooks": [
+      { "type": "command", "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/withdraw.ts", "async": true, "timeout": 10 },
+      { "type": "command", "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/notify.ts", "async": true, "timeout": 10 }
+    ] }],
+    "UserPromptSubmit": [{ "hooks": [
+      { "type": "command", "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/withdraw.ts", "async": true, "timeout": 10 },
+      { "type": "command", "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/notify.ts", "async": true, "timeout": 10 }
+    ] }],
+    "Notification": [{ "matcher": "elicitation_dialog|agent_needs_input", "hooks": [{ "type": "command", "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/notify.ts", "async": true, "timeout": 10 }] }]
   }
 }
 ```

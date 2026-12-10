@@ -1,0 +1,112 @@
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startHub, type Hub } from '@fredo/hub';
+import { connectFakeRobot, type FakeRobot } from '@fredo/hub/testing';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describeNotification, describeStop, plainText } from '../src/index.ts';
+
+const NOTIFY = fileURLToPath(new URL('../src/notify.ts', import.meta.url));
+
+const base = { session_id: 'sess-1', transcript_path: '/tmp/t.jsonl', cwd: '/Users/me/fredo' };
+const prompt = { ...base, hook_event_name: 'UserPromptSubmit', prompt: 'refactor the hub' };
+const stop = (over: Record<string, unknown> = {}) => ({
+  ...base, hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: 'Listo.\n\n- Moví el **cliente** a `sdk`.', ...over,
+});
+const notification = (type: string) => ({ ...base, hook_event_name: 'Notification', notification_type: type, message: '¿Qué base de datos uso?' });
+
+describe('notification texts', () => {
+  it('turns markdown into one plain paragraph', () => {
+    expect(plainText('# Done\n\n- Moved **x** to `y`\n1. Ran tests\n> ok')).toBe('Done Moved x to y Ran tests ok');
+    expect(plainText('a'.repeat(5000))).toHaveLength(4000);
+  });
+
+  it('describes a finished turn with the project and Claude’s answer', () => {
+    expect(describeStop(stop(), 'es')).toEqual({ title: 'Claude terminó', subtitle: 'fredo · Listo. Moví el cliente a sdk.' });
+    expect(describeStop({ cwd: '/x/app/', last_assistant_message: '' }, 'en')).toEqual({ title: 'Claude is done', subtitle: 'app' });
+    expect(describeStop({}, 'en')).toEqual({ title: 'Claude is done' });
+  });
+
+  it('describes questions and ignores other notification types', () => {
+    expect(describeNotification(notification('elicitation_dialog'), 'es')).toEqual({ title: 'Claude te pregunta algo', subtitle: 'fredo · ¿Qué base de datos uso?' });
+    expect(describeNotification(notification('agent_needs_input'), 'en')?.title).toBe('Claude has a question');
+    for (const type of ['permission_prompt', 'idle_prompt', 'auth_success', 'agent_completed']) {
+      expect(describeNotification(notification(type), 'es')).toBeNull();
+    }
+  });
+});
+
+let hub: Hub;
+let robot: FakeRobot | undefined;
+let stateDir: string;
+
+beforeEach(async () => {
+  hub = await startHub({ port: 0 });
+  stateDir = mkdtempSync(join(tmpdir(), 'fredo-notify-test-'));
+});
+afterEach(async () => {
+  await robot?.close();
+  robot = undefined;
+  await hub.close();
+  rmSync(stateDir, { recursive: true, force: true });
+});
+
+function notify(input: unknown, env: Record<string, string> = {}, raw = false) {
+  const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', NOTIFY], {
+    env: { ...process.env, FREDO_URL: hub.url, FREDO_LANG: 'es', FREDO_STATE_DIR: stateDir, FREDO_NOTIFY_MIN_MS: '0', ...env },
+  });
+  let stdout = '';
+  child.stdout.on('data', d => (stdout += d));
+  child.stdin.end(raw ? String(input) : JSON.stringify(input));
+  return new Promise<{ code: number | null; stdout: string }>(r => child.on('close', code => r({ code, stdout })));
+}
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+describe('fredo-notify (process)', () => {
+  it('shows "Claude terminó" when a turn ends', async () => {
+    robot = await connectFakeRobot(hub);
+    await notify(prompt);
+    expect(await notify(stop())).toEqual({ code: 0, stdout: '' });
+    expect(await robot.next()).toMatchObject({
+      type: 'show', title: 'Claude terminó', subtitle: 'fredo · Listo. Moví el cliente a sdk.', source: 'claude-code:sess-1', duration: 8000,
+    });
+  });
+
+  it('skips short turns, unknown starts and stop-hook continuations', async () => {
+    robot = await connectFakeRobot(hub);
+    await notify(prompt);
+    await notify(stop(), { FREDO_NOTIFY_MIN_MS: '30000' }); // the turn took ms, not 30 s
+    await notify(stop()); // the start was used by the previous Stop
+    await notify(prompt);
+    await notify(stop({ stop_hook_active: true }));
+    await sleep(100);
+    expect(robot.received).toEqual([]);
+  });
+
+  it('shows "Claude te pregunta algo" when Claude asks you something', async () => {
+    robot = await connectFakeRobot(hub);
+    await notify(notification('elicitation_dialog'));
+    expect(await robot.next()).toMatchObject({ type: 'show', title: 'Claude te pregunta algo', subtitle: 'fredo · ¿Qué base de datos uso?' });
+  });
+
+  it('ignores permission prompts and the idle reminder', async () => {
+    robot = await connectFakeRobot(hub);
+    await notify(notification('permission_prompt'));
+    await notify(notification('idle_prompt'));
+    await sleep(100);
+    expect(robot.received).toEqual([]);
+  });
+
+  it('is silent and exits 0 without a robot, with the hub down or with bad input', async () => {
+    await notify(prompt);
+    expect(await notify(stop())).toEqual({ code: 0, stdout: '' }); // no robot
+    expect(await notify('not json', {}, true)).toEqual({ code: 0, stdout: '' });
+    const url = hub.url;
+    await hub.close();
+    expect(await notify(notification('elicitation_dialog'), { FREDO_URL: url })).toEqual({ code: 0, stdout: '' });
+    hub = await startHub({ port: 0 }); // for afterEach
+  });
+});

@@ -1,14 +1,15 @@
 {
   "name": "@fredo/hooks",
   "version": "0.1.0",
-  "description": "Ready-made Fredo integrations, starting with the Claude Code PermissionRequest hook.",
+  "description": "Ready-made Fredo integrations for Claude Code: permission questions and notifications.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "bin": {
     "fredo-permission": "./src/permission-request.ts",
-    "fredo-withdraw": "./src/withdraw.ts"
+    "fredo-withdraw": "./src/withdraw.ts",
+    "fredo-notify": "./src/notify.ts"
   },
   "scripts": {
     "test": "vitest run",
