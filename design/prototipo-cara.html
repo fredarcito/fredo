@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Fredo · prototipo de la cara</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@keyframes blinkLid{0%,91%,100%{top:-100%}95%{top:0%}}
+@keyframes lookP{0%,30%,100%{translate:0px 0px}38%,55%{translate:-14px 2px}63%,80%{translate:12px 4px}}
+@keyframes look{0%,30%,100%{transform:translateX(0px)}38%,55%{transform:translateX(-10px)}63%,80%{transform:translateX(8px)}}
+@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@keyframes spinR{from{transform:rotate(0deg)}to{transform:rotate(-360deg)}}
+@keyframes ripple{0%{transform:scale(1);opacity:0.8}100%{transform:scale(1.9);opacity:0}}
+@keyframes recPulse{0%,100%{box-shadow:0 0 26px rgba(255,110,118,0.6), 0 0 6px rgba(255,220,222,0.7)}50%{box-shadow:0 0 6px rgba(255,110,118,0.15)}}
+@keyframes recBlink{0%,100%{opacity:1}50%{opacity:0.35}}
+@keyframes wave{0%,100%{transform:scaleY(0.35)}50%{transform:scaleY(1)}}
+.ctl{font-family:Inter,sans-serif;font-size:14px;font-weight:600;padding:10px 16px;border-radius:999px;border:1px solid #2A2D35;background:#16181D;color:#C9CDD4;cursor:pointer;min-height:44px}
+.ctl:hover{background:#1E2026;color:#F4F5F7}
+.eyebtn{position:absolute;width:88px;height:88px;border-radius:44px;border:0;background:transparent;cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center}
+</style>
+
+</head>
+<body>
+<!-- Versión independiente del prototipo. La lógica (class Component, renderVals) es idéntica a la del diseño;
+     un mini runtime de abajo reemplaza los holes {{...}} y los <sc-for>. Abrir con doble clic. -->
+<div id="root">
+<div style="width: 1440px; height: 1100px; box-sizing: border-box; background: #0E0F12; color: #E8E9EC; font-family: Inter, sans-serif; padding: 64px 80px; display: flex; gap: 72px; align-items: center">
+<div style="width: 460px; flex-shrink: 0; display: flex; flex-direction: column; gap: 24px">
+<p style="margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #FFB547">Prototipo · cara estilo de tu guía</p>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 46px; line-height: 1.08; font-weight: 700; color: #F4F5F7">Ojos de neón, carácter cómplice.</h1>
+<p style="margin: 0; font-size: 18px; line-height: 1.55; color: #A9AEB8">Ojos turquesa luminosos con pupila grande, cejas en arco y una boca en cada estado, como en tu guía. Cuando está muy feliz, ojos de estrella. Los interruptores siguen arriba por si querés comparar. Cuando está tranquilo, de vez en cuando hace una travesura. Se aplasta antes de moverse y rebota apenas. Pasá el mouse por la pantalla: mueve los ojos para mirarte.</p>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #8B909C">Lo que escribe el dev</p>
+<code style="font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #8FF0E2; background: #16181D; padding: 14px 16px; border-radius: 12px; border: 1px solid #2A2D35">{{sdk}}</code>
+</div>
+<p style="margin: 0; font-size: 15px; line-height: 1.5; color: #8B909C">{{note}}</p>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 28px">
+<div style="{{bezel}}">
+<div style="position: relative; width: 404px; height: 404px; border-radius: 50%; background: radial-gradient(circle at 50% 42%, #0B0D10 0%, #030304 70%); overflow: hidden" onMouseMove="{{onMove}}" onMouseLeave="{{onLeave}}">
+<div style="{{face}}">
+<div style="{{blushL}}"></div>
+<div style="{{blushR}}"></div>
+<div style="{{browL}}"></div>
+<div style="{{browR}}"></div>
+<div style="{{eyeL}}"><div style="{{pupilL}}"></div><div style="{{sparkL}}"></div><div style="{{spark2}}"></div><div style="{{lidL}}"></div><div style="{{lowL}}"></div></div>
+<div style="{{eyeR}}"><div style="{{pupilR}}"></div><div style="{{sparkR}}"></div><div style="{{spark2}}"></div><div style="{{lidR}}"></div><div style="{{lowR}}"></div></div>
+<svg style="{{starsSvg}}" width="404" height="404" viewBox="0 0 404 404" aria-hidden="true"><defs><radialGradient id="starFill" cx="0.5" cy="0.45" r="0.6"><stop offset="0" stop-color="#FFF8D6"/><stop offset="0.55" stop-color="#FFE27A"/><stop offset="1" stop-color="#F5C33B"/></radialGradient></defs><polygon points="143.0,146.4 156.9,165.2 180.4,166.2 166.7,185.3 173.0,207.9 150.6,200.8 131.1,213.8 130.9,190.3 112.5,175.7 134.8,168.3" fill="url(#starFill)" stroke="#F8D35A" stroke-width="12" stroke-linejoin="round"/><polygon points="260.6,132.6 268.4,156.1 291.6,164.7 271.7,179.4 270.7,204.2 250.5,189.7 226.7,196.4 234.2,172.8 220.4,152.2 245.2,152.0" fill="url(#starFill)" stroke="#F8D35A" stroke-width="12" stroke-linejoin="round"/></svg>
+<svg style="{{gears}}" width="72" height="72" viewBox="0 0 72 72" aria-hidden="true"><g style="transform-origin: 20px 22px; animation: spin 3s linear infinite"><polygon points="34.0,22.0 38.6,25.7 37.6,29.3 31.6,29.8 29.9,31.9 30.6,37.8 27.3,39.6 22.7,35.7 20.0,36.0 16.3,40.6 12.7,39.6 12.2,33.6 10.1,31.9 4.2,32.6 2.4,29.3 6.3,24.7 6.0,22.0 1.4,18.3 2.4,14.7 8.4,14.2 10.1,12.1 9.4,6.2 12.7,4.4 17.3,8.3 20.0,8.0 23.7,3.4 27.3,4.4 27.8,10.4 29.9,12.1 35.8,11.4 37.6,14.7 33.7,19.3" fill="#DCE6EC"/><circle cx="20" cy="22" r="6" fill="#050506"/></g><g style="transform-origin: 48px 46px; animation: spinR 2.2s linear infinite"><polygon points="58.0,46.0 61.6,49.1 60.6,52.1 55.8,52.2 54.2,53.8 54.1,58.6 51.1,59.6 48.0,56.0 45.8,55.7 41.9,58.6 39.3,56.9 40.2,52.2 39.0,50.3 34.4,49.1 34.0,46.0 38.3,43.8 39.0,41.7 37.1,37.3 39.3,35.1 43.7,37.0 45.8,36.3 48.0,32.0 51.1,32.4 52.3,37.0 54.2,38.2 58.9,37.3 60.6,39.9 57.7,43.8" fill="#DCE6EC"/><circle cx="48" cy="46" r="4.5" fill="#050506"/></g></svg>
+<svg style="{{contentSvg}}" width="404" height="404" viewBox="0 0 404 404" aria-hidden="true"><g fill="none" stroke="#A6F2FA" stroke-linecap="round" style="{{contentStroke}}"><path d="M116 200 Q149 158 182 200" stroke-width="11"/><path d="M222 200 Q255 158 288 200" stroke-width="11"/><path d="M184 242 Q202 260 220 242" stroke-width="7"/></g></svg>
+<div style="{{mouth}}"></div>
+<div style="{{tongue}}"></div>
+<div style="{{sparks}}"><span style="position: absolute; left: 0px; top: 18px; width: 18px; height: 5px; border-radius: 3px; background: #FFE27A; transform: rotate(-20deg)"></span><span style="position: absolute; left: 16px; top: -4px; width: 5px; height: 18px; border-radius: 3px; background: #FFE27A; transform: rotate(25deg)"></span><span style="position: absolute; left: 30px; top: 30px; width: 18px; height: 5px; border-radius: 3px; background: #FFE27A; transform: rotate(10deg)"></span></div>
+</div>
+
+<div style="{{ovCard}}">
+<div style="{{cardRipple}}"></div>
+<svg style="position: absolute; left: 0px; top: 0px" width="404" height="404" viewBox="0 0 404 404" aria-hidden="true"><path d="M186 142 L198 154 L220 130" stroke="#0B1A2A" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="52" style="{{cardCheck}}"/></svg>
+<p style="{{cardTitle}}">Build listo</p>
+<p style="{{cardSub}}">lingora · main · hace 2 min</p>
+</div>
+
+<div style="{{ovAsk}}">
+<p style="{{askLabel}}">CLAUDE CODE</p>
+<p style="{{askTitle}}">¿Aprobar?</p>
+<p style="{{askCmd}}">npm run deploy</p>
+<button class="eyebtn" style="left: 92px; top: 250px" aria-label="No aprobar" onClick="{{deny}}"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><path d="M9 9 L27 27" stroke="#3A0B0E" stroke-width="5" stroke-linecap="round" stroke-dasharray="26" style="{{askX1}}"/><path d="M27 9 L9 27" stroke="#3A0B0E" stroke-width="5" stroke-linecap="round" stroke-dasharray="26" style="{{askX2}}"/></svg></button>
+<button class="eyebtn" style="left: 224px; top: 250px" aria-label="Aprobar" onClick="{{approve}}"><svg width="40" height="36" viewBox="0 0 40 36" aria-hidden="true"><path d="M7 18 L16 27 L33 9" stroke="#0B2A1A" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="42" style="{{askOk}}"/></svg></button>
+</div>
+
+<div style="{{ovRing}}">
+<svg width="404" height="404" viewBox="0 0 404 404" aria-hidden="true"><circle cx="202" cy="202" r="142" fill="none" stroke="#8FEAF5" stroke-width="16" stroke-linecap="round" stroke-dasharray="892" style="{{arc}}" transform="rotate(-90 202 202)"/></svg>
+<p style="{{ringNum}}">68%</p>
+<p style="{{ringLbl}}">tokens de hoy</p>
+</div>
+
+<div style="{{ovList}}">
+<p style="{{listHead}}">HOY</p>
+<div style="position: absolute; left: 82px; width: 240px; top: 122px; display: flex; flex-direction: column; gap: 10px">
+<div style="{{li0}}"><span style="font-family: 'JetBrains Mono', monospace; font-size: 16px; color: #5EEAD4">10:00</span><span style="font-size: 18px; font-weight: 600; color: #F4F5F7">Daily</span></div>
+<div style="{{li1}}"><span style="font-family: 'JetBrains Mono', monospace; font-size: 16px; color: #5EEAD4">11:30</span><span style="font-size: 18px; font-weight: 600; color: #F4F5F7">Cliente</span></div>
+<div style="{{li2}}"><span style="font-family: 'JetBrains Mono', monospace; font-size: 16px; color: #5EEAD4">15:00</span><span style="font-size: 18px; font-weight: 600; color: #F4F5F7">1:1</span></div>
+</div>
+</div>
+
+<div style="{{ovRec}}">
+<p style="{{recLabel}}">REC</p>
+<p style="{{recTime}}">32:14</p>
+<div style="position: absolute; left: 112px; width: 180px; top: 226px; height: 56px; display: flex; gap: 10px; align-items: center; justify-content: center">
+<sc-for list="{{bars}}" as="b" hint-placeholder-count="9">
+<span style="{{b.style}}"></span>
+</sc-for>
+</div>
+</div>
+
+<div style="{{ovFocus}}">
+<p style="{{focusTime}}">24:59</p>
+<p style="{{focusSub}}">modo foco · solo lo urgente</p>
+</div>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px; align-items: center">
+<p style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #FFB547">Estilo: combiná hasta que te guste</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 660px">
+<sc-for list="{{styleCtl}}" as="c" hint-placeholder-count="3"><button class="ctl" style="{{c.style}}" onClick="{{c.pick}}">{{c.label}}</button></sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 660px">
+<sc-for list="{{shineCtl}}" as="c" hint-placeholder-count="2"><button class="ctl" style="{{c.style}}" onClick="{{c.pick}}">{{c.label}}</button></sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 660px">
+<sc-for list="{{browCtl}}" as="c" hint-placeholder-count="3"><button class="ctl" style="{{c.style}}" onClick="{{c.pick}}">{{c.label}}</button></sc-for>
+<sc-for list="{{mouthCtl}}" as="c" hint-placeholder-count="3"><button class="ctl" style="{{c.style}}" onClick="{{c.pick}}">{{c.label}}</button></sc-for>
+</div>
+<p style="margin: 8px 0 0; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #8B909C">Emociones</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 660px">
+<sc-for list="{{emoCtl}}" as="c" hint-placeholder-count="7">
+<button class="ctl" style="{{c.style}}" onClick="{{c.pick}}">{{c.label}}</button>
+</sc-for>
+</div>
+<p style="margin: 8px 0 0; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #8B909C">Componentes</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 660px">
+<sc-for list="{{compCtl}}" as="c" hint-placeholder-count="6">
+<button class="ctl" style="{{c.style}}" onClick="{{c.pick}}">{{c.label}}</button>
+</sc-for>
+</div>
+</div>
+</div>
+</div>
+</div>
+<script>
+
+class DCLogic { constructor(props){ this.props = props || {}; } setState(o){ Object.assign(this.state, o); scheduleRender(); } }
+let inst, rendering = false, queued = false;
+function scheduleRender(){ if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; render(); }); }
+const HOLE = /^\{\{\s*([\w.]+)\s*\}\}$/;
+function lookup(path, scope){ const [h, ...rest] = path.split('.'); let v = h in scope ? scope[h] : undefined; for (const k of rest) v = v == null ? v : v[k]; return v; }
+function applyStyle(el, obj){ el.style.cssText = ''; if (!obj) return; for (const k in obj) { const v = obj[k]; if (v == null) continue; if (k.startsWith('--')) el.style.setProperty(k, String(v)); else el.style[k] = typeof v === 'number' && !/^(opacity|fontWeight|zIndex|flex|lineHeight)$/.test(k) ? v + 'px' : v; } }
+// compile: returns list of binders (scope)=>void
+function compile(node, binders){
+  if (node.nodeType === 3) { const m = node.textContent.match(/\{\{\s*([\w.]+)\s*\}\}/); if (m) { const tpl = node.textContent; binders.push(s => { node.textContent = tpl.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, p) => { const v = lookup(p, s); return v == null ? '' : v; }); }); } return; }
+  if (node.nodeType !== 1) return;
+  if (node.tagName.toLowerCase() === 'sc-for') {
+    const listPath = node.getAttribute('list').match(HOLE)[1], as = node.getAttribute('as');
+    const tpl = document.createElement('template'); while (node.firstChild) tpl.content.appendChild(node.firstChild);
+    const anchor = document.createComment('for'); node.replaceWith(anchor);
+    let items = [];
+    binders.push(s => {
+      const list = lookup(listPath, s) || [];
+      while (items.length > list.length) { const it = items.pop(); it.nodes.forEach(n => n.remove()); }
+      while (items.length < list.length) { const frag = tpl.content.cloneNode(true); const b = []; const nodes = [...frag.childNodes]; nodes.forEach(n => compile(n, b)); const last = items.length ? items[items.length - 1].nodes.at(-1) : anchor; last.after(frag); items.push({ nodes, b }); }
+      items.forEach((it, i) => { const sc = Object.assign(Object.create(s), { [as]: list[i] }); it.b.forEach(f => f(sc)); });
+    });
+    return;
+  }
+  for (const attr of [...node.attributes]) {
+    const m = attr.value.match(HOLE); if (!m) continue; const path = m[1]; const name = attr.name;
+    node.removeAttribute(name);
+    if (name === 'style') binders.push(s => applyStyle(node, lookup(path, s)));
+    else if (name.startsWith('on')) { const ev = name.slice(2).toLowerCase().replace('mousemove','mousemove'); let cur; node.addEventListener(ev, e => cur && cur(e)); binders.push(s => { cur = lookup(path, s); }); }
+    else binders.push(s => { const v = lookup(path, s); if (v == null) node.removeAttribute(name); else node.setAttribute(name, v); });
+  }
+  [...node.childNodes].forEach(c => compile(c, binders));
+}
+let rootBinders = [];
+function render(){ const vals = inst.renderVals(); rootBinders.forEach(f => f(vals)); }
+window.addEventListener('DOMContentLoaded', () => {
+  const root = document.getElementById('root'); [...root.childNodes].forEach(c => compile(c, rootBinders));
+  inst = new Component({}); render(); inst.componentDidMount && inst.componentDidMount();
+});
+
+
+class Component extends DCLogic {
+constructor(props) {
+super(props);
+this.state = { mode: 'neutral', squash: false, gx: 0, gy: 0, hover: false, eyeStyle: 'neon', brows: 'arch', mouthMode: 'always', shine: false };
+}
+go(mode) {
+clearTimeout(this.t); clearTimeout(this.s);
+const beat = { card: 'happy', ask: 'curious', rec: 'surprised', focus: 'sleepy', ring: 'curious', list: 'neutral' }[mode];
+this.setState({ squash: true });
+this.s = setTimeout(() => {
+if (beat && this.state.mode !== beat) {
+this.setState({ mode: beat, squash: false });
+this.t = setTimeout(() => this.setState({ mode }), 700);
+} else {
+this.setState({ mode, squash: false });
+}
+}, 120);
+}
+react(mode, back) {
+clearTimeout(this.t); clearTimeout(this.s);
+this.setState({ squash: true });
+this.s = setTimeout(() => {
+this.setState({ mode, squash: false });
+this.t = setTimeout(() => this.setState({ mode: back }), 1400);
+}, 120);
+}
+renderVals() {
+const { mode, squash, gx, gy, hover, eyeStyle, brows, mouthMode, shine } = this.state;
+const SPRING = 'cubic-bezier(.34,1.28,.64,1)';
+const T = 'left 560ms ' + SPRING + ', top 560ms ' + SPRING + ', width 560ms ' + SPRING + ', height 560ms ' + SPRING + ', border-radius 500ms ease, background 400ms ease, border 400ms ease, opacity 300ms ease, transform 160ms ease-out, box-shadow 400ms ease';
+const teal = '#5EEAD4';
+const neon = eyeStyle === 'neon';
+const iris = neon ? 'radial-gradient(circle at 50% 42%, #D8FCFF 0%, #8FEAF5 35%, #36BCD3 78%, #1B7F99 100%)' : eyeStyle === 'glow' ? 'linear-gradient(170deg, #8FF5E5 0%, #5EEAD4 45%, #36C2AE 100%)' : 'linear-gradient(180deg, #FFFFFF 0%, #E4E7EC 100%)';
+const ink = neon ? '#A6F2FA' : (eyeStyle === 'glow' ? '#7FF0DE' : '#F4F5F7');
+const eyeShape = neon ? '50%' : eyeStyle === 'glow' ? '36% / 28%' : (eyeStyle === 'white' ? '50% 50% 44% 44% / 62% 62% 38% 38%' : '50%');
+const glow = !shine ? 'none' : neon ? '0 0 26px rgba(126,232,245,0.55), 0 0 6px rgba(216,252,255,0.7)' : eyeStyle === 'glow' ? '0 0 22px rgba(94,234,212,0.32)' : '0 0 18px rgba(255,255,255,0.12)';
+const emotions = ['neutral', 'content', 'starry', 'smug', 'happy', 'playful', 'curious', 'worried', 'surprised', 'sleepy', 'angry'];
+const isEmo = emotions.indexOf(mode) >= 0;
+const sq = squash ? 'scale(1.16, 0.78)' : 'scale(1, 1)';
+const px = hover ? gx * 14 : 0, py = hover ? gy * 16 : 0;
+const box = (l, t, w, h, r, bg, extra) => Object.assign({ position: 'absolute', left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px', borderRadius: typeof r === 'number' ? r + 'px' : r, background: bg, border: '0px solid transparent', boxSizing: 'border-box', transition: T, opacity: 1, overflow: 'hidden', transform: sq, boxShadow: 'none' }, extra || {});
+const eyeGeo = {
+neutral: [[106, 136, 88, 98], [210, 136, 88, 98]],
+smug: [[110, 148, 82, 96], [212, 144, 82, 100]],
+starry: [[104, 146, 84, 82], [208, 134, 88, 86]],
+content: [[112, 162, 74, 40], [218, 162, 74, 40]],
+happy: [[108, 138, 86, 106], [210, 138, 86, 106]],
+playful: [[112, 146, 80, 98], [210, 132, 86, 112]],
+curious: [[112, 148, 78, 96], [210, 128, 88, 116]],
+worried: [[108, 140, 84, 92], [212, 136, 86, 96]],
+surprised: [[106, 132, 88, 114], [210, 132, 88, 114]],
+sleepy: [[110, 150, 82, 92], [212, 150, 82, 92]],
+angry: [[112, 146, 80, 98], [212, 146, 80, 98]]
+};
+const neonRed = 'radial-gradient(circle at 50% 42%, #FFE3E4 0%, #FFA3A6 38%, #EF5F66 80%, #B8343B 100%)', glowRed = shine ? '0 0 26px rgba(255,110,118,0.55), 0 0 6px rgba(255,220,222,0.7)' : 'none';
+const neonGreen = 'radial-gradient(circle at 50% 42%, #E3FFF0 0%, #96F2C2 38%, #3CC583 80%, #1F8A57 100%)', glowGreen = '0 0 26px rgba(90,230,160,0.5), 0 0 6px rgba(220,255,236,0.7)';
+const comp = {
+card: [box(168, 108, 68, 68, 34, iris, { boxShadow: glow }), box(168, 108, 68, 68, 34, iris, { boxShadow: glow })],
+ask: [box(92, 250, 88, 88, 44, '#F2777C'), box(224, 250, 88, 88, 44, '#5BD39A')],
+ring: [box(52, 52, 300, 300, 150, 'transparent', { border: '16px solid rgba(126,232,245,0.16)' }), box(52, 52, 300, 300, 150, 'transparent', { border: '16px solid rgba(126,232,245,0.16)' })],
+list: [box(172, 34, 22, 36, 11, iris, { boxShadow: glow }), box(210, 34, 22, 36, 11, iris, { boxShadow: glow })],
+rec: [box(170, 90, 20, 20, 10, neonRed, { boxShadow: glowRed, animation: (shine ? 'recPulse' : 'recBlink') + ' 1.3s ease-in-out 900ms infinite' }), box(170, 90, 20, 20, 10, neonRed, { boxShadow: glowRed })],
+focus: [box(130, 128, 64, 8, 4, ink, { opacity: 0.55, boxShadow: shine ? '0 0 10px rgba(126,232,245,0.4)' : 'none' }), box(210, 128, 64, 8, 4, ink, { opacity: 0.55, boxShadow: shine ? '0 0 10px rgba(126,232,245,0.4)' : 'none' })]
+};
+let eyeL, eyeR;
+if (isEmo) {
+const g = eyeGeo[mode];
+const arcX = mode === 'content' ? { opacity: 0, transform: sq + ' scale(0.6)' } : {};
+const arcXold = mode === 'content' ? { background: 'transparent', borderTop: '11px solid #A6F2FA', borderRadius: '50% 50% 0 0 / 100% 100% 0 0', overflow: 'hidden', boxShadow: 'none', filter: 'drop-shadow(0 0 8px rgba(126,232,245,0.7))' } : {};
+const starX = mode === 'starry' ? { opacity: 0, transform: sq + ' scale(0.6)' } : {};
+eyeL = box(g[0][0], g[0][1], g[0][2], g[0][3], eyeShape, iris, Object.assign({ boxShadow: glow, transform: sq }, starX, arcX));
+eyeR = box(g[1][0], g[1][1], g[1][2], g[1][3], eyeShape, iris, Object.assign({ boxShadow: glow, transform: sq }, starX, arcX));
+} else {
+eyeL = comp[mode][0]; eyeR = comp[mode][1];
+}
+const lidCfg = {
+neutral: [-100, 0, -100, 0], content: [-100, 0, -100, 0], starry: [-100, 0, -100, 0], smug: [-50, -9, -46, 9], happy: [-100, 0, -100, 0], playful: [-100, 0, -100, 0], curious: [-70, 8, -100, 0],
+worried: [-100, 0, -100, 0], surprised: [-100, 0, -100, 0], sleepy: [-36, 0, -36, 0], angry: [-52, 22, -52, -22]
+}[mode] || [-100, 0, -100, 0];
+const blinkOn = mode === 'happy';
+const lid = (top, rot) => ({ position: 'absolute', left: '-40%', width: '180%', height: '100%', top: top + '%', background: '#050506', borderRadius: '0 0 50% 50% / 0 0 34% 34%', transform: 'rotate(' + rot + 'deg)', transformOrigin: 'center bottom', transition: 'top 380ms ' + SPRING + ', transform 380ms ease', animation: blinkOn ? 'blinkLid 5s infinite' : 'none' });
+const lowFor = (side) => ({ position: 'absolute', left: '-30%', width: '160%', height: '100%', top: ((mode === 'playful' && side === 'L') ? 54 : 110) + '%', background: '#050506', borderRadius: '50% 50% 0 0', transition: 'top 420ms ' + SPRING });
+const showInner = isEmo && mode !== 'sleepy';
+const pupil = (big, lidTop) => { const d = neon ? (big ? 52 : 46) : (big ? 54 : 48); return { position: 'absolute', left: 'calc(50% - ' + d / 2 + 'px)', top: 'calc(' + (mode === 'sleepy' ? (neon ? 44 : 100 + lidTop + 6) : Math.max(neon ? 44 : (mode === 'neutral' ? 52 : 54), lidTop > -100 ? (200 + lidTop) / 2 - 1 : 0)) + '% - ' + d / 2 + 'px)', width: d + 'px', height: d + 'px', borderRadius: '50%', background: neon ? 'radial-gradient(circle at 32% 28%, #FFFFFF 0px, #FFFFFF 5px, #0B1A2A 6px, #0B1A2A 100%)' : eyeStyle === 'iris' ? 'radial-gradient(circle at 34% 30%, #FFFFFF 0px, #FFFFFF 5px, rgba(255,255,255,0) 6px), radial-gradient(circle, #0A0A0B 0px, #0A0A0B 11px, #3FD3BE 12px, #2AA897 ' + (d / 2 - 4) + 'px, #17675D ' + (d / 2 - 1) + 'px)' : 'radial-gradient(circle at 34% 30%, #FFFFFF 0px, #FFFFFF 3px, #0A0A0B 4px, #0A0A0B ' + (d / 2 - 10) + 'px, rgba(0,0,0,0) ' + (d / 2 - 9) + 'px)', opacity: isEmo && eyeStyle !== 'glow' && mode !== 'starry' && mode !== 'content' ? 1 : 0, transform: 'translate(' + (px + (mode === 'smug' ? 12 : (mode === 'worried' ? 13 : 0))) + 'px,' + (py + (mode === 'smug' ? 0 : (mode === 'worried' ? -15 : 0))) + 'px)', transition: 'transform 200ms ease-out, opacity 300ms ease, width 400ms ease, height 400ms ease', animation: mode === 'neutral' && !hover ? 'lookP 8s ease-in-out infinite' : 'none' }; };
+const spark = (big) => ({ position: 'absolute', right: '18%', top: '10%', width: '14px', height: '22px', borderRadius: '7px', background: '#FFFFFF', opacity: showInner && eyeStyle === 'glow' ? 0.35 : 0, transition: 'opacity 300ms ease' });
+const spark2 = { position: 'absolute', left: '22%', bottom: '24%', width: '10px', height: '10px', borderRadius: '50%', background: '#FFFFFF', opacity: 0, transition: 'opacity 300ms ease' };
+const browCfg = {
+neutral: [106, 0, 104, -3], content: [104, -4, 104, 4], starry: [132, -52, 132, 52], smug: [108, 4, 94, -8], happy: [98, 0, 98, 0], playful: [118, 8, 94, -14], curious: [122, 6, 92, -14],
+worried: [110, -10, 102, 10], surprised: [94, 0, 90, -4], sleepy: [128, 0, 128, 0], angry: [122, 15, 122, -15]
+}[mode];
+const browOn = isEmo && brows !== 'none' && mode !== 'starry' && mode !== 'content';
+const brow = (left, top, rot) => Object.assign({ position: 'absolute', left: left + 'px', top: (top || 112) + 'px', width: mode === 'content' ? '40px' : '60px', boxSizing: 'border-box', opacity: browOn ? 0.95 : 0, filter: neon && shine ? 'drop-shadow(0 0 5px rgba(126,232,245,0.7))' : 'none', transform: 'translate(' + px * 0.4 + 'px,' + py * 0.4 + 'px) rotate(' + (rot || 0) + 'deg)', transition: 'top 560ms ' + SPRING + ' 70ms, transform 560ms ' + SPRING + ' 70ms, opacity 300ms ease' }, brows === 'arch' ? { height: '18px', borderTop: '6px solid ' + ink, borderRadius: '50% 50% 0 0 / 100% 100% 0 0', background: 'transparent' } : { height: '8px', marginTop: '6px', borderRadius: '4px', background: ink, borderTop: '0px solid transparent' });
+const browL = brow(mode === 'starry' ? 52 : (mode === 'content' ? 130 : 121), browCfg && browCfg[0], browCfg && browCfg[1]);
+const browR = brow(mode === 'starry' ? 292 : (mode === 'content' ? 236 : 223), browCfg && browCfg[2], browCfg && browCfg[3]);
+const mouthFill = neon ? '#C6F7FF' : ink;
+const inkGlow = (r, a) => !shine ? 'none' : neon ? 'drop-shadow(0 0 ' + r + 'px rgba(126,232,245,' + a + '))' : eyeStyle === 'glow' ? 'drop-shadow(0 0 ' + r + 'px rgba(94,234,212,' + (a * 0.6) + '))' : 'none';
+const mouthCfg = {
+neutral: { left: '186px', top: '262px', width: '32px', height: '13px', borderBottom: '4px solid ' + ink, borderRadius: '0 0 18px 18px', transform: 'rotate(-4deg)' },
+content: { left: '184px', top: '232px', width: '36px', height: '16px', borderBottom: '6px solid ' + ink, borderRadius: '0 0 20px 20px' },
+starry: { left: '170px', top: '234px', width: '64px', height: '36px', border: '0px solid transparent', borderRadius: '0 0 50% 50% / 0 0 100% 100%', background: 'radial-gradient(ellipse 62% 48% at 50% 0%, rgba(0,0,0,0) 97%, ' + mouthFill + ' 100%)', transform: 'rotate(-6deg)' },
+smug: { left: '184px', top: '256px', width: '48px', height: '16px', borderBottom: '5px solid ' + ink, borderRadius: '0 0 26px 26px', transform: 'rotate(-9deg)' },
+happy: { left: '170px', top: '266px', width: '64px', height: '36px', border: '0px solid transparent', borderRadius: '0 0 50% 50% / 0 0 100% 100%', background: 'radial-gradient(ellipse 62% 48% at 50% 0%, rgba(0,0,0,0) 97%, ' + mouthFill + ' 100%)', transform: 'rotate(-6deg)' },
+playful: { left: '186px', top: '260px', width: '34px', height: '16px', borderBottom: '5px solid ' + ink, borderRadius: '0 0 18px 18px' },
+curious: { left: '190px', top: '266px', width: '26px', height: '5px', background: ink, borderRadius: '3px', transform: 'rotate(-10deg)' },
+worried: { left: '188px', top: '258px', width: '34px', height: '14px', borderTop: '5px solid ' + ink, borderRadius: '18px 18px 0 0', transform: 'rotate(-14deg)' },
+surprised: { left: '190px', top: '262px', width: '24px', height: '30px', border: '5px solid ' + ink, borderRadius: '50%' },
+sleepy: { left: '192px', top: '268px', width: '20px', height: '5px', background: ink, borderRadius: '3px' },
+angry: { left: '184px', top: '270px', width: '36px', height: '12px', borderTop: '5px solid ' + ink, borderRadius: '16px 16px 0 0' }
+}[mode] || {};
+const mouth = Object.assign({ position: 'absolute', boxSizing: 'border-box', transition: 'all 520ms ' + SPRING + ' 110ms', opacity: mode !== 'content' && isEmo && (mouthMode === 'always' || (mouthMode === 'some' && (mode === 'content' || mode === 'starry' || mode === 'neutral' || mode === 'happy' || mode === 'smug' || mode === 'playful' || mode === 'surprised'))) ? 1 : 0, filter: inkGlow(6, 0.4) }, mouthCfg);
+const tongueOn = mode === 'playful' && mouthMode !== 'never';
+const contentSvg = { position: 'absolute', left: '0px', top: '0px', opacity: mode === 'content' ? 1 : 0, transform: mode === 'content' ? 'scale(1)' : 'scale(0.85)', transformOrigin: '50% 45%', transition: 'opacity 220ms ease, transform 480ms ' + SPRING, filter: inkGlow(7, 0.65) };
+const contentStroke = { stroke: ink };
+const gears = { position: 'absolute', left: '274px', top: '64px', opacity: mode === 'worried' ? 1 : 0, transform: mode === 'worried' ? 'scale(1)' : 'scale(0.5)', transformOrigin: 'left bottom', transition: 'opacity 250ms ease 200ms, transform 450ms ' + SPRING + ' 200ms' };
+const starsSvg = { position: 'absolute', left: '0px', top: '0px', opacity: mode === 'starry' ? 1 : 0, transform: mode === 'starry' ? 'scale(1)' : 'scale(0.4)', transformOrigin: '50% 45%', transition: 'opacity 220ms ease, transform 520ms ' + SPRING, filter: shine ? 'drop-shadow(0 0 10px rgba(255,216,77,0.55))' : 'none' };
+const sparks = { position: 'absolute', left: '282px', top: '86px', width: '50px', height: '50px', opacity: mode === 'starry' ? 1 : 0, transform: mode === 'starry' ? 'scale(1)' : 'scale(0.4)', transformOrigin: 'left bottom', transition: 'opacity 250ms ease 200ms, transform 450ms ' + SPRING + ' 200ms' };
+const tongue = { position: 'absolute', left: '194px', top: '273px', width: '18px', height: '18px', borderRadius: '2px 2px 10px 10px', background: 'linear-gradient(180deg, #FF8FA8 0%, #F0607F 100%)', transformOrigin: 'top center', transform: tongueOn ? 'scaleY(1)' : 'scaleY(0)', opacity: tongueOn ? 1 : 0, transition: 'transform 420ms ' + SPRING + ' 200ms, opacity 200ms ease 160ms' };
+const blushLvl = 0;
+const blush = (left) => ({ position: 'absolute', left: left + 'px', top: '262px', width: '56px', height: '26px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(255,122,154,0.6) 0%, rgba(255,122,154,0) 70%)', opacity: blushLvl, transition: 'opacity 400ms ease' });
+const faceT = { content: 'translateY(-4px)', starry: 'translateY(-8px) scale(1.04)', smug: 'rotate(-4deg)', playful: 'rotate(6deg)', curious: 'rotate(-8deg)', sleepy: 'translateY(10px)', surprised: 'translateY(-6px)', worried: 'rotate(4deg)' }[mode] || 'none';
+const face = { position: 'absolute', inset: '0px', transform: faceT, transformOrigin: '50% 60%', transition: 'transform 650ms ' + SPRING };
+const ov = (v) => ({ position: 'absolute', inset: '0px', pointerEvents: v ? 'auto' : 'none' });
+const cardOn = mode === 'card';
+const ovCardBox = { position: 'absolute', inset: '0px', pointerEvents: 'none' };
+const cardCheck = { strokeDashoffset: cardOn ? 0 : 52, transition: cardOn ? 'stroke-dashoffset 360ms ease-out 560ms' : 'stroke-dashoffset 120ms ease' };
+const cardRipple = { position: 'absolute', left: '168px', top: '108px', width: '68px', height: '68px', borderRadius: '50%', boxSizing: 'border-box', border: '3px solid #8FEAF5', opacity: 0, animation: cardOn ? 'ripple 800ms ease-out 880ms 1 both' : 'none' };
+const rise = (on, top, delay, extra) => Object.assign({ position: 'absolute', left: '0px', right: '0px', top: top + 'px', margin: '0px', textAlign: 'center', opacity: on ? 1 : 0, transform: on ? 'translateY(0px)' : 'translateY(18px)', transition: on ? 'opacity 280ms ease ' + delay + 'ms, transform 560ms ' + SPRING + ' ' + delay + 'ms' : 'opacity 140ms ease, transform 140ms ease' }, extra);
+const cardText = (top, delay, extra) => rise(cardOn, top, delay, extra);
+const cardTitle = cardText(204, 420, { fontFamily: "'Space Grotesk', sans-serif", fontSize: '34px', fontWeight: 700, color: '#F4F5F7' });
+const cardSub = cardText(254, 520, { fontSize: '18px', color: '#A9AEB8' });
+const on = (m) => mode === m;
+const draw = (m, len, delay) => ({ strokeDashoffset: on(m) ? 0 : len, transition: on(m) ? 'stroke-dashoffset 320ms ease-out ' + delay + 'ms' : 'stroke-dashoffset 120ms ease' });
+const big = (size, color) => ({ fontFamily: "'Space Grotesk', sans-serif", fontSize: size + 'px', fontWeight: 700, color: color || '#F4F5F7' });
+const kicker = (color) => ({ fontSize: '14px', fontWeight: 600, letterSpacing: '0.14em', color });
+const askLabel = rise(on('ask'), 78, 360, kicker('#FFCB7A'));
+const askTitle = rise(on('ask'), 104, 430, big(36));
+const askCmd = rise(on('ask'), 168, 500, { left: '92px', right: '92px', padding: '10px 0', fontFamily: "'JetBrains Mono', monospace", fontSize: '16px', color: '#C9CDD4', background: '#16181D', borderRadius: '10px' });
+const askX1 = draw('ask', 26, 620), askX2 = draw('ask', 26, 720), askOk = draw('ask', 42, 680);
+const ringNum = rise(on('ring'), 146, 520, big(76));
+const ringLbl = rise(on('ring'), 244, 620, { fontSize: '18px', color: '#A9AEB8' });
+const listHead = rise(on('list'), 92, 300, kicker('#8B909C'));
+const li = (i, dim) => ({ display: 'flex', gap: '16px', alignItems: 'center', padding: '16px 20px', borderRadius: '16px', background: '#16181D', opacity: on('list') ? (dim ? 0.6 : 1) : 0, transform: on('list') ? 'translateY(0px)' : 'translateY(22px)', transition: on('list') ? 'opacity 260ms ease ' + (380 + i * 90) + 'ms, transform 560ms ' + SPRING + ' ' + (380 + i * 90) + 'ms' : 'opacity 140ms ease, transform 140ms ease' });
+const recLabel = rise(on('rec'), 88, 420, Object.assign(kicker('#FF8A8D'), { left: '198px', right: 'auto', fontSize: '15px' }));
+const recTime = rise(on('rec'), 128, 480, big(72));
+const focusTime = rise(on('focus'), 160, 520, big(80, '#C9CDD4'));
+const focusSub = rise(on('focus'), 264, 640, { fontSize: '17px', color: '#8B909C' });
+const ring = { card: '#2E8FA3', ring: '#2E8FA3', starry: '#FFD84D', ask: '#FFB547', rec: '#FF5A5F', angry: '#FF5A5F', focus: '#2A2D35' }[mode] || '#3A3D45';
+const bezel = { width: '420px', height: '420px', borderRadius: '50%', padding: '8px', boxSizing: 'border-box', background: ring, transition: 'background 500ms ease', boxShadow: '0 30px 80px rgba(0,0,0,0.55)' };
+const sdk = {
+neutral: "robot.face('neutral')", content: "robot.show({ title: 'Reunión guardada', mood: 'good' })", starry: "robot.show({ title: '¡Deploy exitoso!', mood: 'great' })", smug: "robot.face('smug')", happy: "robot.face('happy')", playful: "robot.face('playful')", curious: "robot.face('curious')", worried: "robot.face('worried')",
+surprised: "robot.face('surprised')", sleepy: "robot.face('sleepy')", angry: "robot.show({ title: 'CI falló', mood: 'bad' })",
+card: "robot.show({ title: 'Build listo', mood: 'good' })", ask: "await robot.ask('¿Aprobar?', { detail: cmd })",
+ring: "robot.ring({ value: 0.68, label: 'tokens de hoy' })", list: "robot.list({ title: 'Hoy', items: agenda })",
+rec: "await robot.record({ to: 'lingora' })", focus: "robot.focus({ minutes: 25 })"
+}[mode];
+const note = {
+neutral: 'Reposo como tu guía: ojos de neón bien abiertos mirando hacia arriba, cejas en arco y una sonrisita. Mira alrededor; pasá el mouse y te sigue.',
+content: 'Contento: ojos cerrados sonriendo y una sonrisa chica. Para un gracias, una tarea terminada o un saludo.',
+starry: '¡Muy feliz! Ojos de estrella un poco inclinados, sonrisa luminosa, destellos al costado y un saltito. Para los grandes logros.',
+smug: 'Cómplice: párpados pesados y relajados, mirada de costado, una ceja más alta y sonrisa torcida. Seguro y pícaro, sin ser infantil.',
+happy: 'Feliz con seguridad: ojos abiertos, cejas arriba y una sonrisa amplia, sin abrir la boca.',
+playful: 'Guiña un ojo, levanta una ceja y saca la lengua. En reposo lo hace solo, de vez en cuando.',
+curious: 'Ladea la cabeza, agranda un ojo y levanta una ceja.',
+worried: 'Preocupado como en tu guía: ojos grandes mirando arriba al costado, cejas levantadas, boquita torcida y engranajes girando.',
+surprised: 'Ojos enormes, cejas muy arriba y boca en "o".',
+sleepy: 'Párpados a media asta, sin brillo, la cabeza baja un poco.',
+angry: 'Cejas hacia adentro, párpados en V. Con moderación.',
+card: 'Se alegra, los dos ojos se juntan en un solo círculo de luz, se dibuja el check y el texto sube. Al salir, el círculo se vuelve a separar en dos ojos.',
+ask: 'Se pone curioso y cada ojo se vuelve un botón de luz: rojo para no, verde para sí. Se dibujan la cruz y el check y la pregunta sube. Tocá uno.',
+ring: 'Curiosea y los ojos se abren hasta volverse el anillo. El progreso se llena con luz y el número sube.',
+list: 'Los ojos suben a espiar y la lista entra de a una fila.',
+rec: 'Se sorprende, los ojos se juntan en un punto rojo que late, sube el tiempo y la onda aparece barra por barra.',
+focus: 'Le da sueño, los ojos se cierran en dos líneas tenues y el tiempo sube debajo.'
+}[mode];
+const heights = [18, 34, 50, 28, 56, 40, 24, 46, 20];
+const bars = heights.map((h, i) => ({ style: { width: '8px', height: h + 'px', borderRadius: '4px', background: '#FF8A8D', opacity: on('rec') ? 1 : 0, transition: on('rec') ? 'opacity 200ms ease ' + (560 + i * 50) + 'ms' : 'opacity 120ms ease', animation: 'wave ' + (0.7 + (i % 4) * 0.15) + 's ease-in-out ' + (i * 0.08) + 's infinite' } }));
+const active = { background: '#F4F5F7', color: '#0E0F12', borderColor: '#F4F5F7' };
+const mk = (arr) => arr.map(([m, label]) => ({ label, pick: () => this.go(m), style: m === mode ? active : {} }));
+const emoCtl = mk([['neutral', 'Reposo'], ['content', 'Contento'], ['starry', '¡Estrellas!'], ['smug', 'Cómplice'], ['happy', 'Feliz'], ['playful', 'Juguetón'], ['curious', 'Curioso'], ['worried', 'Preocupado'], ['surprised', 'Sorprendido'], ['sleepy', 'Con sueño'], ['angry', 'Enojado']]);
+const opt = (key, arr) => arr.map(([v, label]) => ({ label, pick: () => this.setState({ [key]: v }), style: this.state[key] === v ? active : {} }));
+const styleCtl = opt('eyeStyle', [['neon', 'Neón (tu guía)'], ['glow', 'Ojos luminosos'], ['white', 'Blanco + pupila'], ['iris', 'Blanco + iris']]);
+const browCtl = opt('brows', [['none', 'Sin cejas'], ['straight', 'Cejas rectas'], ['arch', 'Cejas en arco']]);
+const shineCtl = opt('shine', [[true, 'Con brillo'], [false, 'Sin brillo']]);
+const mouthCtl = opt('mouthMode', [['never', 'Sin boca'], ['some', 'Boca a veces'], ['always', 'Boca siempre']]);
+const compCtl = mk([['card', 'Tarjeta'], ['ask', 'Pregunta'], ['ring', 'Progreso'], ['list', 'Lista'], ['rec', 'Grabando'], ['focus', 'Foco']]);
+return {
+face, contentStroke, eyeL, eyeR, tongue, sparks, starsSvg, gears, contentSvg, styleCtl, shineCtl, browCtl, mouthCtl, sdk, note, bars, emoCtl, compCtl, bezel, mouth,
+lidL: lid(lidCfg[0], lidCfg[1]), lidR: lid(lidCfg[2], lidCfg[3]), lowL: lowFor('L'), lowR: lowFor('R'),
+pupilL: pupil(mode === 'surprised', lidCfg[0]), pupilR: pupil(mode === 'surprised' || mode === 'curious', lidCfg[2]),
+sparkL: spark(false), sparkR: spark(mode === 'surprised' || mode === 'curious'), spark2,
+browL, browR, blushL: blush(64), blushR: blush(284),
+ovCard: ovCardBox, cardCheck, cardRipple, cardTitle, cardSub, askLabel, askTitle, askCmd, askX1, askX2, askOk, ringNum, ringLbl, listHead, li0: li(0), li1: li(1), li2: li(2, true), recLabel, recTime, focusTime, focusSub, ovAsk: ov(mode === 'ask'), ovRing: ov(mode === 'ring'), ovList: ov(mode === 'list'), ovRec: ov(mode === 'rec'), ovFocus: ov(mode === 'focus'),
+arc: { strokeDashoffset: mode === 'ring' ? 285 : 892, filter: shine ? 'drop-shadow(0 0 8px rgba(126,232,245,0.6))' : 'none', transition: mode === 'ring' ? 'stroke-dashoffset 1100ms cubic-bezier(.2,.9,.25,1) 450ms' : 'stroke-dashoffset 200ms ease' },
+onMove: (e) => { const r = e.currentTarget.getBoundingClientRect(); const x = ((e.clientX - r.left) / r.width) * 2 - 1; const y = ((e.clientY - r.top) / r.height) * 2 - 1; this.setState({ gx: Math.max(-1, Math.min(1, x)), gy: Math.max(-1, Math.min(1, y)), hover: true }); },
+onLeave: () => this.setState({ hover: false, gx: 0, gy: 0 }),
+approve: () => this.react('happy', 'neutral'),
+deny: () => this.react('worried', 'neutral')
+};
+}
+componentDidMount() { this.iv = setInterval(() => { if (this.state.mode === 'neutral' && !this.state.hover) this.react('playful', 'neutral'); }, 15000); }
+componentWillUnmount() { clearTimeout(this.t); clearTimeout(this.s); clearInterval(this.iv); }
+}
+
+</script>
+</body>
+</html>
