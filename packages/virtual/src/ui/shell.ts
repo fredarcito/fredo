@@ -53,6 +53,21 @@ const T = TOKENS;
 const C = T.canvas / 2;
 /** Where the eyes are on the canvas, for views that open from them. */
 const EYES_AT = '50% 46%';
+
+// PROVISORIO: when Fredo is small (above a view or in the dial's center) only
+// the eyes stay; the mouth, tongue, brows and blush fade out. The eyes still
+// carry the mood (closed arcs, stars, lids).
+const EYES_ONLY = 'fredo-eyes-only';
+const HIDDEN_PARTS = ['mouth', 'tongue', 'browL', 'browR', 'blushL', 'blushR'];
+function installEyesOnlyStyle(): void {
+  if (document.getElementById(EYES_ONLY)) return;
+  const style = document.createElement('style');
+  style.id = EYES_ONLY;
+  const parts = HIDDEN_PARTS.map(p => `[data-part="${p}"]`).join(',');
+  style.textContent =
+    `.${EYES_ONLY} :is(${parts}) { opacity: 0 !important; }`;
+  document.head.append(style);
+}
 const SWIPE_PX = 50;
 const TAP_PX = 10;
 
@@ -87,6 +102,7 @@ export class Shell {
     });
     this.faceHost.replaceWith(this.stage);
     this.stage.append(this.faceHost);
+    installEyesOnlyStyle();
     css(this.faceHost, {
       position: 'absolute', inset: '0', transformOrigin: '50% 50%',
       transition: `transform ${T.motion.openMs}ms ${T.motion.spring}, opacity ${T.motion.closeMs}ms ${T.motion.ease}`,
@@ -154,6 +170,7 @@ export class Shell {
     if (this.opts.canOpenDial && !this.opts.canOpenDial()) return false;
     this.go('dial');
     css(this.faceHost, { transform: `scale(${T.dial.faceScale})`, opacity: '1', pointerEvents: 'none', zIndex: '' });
+    this.faceHost.classList.add(EYES_ONLY);
     css(this.dialLayer, { opacity: '1', pointerEvents: 'auto' });
     this.layoutDial();
     return true;
@@ -191,6 +208,7 @@ export class Shell {
     });
     css(this.dialLayer, { opacity: '0', pointerEvents: 'none' });
     css(this.faceHost, { transform: 'none', opacity: '1', pointerEvents: '', zIndex: '' });
+    this.faceHost.classList.remove(EYES_ONLY);
     this.closeTimer = setTimeout(() => this.viewLayer.replaceChildren(), T.motion.closeMs);
   }
 
@@ -216,6 +234,7 @@ export class Shell {
     // From the eyes: the view grows out of them while Fredo moves up, small,
     // and keeps watching the content.
     css(this.faceHost, { transform: this.miniFace(), opacity: '1', pointerEvents: 'none', zIndex: '4' });
+    this.faceHost.classList.add(EYES_ONLY);
     this.opts.face?.gaze(0, T.view.gazeY);
     css(this.dialLayer, { opacity: '0', pointerEvents: 'none' });
     css(this.viewLayer, { transition: 'none', clipPath: `circle(18px at ${EYES_AT})`, opacity: '0', pointerEvents: 'auto' });

@@ -144,6 +144,7 @@ export class DomRenderer {
 
   private track<T extends HTMLElement | SVGElement>(id: string, el: T): T {
     this.styled.set(id, el);
+    el.dataset.part = id; // lets a host hide parts (the virtual robot shows only the eyes when small)
     return el;
   }
 
