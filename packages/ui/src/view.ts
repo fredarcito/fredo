@@ -5,7 +5,7 @@
 
 import { validateSpec, type Spec } from '@json-render/core';
 import { z } from 'zod';
-import { LAYOUTS, LIMITS, catalog, isLayout, type ElementType } from './catalog.ts';
+import { COMPONENTS, DESCRIPTIONS, LAYOUTS, LIMITS, PROPS, catalog, isLayout, type ElementType } from './catalog.ts';
 
 export interface ViewElement {
   type: ElementType;
@@ -127,3 +127,21 @@ export const formatViewIssues = (issues: ViewIssue[]): string =>
 
 /** The catalog for agents: format, layouts, components, rules and an example. */
 export const catalogPrompt = (): string => catalog.prompt();
+
+/**
+ * JSON Schema of a view with each type's props (json-render's own export
+ * leaves props open). Icon names and structure rules are checked by validateView().
+ */
+export function viewJsonSchema(): Record<string, unknown> {
+  const element = (type: ElementType) =>
+    z.object({
+      type: z.literal(type),
+      props: PROPS[type],
+      children: z.array(z.string()).optional().describe(isLayout(type) ? 'Keys of the child elements.' : 'Omit or [].'),
+    }).describe(DESCRIPTIONS[type]);
+  const schema = z.object({
+    root: z.string().describe('Key of the root element.'),
+    elements: z.record(z.string(), z.discriminatedUnion('type', [...LAYOUTS, ...COMPONENTS].map(element) as never)),
+  });
+  return z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>;
+}

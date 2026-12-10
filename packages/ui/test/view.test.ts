@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   COMPONENTS, ICON_NAMES, LAYOUTS, catalog, catalogPrompt, formatViewIssues, iconNode, isIconName, suggestIcons,
-  validateView,
+  validateView, viewJsonSchema,
 } from '../src/index.ts';
 
 const bitcoin = {
@@ -104,6 +104,15 @@ describe('validateView', () => {
   it('rejects things that are not views', () => {
     expect(fail(null).length).toBeGreaterThan(0);
     expect(fail({ hello: 1 }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('viewJsonSchema', () => {
+  it('types every element with its props', () => {
+    const text = JSON.stringify(viewJsonSchema());
+    for (const t of [...LAYOUTS, ...COMPONENTS]) expect(text).toContain(`"const":"${t}"`);
+    expect(text).toContain('"sparkline"');
+    expect(text).toContain('"points"');
   });
 });
 

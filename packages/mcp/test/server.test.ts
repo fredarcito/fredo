@@ -28,10 +28,13 @@ const connect = async () => (robot = await connectFakeRobot(hub));
 const textOf = (r: Awaited<ReturnType<Client['callTool']>>) => (r.content as { text: string }[])[0]!.text;
 
 describe('@fredo/mcp', () => {
-  it('lists one tool per contract message', async () => {
+  it('lists one tool per contract message, plus the experimental view and module tools', async () => {
     const { tools } = await client.listTools();
     expect(tools.map(t => t.name).sort()).toEqual(
-      ['fredo_ask', 'fredo_clear', 'fredo_face', 'fredo_focus', 'fredo_list', 'fredo_record', 'fredo_ring', 'fredo_show'].sort(),
+      [
+        'fredo_ask', 'fredo_clear', 'fredo_face', 'fredo_focus', 'fredo_list', 'fredo_record', 'fredo_ring', 'fredo_show',
+        'fredo_view', 'fredo_save_module',
+      ].sort(),
     );
     const ask = tools.find(t => t.name === 'fredo_ask')!;
     expect(ask.inputSchema.properties).not.toHaveProperty('source');
@@ -83,5 +86,52 @@ describe('@fredo/mcp', () => {
     const down = await client.callTool({ name: 'fredo_clear', arguments: {} });
     expect(textOf(down)).toBe('The Fredo hub is not running or not reachable.');
     hub = await startHub({ port: 0 });
+  });
+});
+
+describe('@fredo/mcp views and modules (experimental)', () => {
+  const view = { root: 'm', elements: { m: { type: 'center', children: ['t'] }, t: { type: 'title', props: { text: 'Bitcoin' } } } };
+
+  it('publishes the catalog as resources and in fredo_view', async () => {
+    const { resources } = await client.listResources();
+    expect(resources.map(r => r.uri).sort()).toEqual(['fredo://catalog', 'fredo://catalog/schema.json']);
+    const catalog = await client.readResource({ uri: 'fredo://catalog' });
+    expect((catalog.contents[0] as { text: string }).text).toContain('- sparkline {');
+    const schema = await client.readResource({ uri: 'fredo://catalog/schema.json' });
+    expect(JSON.parse((schema.contents[0] as { text: string }).text)).toHaveProperty('properties.elements');
+    const tool = (await client.listTools()).tools.find(t => t.name === 'fredo_view')!;
+    expect(tool.description).toContain('EXAMPLE');
+  });
+
+  it('shows a valid view', async () => {
+    const r = await connect();
+    const res = await client.callTool({ name: 'fredo_view', arguments: { view } });
+    expect(textOf(res)).toMatch(/^Shown on Fredo/);
+    expect(await r.next()).toMatchObject({ type: 'view', source: 'claude-code', view });
+  });
+
+  it('returns what to fix when the view is invalid', async () => {
+    await connect();
+    const res = await client.callTool({
+      name: 'fredo_view',
+      arguments: { view: { root: 'm', elements: { m: { type: 'stack', children: ['i'] }, i: { type: 'icon', props: { name: 'rain' } } } } },
+    });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toContain('The view is invalid. Fix these and call again');
+    expect(textOf(res)).toContain('- view.elements.i.props.name: Unknown icon "rain"');
+    expect(textOf(res)).toContain('"cloud-rain"');
+  });
+
+  it('saves a module and reports invalid ones', async () => {
+    const r = await connect();
+    const res = await client.callTool({ name: 'fredo_save_module', arguments: { name: 'Precio BTC', icon: 'bitcoin', view } });
+    expect(res.structuredContent).toEqual({ id: 'precio-btc', name: 'Precio BTC' });
+    expect(textOf(res)).toContain('Saved "Precio BTC"');
+    await waitFor(() => r.modules.length === 2);
+    expect(r.modules[1]!.map(m => m.id)).toEqual(['precio-btc']);
+    const bad = await client.callTool({ name: 'fredo_save_module', arguments: { name: 'X', icon: 'nope', view } });
+    expect(bad.isError).toBe(true);
+    expect(textOf(bad)).toContain('The module is invalid');
+    expect(textOf(bad)).toContain('- icon: Unknown icon');
   });
 });

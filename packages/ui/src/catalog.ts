@@ -71,7 +71,7 @@ export const PROPS = {
   monogram: z.object({ text: z.string().min(1).max(2), size: size.optional() }),
 } as const satisfies Record<ElementType, z.ZodObject>;
 
-const DESCRIPTIONS: Record<ElementType, string> = {
+export const DESCRIPTIONS: Record<ElementType, string> = {
   stack: 'Layout. Children one after another (column or row), centered inside the round safe zone.',
   center: 'Layout. Children centered in the middle of the screen, tightly grouped. Good for one big value.',
   ring: 'Layout. Children placed around the edge of the round screen, starting at the top, clockwise.',

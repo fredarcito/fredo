@@ -5,6 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { AskResult, MESSAGES, type Delivery } from '@fredo/protocol';
 import { FredoError, createFredo, type Fredo } from '@fredo/sdk';
+import { ViewShape, catalogPrompt, viewJsonSchema } from '@fredo/ui';
 import { z } from 'zod';
 
 /**
@@ -22,7 +23,20 @@ export interface FredoMcpOptions {
 
 const text = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }] });
 
-function failure(err: unknown): CallToolResult {
+/** Hub validation issues, one line each, so the agent can fix its view. */
+function invalid(err: FredoError, what: string): CallToolResult {
+  const lines = (err.issues ?? []).map(i => {
+    const { path, message } = i as { path?: (string | number)[]; message?: string };
+    return `- ${path?.length ? `${path.join('.')}: ` : ''}${message ?? 'invalid'}`;
+  });
+  return {
+    ...text(`The ${what} is invalid. Fix these and call again (catalog: resource fredo://catalog):\n${lines.join('\n')}`),
+    isError: true,
+  };
+}
+
+function failure(err: unknown, what?: string): CallToolResult {
+  if (what && err instanceof FredoError && err.code === 'invalid') return invalid(err, what);
   const why =
     err instanceof FredoError
       ? err.code === 'no_robot'
@@ -131,6 +145,76 @@ export function createFredoMcpServer(options: FredoMcpOptions = {}): McpServer {
       inputSchema: MESSAGES.face.omit({ source: true }),
     },
     async args => deliver(() => fredo.face({ ...args, source: source() })),
+  );
+
+  // ── Views and modules (EXPERIMENTAL) ─────────────────────────────────────────
+
+  server.registerResource(
+    'catalog',
+    'fredo://catalog',
+    {
+      title: 'Fredo view catalog',
+      description: 'Layouts, components, rules and an example for fredo_view and fredo_save_module.',
+      mimeType: 'text/plain',
+    },
+    async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/plain', text: catalogPrompt() }] }),
+  );
+
+  server.registerResource(
+    'catalog-schema',
+    'fredo://catalog/schema.json',
+    {
+      title: 'Fredo view JSON Schema',
+      description: 'JSON Schema of a view, with the props of every layout and component.',
+      mimeType: 'application/schema+json',
+    },
+    async uri => ({ contents: [{ uri: uri.href, mimeType: 'application/schema+json', text: JSON.stringify(viewJsonSchema(), null, 2) }] }),
+  );
+
+  server.registerTool(
+    'fredo_view',
+    {
+      title: 'Show a view on Fredo (experimental)',
+      description: [
+        "Compose a small screen (a view) from Fredo's catalog and show it on the user's desk robot. It stays until the next message or until the user long-presses it.",
+        'The view is checked against the catalog; if it is invalid, the error lists what to fix: correct the view and call again.',
+        'To keep it as an app in the robot\'s dial, call fredo_save_module with the same view.',
+        '',
+        catalogPrompt(),
+      ].join('\n'),
+      inputSchema: { view: ViewShape },
+    },
+    async args => {
+      try {
+        return delivered(await fredo.view({ view: args.view, source: source() }));
+      } catch (err) {
+        return failure(err, 'view');
+      }
+    },
+  );
+
+  server.registerTool(
+    'fredo_save_module',
+    {
+      title: 'Save a view as an app on Fredo (experimental)',
+      description:
+        "Save a view as a module: an app in Fredo's dial (swipe up from the face). The data stays fixed as saved. Saving again with the same id (by default made from the name) replaces it. Give a Lucide icon name (lucide.dev/icons, e.g. \"bitcoin\") or a 1–2 letter monogram. Same view format as fredo_view.",
+      inputSchema: {
+        name: z.string().min(1).max(24).describe('Shown under the app in the dial.'),
+        icon: z.string().optional().describe('Lucide icon name in kebab-case, e.g. "cloud-rain".'),
+        monogram: z.string().min(1).max(2).optional().describe('One or two letters, used when there is no icon.'),
+        id: z.string().optional().describe('Default: made from the name. Same id replaces.'),
+        view: ViewShape,
+      },
+    },
+    async args => {
+      try {
+        const m = await fredo.saveModule(args);
+        return { ...text(`Saved "${m.name}" as module ${m.id} on Fredo. It is in the dial (swipe up from the face).`), structuredContent: { id: m.id, name: m.name } };
+      } catch (err) {
+        return failure(err, 'module');
+      }
+    },
   );
 
   server.registerTool(
