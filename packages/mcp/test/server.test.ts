@@ -33,7 +33,7 @@ describe('@fredo/mcp', () => {
     expect(tools.map(t => t.name).sort()).toEqual(
       [
         'fredo_ask', 'fredo_clear', 'fredo_face', 'fredo_focus', 'fredo_list', 'fredo_record', 'fredo_ring', 'fredo_show',
-        'fredo_view', 'fredo_save_module',
+        'fredo_view', 'fredo_save_module', 'fredo_status',
       ].sort(),
     );
     const ask = tools.find(t => t.name === 'fredo_ask')!;
@@ -133,5 +133,17 @@ describe('@fredo/mcp views and modules (experimental)', () => {
     expect(bad.isError).toBe(true);
     expect(textOf(bad)).toContain('The module is invalid');
     expect(textOf(bad)).toContain('- icon: Unknown icon');
+  });
+
+  it('sets the status with the client as source, even with no robot (experimental)', async () => {
+    const r = await client.callTool({ name: 'fredo_status', arguments: { state: 'thinking' } });
+    expect(r.isError).toBeFalsy();
+    expect(textOf(r)).toBe("Fredo's status is now thinking.");
+    const bot = await connect();
+    await waitFor(() => bot.statuses.length > 0);
+    expect(bot.statuses).toEqual(['thinking']);
+    await client.callTool({ name: 'fredo_status', arguments: { state: 'answering' } });
+    await waitFor(() => bot.statuses.length > 1);
+    expect(bot.statuses.at(-1)).toBe('answering');
   });
 });

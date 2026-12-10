@@ -3,6 +3,7 @@
 
 import type {
   AskResult, CancelResult, DeleteResult, Delivery, ErrorResult, MessageInput, MessageType, Module, ModuleInputBody, ModuleList,
+  StatusResult, StatusState,
 } from '@fredo/protocol';
 
 export const DEFAULT_URL = 'http://127.0.0.1:7777';
@@ -66,6 +67,11 @@ export interface Fredo {
   modules(opts?: RequestOptions): Promise<Module[]>;
   /** EXPERIMENTAL. Delete a saved module by id. */
   deleteModule(id: string, opts?: RequestOptions): Promise<DeleteResult>;
+  /**
+   * EXPERIMENTAL. What the agent is doing, drawn on Fredo's head: `status('thinking')`,
+   * then `status('answering')` or `status('idle')`. Works with no robot connected.
+   */
+  status(state: StatusState | Body<'status'>, opts?: RequestOptions): Promise<StatusResult>;
 }
 
 export function createFredo(options: FredoOptions = {}): Fredo {
@@ -108,5 +114,6 @@ export function createFredo(options: FredoOptions = {}): Fredo {
     saveModule: (module, opts) => call('POST', '/modules', module, opts),
     modules: async opts => (await call<ModuleList>('GET', '/modules', undefined, opts)).modules,
     deleteModule: (id, opts) => call('DELETE', `/modules/${encodeURIComponent(id)}`, undefined, opts),
+    status: (state, opts) => send('status')(typeof state === 'string' ? { state } : state, opts) as Promise<StatusResult>,
   };
 }

@@ -226,6 +226,28 @@ export function createFredoMcpServer(options: FredoMcpOptions = {}): McpServer {
     },
   );
 
+  // ── Status (EXPERIMENTAL) ─────────────────────────────────────────────────────
+
+  server.registerTool(
+    'fredo_status',
+    {
+      title: "Show the agent's status on Fredo",
+      description:
+        "Tell Fredo what you are doing; it is drawn on Fredo's head without covering the screen. " +
+        'thinking while you work, answering when you are done (a moment of happy eyes), alert when you need the person, ' +
+        'listening while you take voice, idle to stop. Thinking and listening turn off by themselves after 10 minutes without news.',
+      inputSchema: MESSAGES.status.omit({ source: true }),
+    },
+    async args => {
+      try {
+        const { state } = await fredo.status({ ...args, source: source() });
+        return text(`Fredo's status is now ${state}.`);
+      } catch (err) {
+        return failure(err);
+      }
+    },
+  );
+
   server.registerTool(
     'fredo_clear',
     {

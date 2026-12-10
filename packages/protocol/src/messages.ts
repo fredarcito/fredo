@@ -280,6 +280,11 @@ export type ModuleList = z.output<typeof ModuleList>;
 export const DeleteResult = z.object({ id: text, deleted: z.literal(true) });
 export type DeleteResult = z.output<typeof DeleteResult>;
 
+export const StatusResult = z
+  .object({ state: z.enum(STATUS_STATES).describe('The combined status (answering: the moment it is shown).') })
+  .describe('EXPERIMENTAL.');
+export type StatusResult = z.output<typeof StatusResult>;
+
 export const ErrorResult = z.object({
   error: z.enum(['invalid', 'no_robot', 'not_found', 'conflict', 'unsupported_media_type', 'forbidden_origin']),
   issues: z.array(z.unknown()).optional(),

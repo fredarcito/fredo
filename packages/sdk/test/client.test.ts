@@ -94,4 +94,13 @@ describe('@fredo/sdk', () => {
     const offline = createFredo({ url: 'http://127.0.0.1:1' });
     await expect(offline.health()).rejects.toMatchObject({ code: 'unreachable' });
   });
+
+  it('sends the status with the default source, even with no robot (experimental)', async () => {
+    expect(await fredo.status('thinking')).toEqual({ state: 'thinking' });
+    expect(await fredo.status({ state: 'alert', source: 'mail' })).toEqual({ state: 'alert' });
+    expect(await fredo.status('idle')).toEqual({ state: 'alert' }); // mail still alerts
+    const r = await connect();
+    await waitFor(() => r.statuses.length > 0);
+    expect(r.statuses).toEqual(['alert']);
+  });
 });
