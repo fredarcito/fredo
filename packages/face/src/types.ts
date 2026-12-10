@@ -278,6 +278,8 @@ export interface TextStyle {
   padY?: number;
   background?: Hex;
   radius?: number;
+  /** Clamp to this many lines, ending in "…". Omit for no limit. */
+  maxLines?: number;
 }
 export interface StrokeDraw {
   points: Pair[];

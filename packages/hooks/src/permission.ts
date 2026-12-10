@@ -22,8 +22,6 @@ export interface PermissionDecisionOutput {
 
 export type Locale = 'en' | 'es';
 
-/** Longest detail shown on the round screen (decided: 60 characters). */
-export const DETAIL_MAX = 60;
 export const LABEL = 'CLAUDE CODE';
 export const DENY_MESSAGE = 'Denied on Fredo.';
 
@@ -37,12 +35,6 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 /** es for Spanish locales (es, es_AR.UTF-8, es-MX…), en otherwise. */
 export function localeFrom(tag: string | undefined): Locale {
   return tag?.toLowerCase().startsWith('es') ? 'es' : 'en';
-}
-
-/** One line, at most DETAIL_MAX characters, with "…" when cut. */
-export function truncate(value: string, max = DETAIL_MAX): string {
-  const line = value.replace(/\s+/g, ' ').trim();
-  return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`;
 }
 
 /** mcp__server__tool → tool */
@@ -75,7 +67,8 @@ export function describePermission(input: PermissionRequestInput, locale: Locale
     title = t.use(shortTool(input.tool_name));
     detail = Object.values(ti).map(str).find(v => v !== undefined && v.trim() !== '');
   }
-  return { label: LABEL, title, ...(detail && { detail: truncate(detail) }) };
+  // Full text: the face fits it on screen (title 1 line, detail 2 lines with "…").
+  return { label: LABEL, title, ...(detail && { detail }) };
 }
 
 /** Hook output for an answer; null = print nothing, so Claude Code asks in the terminal. */

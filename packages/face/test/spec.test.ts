@@ -53,4 +53,12 @@ describe('face.json', () => {
       online: { react: 'surprised', back: 'neutral' },
     });
   });
+  it('keeps the ask texts clear of the buttons: title 1 line, detail 2 lines', () => {
+    const texts = Object.fromEntries(
+      spec.components.ask.elements.flatMap(e => (e.kind === 'text' ? [[e.id, e]] : [])),
+    );
+    expect(texts.label!.y).toBe(56);
+    expect(texts.title).toMatchObject({ y: 82, left: 40, right: 40, style: { maxLines: 1 } });
+    expect(texts.detail).toMatchObject({ y: 146, style: { maxLines: 2 } });
+  });
 });

@@ -116,6 +116,24 @@ export function textStyle(spec: FaceSpec, s: TextStyle): StyleObject {
   if (s.padY !== undefined) out.padding = `${s.padY}px 0`;
   if (s.background !== undefined) out.background = s.background;
   if (s.radius !== undefined) out.borderRadius = `${s.radius}px`;
+  if (s.maxLines === 1) {
+    out.whiteSpace = 'nowrap';
+    out.overflow = 'hidden';
+    out.textOverflow = 'ellipsis';
+  } else if (s.maxLines !== undefined) {
+    // Padding would show the first hidden line; a border of the same color looks
+    // the same and sits outside the clip.
+    if (s.padY !== undefined) {
+      out.padding = '0';
+      out.border = `${s.padY}px solid ${s.background ?? 'transparent'}`;
+      out.borderLeftWidth = '0';
+      out.borderRightWidth = '0';
+    }
+    out.display = '-webkit-box';
+    out.webkitBoxOrient = 'vertical';
+    out.webkitLineClamp = String(s.maxLines);
+    out.overflow = 'hidden';
+  }
   return out;
 }
 

@@ -83,4 +83,5 @@ El SDK, la API HTTP y el MCP son capas finas sobre el mismo contrato. Ninguna ag
 Decisiones visuales cerradas:
 - Ojos estilo neón por defecto, **sin brillo** (el brillo es una capa opcional, apagada).
 - La boca y los ojos cerrados de "contento" toman el color de los ojos (blancos en los estilos blanco e iris).
+- Pregunta (`ask`): título en 1 línea y detalle en hasta 2 líneas, con "…", y los textos 22 px más arriba que en el prototipo para no tocar los botones. Los límites los pone la cara (`maxLines` en `face.json`), no cada integrador.
 - Legibilidad primero: toda combinación de estilos tiene que funcionar en todas las emociones y componentes.

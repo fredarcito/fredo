@@ -1,4 +1,4 @@
 export {
-  DENY_MESSAGE, DETAIL_MAX, LABEL, decisionFor, describePermission, localeFrom, sourceFor, truncate,
+  DENY_MESSAGE, LABEL, decisionFor, describePermission, localeFrom, sourceFor,
   type Locale, type PermissionDecisionOutput, type PermissionRequestInput,
 } from './permission.ts';

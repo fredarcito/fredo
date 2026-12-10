@@ -485,7 +485,7 @@
           "id": "label",
           "text": { "prop": "label" },
           "uppercase": true,
-          "y": 78,
+          "y": 56,
           "style": { "font": "body", "size": 14, "weight": 600, "letterSpacing": 0.14, "color": "#FFCB7A" },
           "riseDelayMs": 360
         },
@@ -493,18 +493,20 @@
           "kind": "text",
           "id": "title",
           "text": { "prop": "title" },
-          "y": 104,
-          "style": { "font": "display", "size": 36, "weight": 700, "color": "#F4F5F7" },
+          "y": 82,
+          "left": 40,
+          "right": 40,
+          "style": { "font": "display", "size": 36, "weight": 700, "color": "#F4F5F7", "maxLines": 1 },
           "riseDelayMs": 430
         },
         {
           "kind": "text",
           "id": "detail",
           "text": { "prop": "detail" },
-          "y": 168,
+          "y": 146,
           "left": 92,
           "right": 92,
-          "style": { "font": "mono", "size": 16, "color": "#C9CDD4", "padY": 10, "background": "#16181D", "radius": 10 },
+          "style": { "font": "mono", "size": 16, "color": "#C9CDD4", "padY": 10, "background": "#16181D", "radius": 10, "maxLines": 2 },
           "riseDelayMs": 500
         },
         {

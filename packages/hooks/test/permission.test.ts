@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decisionFor, describePermission, localeFrom, sourceFor, truncate, type PermissionRequestInput } from '../src/index.ts';
+import { decisionFor, describePermission, localeFrom, sourceFor, type PermissionRequestInput } from '../src/index.ts';
 
 const req = (tool_name: string, tool_input: Record<string, unknown>, cwd = '/repo'): PermissionRequestInput => ({
   hook_event_name: 'PermissionRequest',
@@ -22,13 +22,9 @@ describe('describePermission', () => {
     expect(describePermission(req('Task', {}), 'en')).toEqual({ label: 'CLAUDE CODE', title: 'Use Task?' });
   });
 
-  it('cuts the detail at 60 characters, on one line', () => {
+  it('sends the full detail (the face fits it on screen)', () => {
     const long = `git commit -m "${'a'.repeat(80)}"`;
-    const { detail } = describePermission(req('Bash', { command: long }), 'en');
-    expect(detail).toHaveLength(60);
-    expect(detail!.endsWith('…')).toBe(true);
-    expect(truncate('echo a\n  && echo b')).toBe('echo a && echo b');
-    expect(truncate('x'.repeat(60))).toBe('x'.repeat(60));
+    expect(describePermission(req('Bash', { command: long }), 'en').detail).toBe(long);
   });
 });
 
