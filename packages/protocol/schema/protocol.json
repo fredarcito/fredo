@@ -323,7 +323,7 @@
           "description": "A Fredo view (see the fredo://catalog resource or fredo_view's description)."
         },
         "mood": {
-          "description": "Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
+          "description": "Fredo's mood for the view: the small eyes above it show it while the view is already on screen (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
           "type": "string",
           "enum": [
             "neutral",
@@ -338,6 +338,12 @@
             "sleepy",
             "angry"
           ]
+        },
+        "progress": {
+          "description": "Optional progress, 0..1: an arc around Fredo's eyes above the view (e.g. a download or a countdown). Send the view again to move it.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "required": [
@@ -768,7 +774,7 @@
               "description": "A Fredo view (see the fredo://catalog resource or fredo_view's description)."
             },
             "mood": {
-              "description": "Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
+              "description": "Fredo's mood for the view: the small eyes above it show it while the view is already on screen (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
               "type": "string",
               "enum": [
                 "neutral",
@@ -783,6 +789,12 @@
                 "sleepy",
                 "angry"
               ]
+            },
+            "progress": {
+              "description": "Optional progress, 0..1: an arc around Fredo's eyes above the view (e.g. a download or a countdown). Send the view again to move it.",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
             },
             "type": {
               "type": "string",
@@ -840,7 +852,7 @@
                     "maxLength": 2
                   },
                   "mood": {
-                    "description": "Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
+                    "description": "Fredo's mood for the view: the small eyes above it show it while the view is already on screen (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
                     "type": "string",
                     "enum": [
                       "neutral",
@@ -1110,7 +1122,7 @@
           "maxLength": 2
         },
         "mood": {
-          "description": "Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
+          "description": "Fredo's mood for the view: the small eyes above it show it while the view is already on screen (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
           "type": "string",
           "enum": [
             "neutral",
@@ -1203,7 +1215,7 @@
           "maxLength": 2
         },
         "mood": {
-          "description": "Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
+          "description": "Fredo's mood for the view: the small eyes above it show it while the view is already on screen (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
           "type": "string",
           "enum": [
             "neutral",
@@ -1312,7 +1324,7 @@
                 "maxLength": 2
               },
               "mood": {
-                "description": "Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
+                "description": "Fredo's mood for the view: the small eyes above it show it while the view is already on screen (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).",
                 "type": "string",
                 "enum": [
                   "neutral",

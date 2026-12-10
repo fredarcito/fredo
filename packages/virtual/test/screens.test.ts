@@ -16,11 +16,13 @@ class FakeScreens implements ScreensLike {
   current: Screen = 'face';
   apps: AppLike[] = [];
   views: ViewLike[] = [];
+  progress: (number | null)[] = [];
   setModules(apps: AppLike[]) {
     this.apps = apps;
   }
-  showView(view: ViewLike) {
+  showView(view: ViewLike, progress?: number | null) {
     this.views.push(view);
+    this.progress.push(progress ?? null);
     this.current = 'view';
   }
   close() {
@@ -102,28 +104,16 @@ describe('VirtualRobot screens (experimental)', () => {
     expect(robot.resting).toBe(true);
   });
 
-  it('beats the mood at full size before opening the view, unless a view is already open', () => {
-    const beating = new VirtualRobot(face, e => sent.push(e), 0, screens, 820);
-    beating.handle(cmd('view', { view, mood: 'playful' }));
+  it('opens the view at once while the small eyes take its mood (no beat to wait for)', () => {
+    robot.handle(cmd('view', { view, mood: 'playful' }));
     expect(face.calls.at(-1)).toEqual(['show', 'playful']);
-    expect(screens.views).toHaveLength(0);
-    vi.advanceTimersByTime(819);
-    expect(screens.views).toHaveLength(0);
-    vi.advanceTimersByTime(1);
     expect(screens.views).toHaveLength(1);
-    // Already showing a view: the next one replaces it right away.
-    beating.handle(cmd('view', { view, mood: 'happy' }));
-    expect(screens.views).toHaveLength(2);
-    beating.destroy();
+    expect(screens.progress.at(-1)).toBeNull();
   });
 
-  it('a message during the beat cancels the view', () => {
-    const beating = new VirtualRobot(face, e => sent.push(e), 0, screens, 820);
-    beating.handle(cmd('view', { view }));
-    beating.handle(cmd('show', { title: 'Build listo' }));
-    vi.advanceTimersByTime(2000);
-    expect(screens.views).toHaveLength(0);
-    beating.destroy();
+  it('passes the progress arc with the view', () => {
+    robot.handle(cmd('view', { view, progress: 0.4 }));
+    expect(screens.progress.at(-1)).toBe(0.4);
   });
 
   it('forgets a view the user dismissed, back to the neutral face', () => {

@@ -103,10 +103,20 @@ export const ViewSpec = ViewShape.superRefine((input, ctx) => {
 
 const mood = emotion
   .optional()
-  .describe("Fredo's mood for the view: a short emotion beat before it, and the small face above it keeps it (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).");
+  .describe("Fredo's mood for the view: the small eyes above it show it while the view is already on screen (e.g. playful for a joke). Default: from the view (a delta up → happy, down → worried; else neutral).");
 
 export const ViewMessage = z
-  .object({ source, view: ViewSpec, mood })
+  .object({
+    source,
+    view: ViewSpec,
+    mood,
+    progress: z
+      .number()
+      .min(0)
+      .max(1)
+      .optional()
+      .describe('Optional progress, 0..1: an arc around Fredo\'s eyes above the view (e.g. a download or a countdown). Send the view again to move it.'),
+  })
   .describe('EXPERIMENTAL. Show a view. It stays until the next message, a clear, or a long press on the robot.');
 
 const moduleId = z

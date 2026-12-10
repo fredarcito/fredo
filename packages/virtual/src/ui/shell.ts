@@ -12,7 +12,7 @@
 import type { Emotion } from '@fredo/face';
 import { angleAt, itemAngle, itemLook, pointAt, selectedIndex, slotDeg } from './dial-math.ts';
 import { viewMood } from './mood.ts';
-import { animateIn, css, fitToCircle, iconSvg, monogram, renderView, type ViewLike } from './render.ts';
+import { css, fitToCircle, iconSvg, monogram, renderView, type ViewLike } from './render.ts';
 import { TOKENS } from './tokens.ts';
 
 export type Screen = 'face' | 'dial' | 'app' | 'view';
@@ -54,9 +54,11 @@ const C = T.canvas / 2;
 /** Where the eyes are on the canvas, for views that open from them. */
 const EYES_AT = '50% 46%';
 
-// PROVISORIO: when Fredo is small (above a view or in the dial's center) only
-// the eyes stay; the mouth, tongue, brows and blush fade out. The eyes still
-// carry the mood (closed arcs, stars, lids).
+// PROVISORIO: when Fredo is small (above a view or in the dial's center) it
+// becomes a circle of eyes (design/referencia-apps-ojos.png): the mouth,
+// tongue, brows and blush fade out, and its round screen gets a thin flat
+// border, with an optional progress arc on it. No glow. The eyes still carry
+// the mood (closed arcs, stars, lids).
 const EYES_ONLY = 'fredo-eyes-only';
 const HIDDEN_PARTS = ['mouth', 'tongue', 'browL', 'browR', 'blushL', 'blushR'];
 function installEyesOnlyStyle(): void {
@@ -65,9 +67,12 @@ function installEyesOnlyStyle(): void {
   style.id = EYES_ONLY;
   const parts = HIDDEN_PARTS.map(p => `[data-part="${p}"]`).join(',');
   style.textContent =
-    `.${EYES_ONLY} :is(${parts}) { opacity: 0 !important; }`;
+    `.${EYES_ONLY} :is(${parts}) { opacity: 0 !important; }\n` +
+    `[data-fredo-pod] { opacity: 0; transition: opacity ${T.motion.closeMs}ms ${T.motion.ease}; }\n` +
+    `.${EYES_ONLY} > [data-fredo-pod] { opacity: 1; }`;
   document.head.append(style);
 }
+const SVG = 'http://www.w3.org/2000/svg';
 const SWIPE_PX = 50;
 const TAP_PX = 10;
 
@@ -79,6 +84,7 @@ export class Shell {
   private readonly ring: HTMLElement;
   private readonly name: HTMLElement;
   private readonly viewLayer: HTMLElement;
+  private readonly podArc: SVGCircleElement;
   private screen: Screen = 'face';
   private apps: AppLike[] = [];
   private items: HTMLElement[] = [];
@@ -107,6 +113,7 @@ export class Shell {
       position: 'absolute', inset: '0', transformOrigin: '50% 50%',
       transition: `transform ${T.motion.openMs}ms ${T.motion.spring}, opacity ${T.motion.closeMs}ms ${T.motion.ease}`,
     });
+    this.podArc = this.buildPod(k);
 
     const layer = (z: number) => {
       const e = document.createElement('div');
@@ -184,13 +191,23 @@ export class Shell {
     this.go('app');
     this.opts.face?.show(viewMood(app.view, app.mood));
     this.showContent(app.view);
+    this.setProgress(null);
     return true;
   }
 
-  /** Show a view an agent sent (from any screen). */
-  showView(view: ViewLike): void {
+  /** Show a view an agent sent (from any screen). progress (0..1) draws an
+   *  arc around the circle of eyes; null or undefined removes it. */
+  showView(view: ViewLike, progress?: number | null): void {
     this.go('view');
     this.showContent(view);
+    this.setProgress(progress ?? null);
+  }
+
+  /** The arc around the circle of eyes: 0..1, or null for none. */
+  setProgress(progress: number | null): void {
+    const p = progress === null ? 0 : Math.max(0, Math.min(1, progress));
+    this.podArc.setAttribute('stroke-dasharray', `${(p * 100).toFixed(2)} 100`);
+    this.podArc.style.opacity = progress === null ? '0' : '1';
   }
 
   /** Back to the face, animated. */
@@ -209,6 +226,7 @@ export class Shell {
     css(this.dialLayer, { opacity: '0', pointerEvents: 'none' });
     css(this.faceHost, { transform: 'none', opacity: '1', pointerEvents: '', zIndex: '' });
     this.faceHost.classList.remove(EYES_ONLY);
+    this.setProgress(null);
     this.closeTimer = setTimeout(() => this.viewLayer.replaceChildren(), T.motion.closeMs);
   }
 
@@ -227,10 +245,8 @@ export class Shell {
     clearTimeout(this.closeTimer);
     const el = renderView(view, this.opts.locale !== undefined ? { locale: this.opts.locale } : {});
     this.viewLayer.replaceChildren(el);
-    requestAnimationFrame(() => {
-      fitToCircle(el);
-      animateIn(el);
-    });
+    // Glanceable: the content is there at once (no staggered rise or counting).
+    requestAnimationFrame(() => fitToCircle(el));
     // From the eyes: the view grows out of them while Fredo moves up, small,
     // and keeps watching the content.
     css(this.faceHost, { transform: this.miniFace(), opacity: '1', pointerEvents: 'none', zIndex: '4' });
@@ -245,12 +261,41 @@ export class Shell {
     });
   }
 
-  /** The face's transform above a view: small, with its eyes at TOKENS.view.eyesY. */
+  /** The face's transform above a view: a circle of eyes centered at TOKENS.view.podY. */
   private miniFace(): string {
-    const { faceScale: s, eyesY, neutralEyesY } = T.view;
     const k = this.opts.size / T.canvas;
-    const eyes = C + (neutralEyesY - C) * s; // where the eyes land after scaling around the center
-    return `translateY(${((eyesY - eyes) * k).toFixed(1)}px) scale(${s})`;
+    return `translateY(${((T.view.podY - C) * k).toFixed(1)}px) scale(${T.view.faceScale})`;
+  }
+
+  /** The circle's border and progress arc, drawn over the face's round screen
+   *  so they scale with it. Shown only while the face is small. */
+  private buildPod(k: number): SVGCircleElement {
+    const unit = 1 / (k * T.view.faceScale); // canvas units per screen px once small
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.dataset.fredoPod = '';
+    svg.setAttribute('viewBox', `0 0 ${T.canvas} ${T.canvas}`);
+    svg.setAttribute('aria-hidden', 'true');
+    css(svg, {
+      position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible',
+    });
+    const circle = (color: string, px: number) => {
+      const c = document.createElementNS(SVG, 'circle');
+      const w = px * unit;
+      for (const [a, v] of Object.entries({
+        cx: C, cy: C, r: C - w / 2, fill: 'none', stroke: color, 'stroke-width': w.toFixed(2),
+      })) c.setAttribute(a, String(v));
+      svg.append(c);
+      return c;
+    };
+    circle(T.pod.border, T.pod.borderPx);
+    const arc = circle(T.pod.arc, T.pod.arcPx);
+    arc.setAttribute('pathLength', '100');
+    arc.setAttribute('stroke-linecap', 'round');
+    arc.setAttribute('transform', `rotate(-90 ${C} ${C})`); // from the top, clockwise
+    arc.setAttribute('stroke-dasharray', '0 100');
+    css(arc, { opacity: '0', transition: `stroke-dasharray ${T.pod.arcMs}ms ${T.motion.ease}, opacity ${T.pod.arcMs}ms ${T.motion.ease}` });
+    this.faceHost.append(svg);
+    return arc;
   }
 
   // ── Dial ────────────────────────────────────────────────────────────────────

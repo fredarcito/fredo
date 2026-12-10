@@ -179,15 +179,22 @@ export function createFredoMcpServer(options: FredoMcpOptions = {}): McpServer {
         "Compose a small screen (a view) from Fredo's catalog and show it on the user's desk robot. It stays until the next message or until the user long-presses it.",
         'The view is checked against the catalog; if it is invalid, the error lists what to fix: correct the view and call again.',
         'To keep it as an app in the robot\'s dial, call fredo_save_module with the same view.',
-        'Optional mood: an emotion Fredo shows before the view and keeps in the small face above it (e.g. playful for a joke, worried for an alert). Default: happy if a delta goes up, worried if one goes down, else neutral.',
+        'Optional mood: an emotion that Fredo\'s small eyes above the view show (e.g. playful for a joke, worried for an alert). Default: happy if a delta goes up, worried if one goes down, else neutral. Optional progress (0..1): an arc around Fredo\'s eyes; send the view again to move it.',
         '',
         catalogPrompt(),
       ].join('\n'),
-      inputSchema: { view: ViewShape, mood: MESSAGES.view.shape.mood },
+      inputSchema: { view: ViewShape, mood: MESSAGES.view.shape.mood, progress: MESSAGES.view.shape.progress },
     },
     async args => {
       try {
-        return delivered(await fredo.view({ view: args.view, ...(args.mood && { mood: args.mood }), source: source() }));
+        return delivered(
+          await fredo.view({
+            view: args.view,
+            ...(args.mood && { mood: args.mood }),
+            ...(args.progress !== undefined && { progress: args.progress }),
+            source: source(),
+          }),
+        );
       } catch (err) {
         return failure(err, 'view');
       }

@@ -55,3 +55,34 @@ describe('renderView (experimental)', () => {
     expect(initials('clima')).toBe('CL');
   });
 });
+
+describe('legibility (design/principios-ux.md)', () => {
+  it('no text is smaller than the minimum or thinner than the minimum weight', async () => {
+    const { TOKENS } = await import('../src/ui/tokens.ts');
+    const root = renderView({
+      root: 'c',
+      elements: {
+        c: { type: 'center', children: ['t', 'lb', 'tx', 'n', 'd', 'tg', 'b', 'mo'] },
+        t: { type: 'title', props: { text: 'Clima' } },
+        lb: { type: 'label', props: { text: 'hoy' } },
+        tx: { type: 'text', props: { text: 'Lluvia por la tarde' } },
+        n: { type: 'number', props: { value: 17, unit: '°C', prefix: '~', size: 'sm' } },
+        d: { type: 'delta', props: { value: 2 } },
+        tg: { type: 'tag', props: { text: 'hoy' } },
+        b: { type: 'buttons', props: { items: [{ label: 'Ok' }] } },
+        mo: { type: 'monogram', props: { text: 'CL', size: 'sm' } },
+      },
+    });
+    const min = TOKENS.size.minText.secondary;
+    for (const e of root.querySelectorAll<HTMLElement>('*')) {
+      const font = e.style.font;
+      if (font) {
+        const [weight, size] = font.split(' ');
+        expect(Number(weight), font).toBeGreaterThanOrEqual(TOKENS.size.minWeight);
+        expect(parseFloat(size!), font).toBeGreaterThanOrEqual(min);
+      }
+      const fs = e.style.fontSize;
+      if (fs && !fs.startsWith(`max(${min}px`)) expect(parseFloat(fs), fs).toBeGreaterThanOrEqual(min);
+    }
+  });
+});

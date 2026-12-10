@@ -147,3 +147,27 @@ describe('eyes only when small', () => {
     shell.destroy();
   });
 });
+
+describe('circle of eyes', () => {
+  it('draws the progress arc around the small eyes, and clears it on the way back', async () => {
+    const { Shell } = await import('../src/ui/shell.ts');
+    const host = document.createElement('div');
+    document.body.append(host);
+    const shell = new Shell({ faceHost: host, size: 466 });
+    const pod = host.querySelector<SVGElement>('[data-fredo-pod]')!;
+    const arc = pod.querySelectorAll('circle')[1]!;
+    expect(pod).toBeTruthy();
+    // Its visibility comes from the stylesheet (an inline opacity would win over it).
+    expect(pod.style.opacity).toBe('');
+    shell.showView({ root: 'a', elements: { a: { type: 'title', props: { text: 'Bajando' }, children: [] } } }, 0.25);
+    expect(arc.getAttribute('stroke-dasharray')).toBe('25.00 100');
+    expect(arc.style.opacity).toBe('1');
+    shell.showView({ root: 'a', elements: { a: { type: 'title', props: { text: 'Listo' }, children: [] } } });
+    expect(arc.style.opacity).toBe('0');
+    shell.showView({ root: 'a', elements: { a: { type: 'title', props: { text: 'Más' }, children: [] } } }, 2);
+    expect(arc.getAttribute('stroke-dasharray')).toBe('100.00 100');
+    shell.close();
+    expect(arc.style.opacity).toBe('0');
+    shell.destroy();
+  });
+});

@@ -15,7 +15,8 @@ export type FaceLike = Pick<Face, 'show' | 'update' | 'react' | 'setConnected'>;
 export interface ScreensLike {
   readonly current: Screen;
   setModules(apps: AppLike[]): void;
-  showView(view: ViewLike): void;
+  /** progress (0..1) draws an arc around the small eyes; null removes it. */
+  showView(view: ViewLike, progress?: number | null): void;
   /** Back to the face. */
   close(): void;
 }
@@ -34,21 +35,17 @@ export class VirtualRobot {
   private hold: ReturnType<typeof setTimeout> | undefined;
   private held: RobotCommand[] = [];
   private readonly screens: ScreensLike | undefined;
-  private readonly beatMs: number;
 
   /**
    * @param reactionMs How long the answer reaction lasts (squash + react hold
    *   from face.json). Commands that arrive meanwhile wait, so the reaction is seen.
    * @param screens The dial and views around the face (EXPERIMENTAL).
-   * @param beatMs How long the emotion beat before a view lasts (squash + beat
-   *   hold from face.json), as before a component.
    */
-  constructor(face: FaceLike, send: (event: RobotEvent) => void, reactionMs = 0, screens?: ScreensLike, beatMs = 0) {
+  constructor(face: FaceLike, send: (event: RobotEvent) => void, reactionMs = 0, screens?: ScreensLike) {
     this.face = face;
     this.send = send;
     this.reactionMs = reactionMs;
     this.screens = screens;
-    this.beatMs = beatMs;
   }
 
   /** Nothing from the hub on screen: the user may open the dial. */
@@ -134,16 +131,10 @@ export class VirtualRobot {
       case 'clear':
         return this.rest();
       case 'view': {
-        // A beat of the view's mood first, at full size (as before a component);
-        // then the view opens and the small face above it keeps the mood.
+        // Glanceable first: the view opens at once and the small eyes above it
+        // take the view's mood meanwhile (no beat to wait for).
         this.face.show(viewMood(cmd.view, cmd.mood));
-        const open = this.screens?.current;
-        if (open === 'app' || open === 'view' || this.beatMs === 0) {
-          this.screens?.showView(cmd.view);
-          return;
-        }
-        this.screens?.close();
-        this.timer = setTimeout(() => this.screens?.showView(cmd.view), this.beatMs);
+        this.screens?.showView(cmd.view, cmd.progress ?? null);
         return;
       }
     }

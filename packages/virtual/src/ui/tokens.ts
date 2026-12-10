@@ -1,6 +1,10 @@
 // PROVISORIO: visual values for views and the dial, borrowed from packages/face
 // (face.json) until there is a design for them in design/. Not final; do not
-// copy into the firmware. Sizes are px on the face's 404 canvas.
+// copy into the firmware. Sizes are px on the face's 404 canvas; the screen
+// shows it at 466, so 1 canvas px ≈ 1.15 screen px.
+//
+// Principles: design/principios-ux.md (glanceable, legible from the desk, no
+// waiting for animations). Reference look: design/referencia-apps-ojos.png.
 
 import { defaultSpec } from '@fredo/face';
 
@@ -11,6 +15,10 @@ const font = (name: 'display' | 'body' | 'mono') => {
 };
 
 export const CANVAS = spec.canvas.size; // 404
+
+/** Smallest text, in canvas px: 18 ≈ 20 px and 21 ≈ 24 px on the 466 screen
+ *  (read from the desk, farther than a watch). */
+const MIN_TEXT = { secondary: 18, body: 21 } as const;
 
 export const TOKENS = {
   canvas: CANVAS,
@@ -40,13 +48,16 @@ export const TOKENS = {
     info: '#2E8FA3',
   },
   size: {
+    minText: MIN_TEXT,
+    /** No text thinner than this (thin type is hard to read on a small screen). */
+    minWeight: 500,
     title: 30,
-    text: 17,
-    label: 13,
+    text: MIN_TEXT.body,
+    label: MIN_TEXT.secondary,
     number: { sm: 28, md: 44, lg: 64 },
-    delta: 18,
-    tag: 12,
-    button: 16,
+    delta: MIN_TEXT.secondary,
+    tag: MIN_TEXT.secondary,
+    button: MIN_TEXT.secondary,
     icon: { sm: 24, md: 40, lg: 64 },
     monogram: { sm: 36, md: 56, lg: 80 },
     gap: { sm: 6, md: 12, lg: 20 },
@@ -59,31 +70,20 @@ export const TOKENS = {
     closeMs: 420,
     snapMs: 260,
     longPressMs: 600,
-    /** Elements rise into place like the face's components (face.json motion.rise). */
-    rise: {
-      offset: spec.motion.rise.offset, // 18
-      opacityMs: spec.motion.rise.opacity.ms, // 280
-      moveMs: spec.motion.rise.move.ms, // 560
-      firstDelayMs: 300, // list title riseDelayMs
-      staggerMs: 90, // list rows staggerMs
-      maxDelayMs: 900,
-    },
-    /** Numbers count up and sparklines draw in. */
-    countMs: 700,
-    drawMs: 700,
   },
   view: {
-    /** Fredo stays above a view: the face shrinks to this scale… */
+    /** Fredo stays above a view as a circle of eyes: the face shrinks to this
+     *  scale (its round screen becomes the circle, radius 202 × 0.3 ≈ 61)… */
     faceScale: 0.3,
-    /** …with its eyes centered at this height (like the list component's eyes, y 34–70). */
-    eyesY: 50,
-    /** Where the eyes sit in the neutral face (center of the eye boxes, y 136 + 98 / 2). */
-    neutralEyesY: 185,
-    /** Content stays below this line: under the small face and its round
-     *  background (center 202 − 147 = 55, radius 202 × 0.3 ≈ 61 → bottom ≈ 116). */
-    contentTop: 118,
+    /** …centered at this height, so the whole circle is on screen. */
+    podY: 82,
+    /** Content stays below this line: under the circle of eyes (82 + 61 + 10). */
+    contentTop: 153,
     /** The content's center moves down by this much to make room. */
-    contentShift: 26,
+    contentShift: 52,
+    /** A ring leaves this much free on each side of the top (degrees), where
+     *  the circle of eyes is: its items spread over the rest. */
+    ringGapDeg: 62,
     /** The small face looks down at the content (gaze y, -1..1). */
     gazeY: 0.6,
   },
@@ -94,7 +94,17 @@ export const TOKENS = {
     item: 60,
     iconSize: 28,
     topScale: 1.3,
-    nameY: 124,
-    nameSize: 15,
+    /** The name of the app on top, between the ring and the circle of eyes (which starts at 141). */
+    nameY: 112,
+    nameSize: MIN_TEXT.secondary,
+  },
+  /** The circle of eyes (small face above a view and in the dial's center).
+   *  Flat: a thin border and a progress arc, no glow. Widths are screen px. */
+  pod: {
+    border: 'rgba(166, 242, 250, 0.28)', // neon eye ink, faded
+    borderPx: 1.5,
+    arc: '#7EE8F5', // neon shine
+    arcPx: 3,
+    arcMs: 300,
   },
 } as const;

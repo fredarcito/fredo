@@ -94,10 +94,6 @@ function sparkline(points: number[], toneName: string): SVGSVGElement {
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
   const line = document.createElementNS(SVG, 'polyline');
   line.setAttribute('points', xy.map(([x, y]) => `${x!.toFixed(1)},${y!.toFixed(1)}`).join(' '));
-  // animateIn() draws the line from the first point.
-  let length = 0;
-  for (let i = 1; i < xy.length; i++) length += Math.hypot(xy[i]![0]! - xy[i - 1]![0]!, xy[i]![1]! - xy[i - 1]![1]!);
-  line.dataset.fredoDraw = length.toFixed(1);
   for (const [k, v] of Object.entries({
     fill: 'none', stroke: T.tone[t], 'stroke-width': stroke, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
   })) line.setAttribute(k, String(v));
@@ -116,7 +112,7 @@ function component(type: string, p: Record<string, unknown>, opts: RenderOptions
         color: T.color.label,
       }, str(p.text));
     case 'text':
-      return el('div', { ...lines(2), font: `400 ${T.size.text}px/1.35 ${T.font.body}`, color: T.color.text }, str(p.text));
+      return el('div', { ...lines(2), font: `${T.size.minWeight} ${T.size.text}px/1.35 ${T.font.body}`, color: T.color.text }, str(p.text));
     case 'number': {
       const px = T.size.number[size(p.size, 'lg')];
       const e = el('div', {
@@ -125,16 +121,13 @@ function component(type: string, p: Record<string, unknown>, opts: RenderOptions
       });
       const prefix = str(p.prefix);
       const unit = str(p.unit);
-      if (prefix) e.append(el('span', { fontSize: '0.6em', marginRight: '0.08em', color: T.color.text }, prefix));
+      // Prefix and unit are smaller than the digits, but never below the minimum.
+      const small = (em: number) => `max(${T.size.minText.secondary}px, ${em}em)`;
+      if (prefix) e.append(el('span', { fontSize: small(0.6), marginRight: '0.08em', color: T.color.text }, prefix));
       const value = num(p.value);
       const decimals = typeof p.decimals === 'number' ? p.decimals : undefined;
-      const digits = el('span', {}, formatNumber(value, decimals, opts.locale));
-      // animateIn() counts up to the value.
-      digits.dataset.fredoCount = String(value);
-      if (decimals !== undefined) digits.dataset.decimals = String(decimals);
-      if (opts.locale !== undefined) digits.dataset.locale = opts.locale;
-      e.append(digits);
-      if (unit) e.append(el('span', { fontSize: '0.45em', marginLeft: '0.2em', color: T.color.text }, unit));
+      e.append(el('span', {}, formatNumber(value, decimals, opts.locale)));
+      if (unit) e.append(el('span', { fontSize: small(0.45), marginLeft: '0.2em', color: T.color.text }, unit));
       return e;
     }
     case 'delta': {
@@ -201,7 +194,7 @@ function component(type: string, p: Record<string, unknown>, opts: RenderOptions
 export function monogram(text: string, px: number): HTMLElement {
   return el('div', {
     width: px, height: px, borderRadius: '50%', background: T.color.surface, color: T.color.ink, flex: 'none',
-    display: 'flex', alignItems: 'center', justifyContent: 'center', font: `700 ${Math.round(px * 0.42)}px/1 ${T.font.display}`,
+    display: 'flex', alignItems: 'center', justifyContent: 'center', font: `700 ${Math.max(T.size.minText.secondary, Math.round(px * 0.42))}px/1 ${T.font.display}`,
     textTransform: 'uppercase', letterSpacing: '0.02em',
   }, text.slice(0, 2));
 }
@@ -212,10 +205,12 @@ function layout(type: string, p: Record<string, unknown>, kids: HTMLElement[]): 
       const box = el('div', { position: 'relative', width: T.canvas, height: T.canvas, flex: 'none' });
       const hub = p.hub === true && kids.length > 0;
       const around = hub ? kids.slice(1) : kids;
-      // Items sit on a circle inside the safe zone; fitToCircle() shrinks them if needed.
+      // Items sit on a circle inside the safe zone, leaving the top free for
+      // the circle of eyes; fitToCircle() shrinks them if needed.
       const r = T.safeRadius - 46;
+      const gap = (T.view.ringGapDeg * Math.PI) / 180;
       around.forEach((k, i) => {
-        const a = (i / around.length) * 2 * Math.PI;
+        const a = around.length === 1 ? Math.PI : gap + (i / (around.length - 1)) * (2 * Math.PI - 2 * gap);
         const slot = el('div', {
           position: 'absolute', left: T.canvas / 2 + r * Math.sin(a), top: T.canvas / 2 - r * Math.cos(a),
           transform: 'translate(-50%, -50%)', maxWidth: '110px', display: 'flex', flexDirection: 'column', alignItems: 'center',
@@ -323,7 +318,9 @@ export function fitToCircle(root: HTMLElement): number {
   const own = content.getBoundingClientRect();
   const ccx = own.left + own.width / 2;
   const ccy = own.top + own.height / 2;
-  const ceiling = box.top + TOKENS.view.contentTop * k;
+  // A ring keeps its own top free (TOKENS.view.ringGapDeg); everything else stays below the line.
+  const ring = content.firstElementChild instanceof HTMLElement && content.firstElementChild.dataset.fredoType === 'ring';
+  const ceiling = ring ? -Infinity : box.top + TOKENS.view.contentTop * k;
   let need = 1;
   const leaves = content.querySelectorAll<HTMLElement>('[data-fredo-fit], [data-fredo-type]');
   for (const e of leaves) {
@@ -348,60 +345,4 @@ export function fitToCircle(root: HTMLElement): number {
   }
   if (need < 1) css(content, { transform: `translate(-50%, -50%) scale(${need.toFixed(3)})` });
   return need;
-}
-
-const prefersReducedMotion = (): boolean =>
-  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/**
- * Bring a view to life: its parts rise into place one after another (like the
- * face's components), numbers count up and sparklines draw in.
- */
-export function animateIn(root: HTMLElement): void {
-  if (prefersReducedMotion()) return;
-  const R = T.motion.rise;
-  const parts = [...root.querySelectorAll<HTMLElement>('[data-fredo-type]')].filter(
-    e => !['stack', 'center', 'ring', 'list'].includes(e.dataset.fredoType ?? ''),
-  );
-  parts.forEach((part, i) => {
-    const delay = Math.min(R.firstDelayMs + i * R.staggerMs, R.maxDelayMs);
-    if (typeof part.animate === 'function') {
-      part.animate([{ opacity: 0 }, { opacity: 1 }], { duration: R.opacityMs, delay, easing: T.motion.ease, fill: 'backwards' });
-      part.animate(
-        [{ transform: `translateY(${R.offset}px)` }, { transform: 'translateY(0)' }],
-        { duration: R.moveMs, delay, easing: T.motion.spring, fill: 'backwards' },
-      );
-    }
-    for (const digits of part.querySelectorAll<HTMLElement>('[data-fredo-count]')) countUp(digits, delay);
-    for (const line of part.querySelectorAll<SVGElement>('[data-fredo-draw]')) drawIn(line, delay);
-  });
-}
-
-function countUp(digits: HTMLElement, delay: number): void {
-  const to = Number(digits.dataset.fredoCount);
-  if (!Number.isFinite(to) || to === 0) return;
-  const decimals = digits.dataset.decimals !== undefined ? Number(digits.dataset.decimals) : undefined;
-  const locale = digits.dataset.locale;
-  const final = digits.textContent;
-  // Count with the final number of decimals, so the width barely moves.
-  const shown = decimals ?? Math.min(6, (String(to).split('.')[1] ?? '').length);
-  const start = performance.now() + delay;
-  digits.textContent = formatNumber(0, shown, locale);
-  const step = (now: number) => {
-    if (!digits.isConnected) return;
-    const t = Math.max(0, Math.min(1, (now - start) / T.motion.countMs));
-    const eased = 1 - (1 - t) ** 3;
-    digits.textContent = t >= 1 ? final : formatNumber(to * eased, shown, locale);
-    if (t < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
-
-function drawIn(line: SVGElement, delay: number): void {
-  const length = Number(line.dataset.fredoDraw);
-  if (!length || typeof line.animate !== 'function') return;
-  line.setAttribute('stroke-dasharray', String(length));
-  line.animate([{ strokeDashoffset: length }, { strokeDashoffset: 0 }], {
-    duration: T.motion.drawMs, delay, easing: T.motion.ease, fill: 'backwards',
-  });
 }
