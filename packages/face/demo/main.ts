@@ -14,7 +14,7 @@ const face = new Face(document.getElementById('face')!, {
   onModeChange: () => renderControls(),
   onAnswer: approved => console.info('[fredo] answer:', approved),
 });
-// Exposed for scripts (Playwright screenshots) and the console.
+// Exposed for the browser console.
 (window as unknown as { face: Face }).face = face;
 
 let selected: Mode = 'neutral';

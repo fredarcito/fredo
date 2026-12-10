@@ -32,5 +32,4 @@ npm install
 npm run demo         # face demo with the prototype's controls
 npm test             # unit tests (vitest)
 npm run typecheck
-npm run screenshots  # Playwright captures: prototype vs. demo
 ```

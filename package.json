@@ -8,8 +8,7 @@
   "scripts": {
     "demo": "npm run demo -w @fredo/face",
     "test": "npm test -w @fredo/face",
-    "typecheck": "npm run typecheck -w @fredo/face",
-    "screenshots": "npm run screenshots -w @fredo/face"
+    "typecheck": "npm run typecheck -w @fredo/face"
   },
   "engines": {
     "node": ">=22.6"
