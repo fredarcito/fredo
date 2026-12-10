@@ -31,7 +31,7 @@ Sacar la cara del prototipo sin perder nada del trabajo de animación.
 3. `packages/hooks`: el hook `PermissionRequest` de Claude Code, que pregunta en Fredo y responde según lo que toques.
 4. Demo: Claude Code pide un permiso real y se aprueba desde el robot virtual.
 
-### Paso F0 — Investigación del firmware (solo investigar, sin construir)
+### Paso F0 — Investigación del firmware (solo investigar, sin construir) ✓
 Se puede hacer en paralelo con los pasos 1 a 3. El resultado es un documento, no código.
 
 1. Revisar el componente `espressif/esp_xiaozhi`, el repo `78/xiaozhi-esp32` y los ejemplos de Waveshare para la ESP32-S3-Touch-AMOLED-1.75C.
@@ -42,6 +42,8 @@ Se puede hacer en paralelo con los pasos 1 a 3. El resultado es un documento, no
    - qué hay que adaptar
    - las obligaciones de licencia
 4. Proponer cómo correr la cara en el simulador de LVGL en la compu, leyendo `face.json` (por ejemplo, generando tablas en C con un script).
+
+Resultado: `docs/firmware-reuse.md`. Se aprobó copiar de XiaoZhi el audio, la inicialización de la placa y la OTA (camino B), con el firmware en C++, y la palabra de activación "Fredo" con MultiNet, sin pagar.
 
 **No** escribas drivers, audio ni red desde cero. Si algo no se puede reusar, documentá por qué y preguntá.
 
