@@ -241,6 +241,10 @@
     "mouthShapes": { "crescent": { "ellipse": [62,48], "edgePct": 97 } }
   },
   "defaults": { "eyes": "neon", "brows": "arch", "mouth": "always", "shine": false },
+  "connection": {
+    "offline": { "emotion": "sleepy", "opacity": 0.5, "gaze": false, "idle": false },
+    "online": { "react": "surprised", "back": "neutral" }
+  },
   "emotions": {
     "neutral": {
       "eyes": [{ "x": 106, "y": 136, "w": 88, "h": 98 },{ "x": 210, "y": 136, "w": 88, "h": 98 }],

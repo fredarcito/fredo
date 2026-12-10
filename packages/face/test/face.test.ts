@@ -93,4 +93,31 @@ describe('Face', () => {
     expect(face.style).toEqual({ eyes: 'white', brows: 'arch', mouth: 'always', shine: true });
     expect(face.visual.eyes[0].shadow.length).toBeGreaterThan(0);
   });
+  it('goes sleepy and dimmed while offline, with no gaze or idle mischief', () => {
+    face.gaze(0.5, 0);
+    face.setConnected(false);
+    expect(face.isConnected).toBe(false);
+    vi.advanceTimersByTime(120);
+    expect(face.mode).toBe('sleepy');
+    const screen = host.querySelector<HTMLElement>('[role="img"]')!;
+    expect(screen.style.opacity).toBe('0.5');
+    const still = JSON.stringify(face.visual);
+    screen.dispatchEvent(new MouseEvent('mousemove', { clientX: 10, clientY: 10 }));
+    expect(JSON.stringify(face.visual)).toBe(still);
+    modes.length = 0;
+    vi.advanceTimersByTime(60_000);
+    expect(modes).toEqual([]);
+  });
+
+  it('reacts surprised and returns to neutral when back online', () => {
+    face.setConnected(false);
+    vi.advanceTimersByTime(200);
+    face.setConnected(true);
+    const screen = host.querySelector<HTMLElement>('[role="img"]')!;
+    expect(screen.style.opacity).toBe('1');
+    vi.advanceTimersByTime(120);
+    expect(face.mode).toBe('surprised');
+    vi.advanceTimersByTime(1400);
+    expect(face.mode).toBe('neutral');
+  });
 });

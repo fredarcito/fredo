@@ -292,6 +292,11 @@ export class DomRenderer {
     });
   }
 
+  /** Opacity of the whole screen (e.g. dimmed while offline). */
+  setOpacity(opacity: number): void {
+    this.screen.style.opacity = String(opacity);
+  }
+
   setLocale(locale: Locale): void {
     this.locale = locale;
     this.screen.setAttribute('aria-label', t(locale, 'faceLabel'));

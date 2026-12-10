@@ -449,6 +449,11 @@ export interface FaceSpec {
     mouthShapes: { crescent: { ellipse: Pair; edgePct: number } };
   };
   defaults: FaceStyle;
+  /** How the robot looks while it has no link to the hub, and when it gets it back. */
+  connection: {
+    offline: { emotion: Emotion; opacity: number; gaze: boolean; idle: boolean };
+    online: { react: Emotion; back: Emotion };
+  };
   emotions: Record<Emotion, EmotionSpec>;
   components: Record<ComponentKind, ComponentSpec>;
   layers: LayersSpec;

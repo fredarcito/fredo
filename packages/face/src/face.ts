@@ -40,11 +40,14 @@ export class Face {
   private squashTimer: ReturnType<typeof setTimeout> | undefined;
   private idleTimer: ReturnType<typeof setInterval> | undefined;
   private frame: number | null = null;
+  private tracking: boolean;
+  private connected = true;
 
   constructor(container: HTMLElement, opts: FaceOptions = {}) {
     this.opts = opts;
     this.spec = opts.spec ?? defaultSpec;
     const locale = resolveLocale(opts.locale);
+    this.tracking = opts.trackPointer !== false;
     this.state = {
       mode: 'neutral',
       squash: false,
@@ -56,16 +59,18 @@ export class Face {
       locale,
       ...(opts.bezel !== undefined && { bezel: opts.bezel }),
       ...(opts.size !== undefined && { size: opts.size }),
-      ...(opts.trackPointer !== false && { onPointer: (g: Pair | null) => this.gaze(g) }),
+      onPointer: (g: Pair | null) => {
+        if (this.tracking) this.gaze(g);
+      },
       onAnswer: approved => this.answer(approved),
     });
     this.renderNow();
-    if (opts.idle !== false) {
-      const { everyMs, mode, back } = this.spec.motion.idle;
-      this.idleTimer = setInterval(() => {
-        if (this.state.mode === 'neutral' && this.state.gaze === null) this.react(mode, back);
-      }, everyMs);
-    }
+    this.setIdle(opts.idle !== false);
+  }
+
+  /** False while the robot has no link to the hub (see setConnected). */
+  get isConnected(): boolean {
+    return this.connected;
   }
 
   get mode(): Mode {
@@ -144,6 +149,29 @@ export class Face {
     this.set({ gaze: [clamp(gx), clamp(gy)] });
   }
 
+  /**
+   * Link to the hub lost or recovered (spec.connection). Offline: the offline
+   * emotion, dimmed, without gaze or idle mischief. Back online: full opacity
+   * and a short reaction (surprised → neutral).
+   */
+  setConnected(connected: boolean): void {
+    if (connected === this.connected) return;
+    this.connected = connected;
+    const { offline, online } = this.spec.connection;
+    if (!connected) {
+      this.renderer.setOpacity(offline.opacity);
+      this.tracking = offline.gaze && this.opts.trackPointer !== false;
+      if (!this.tracking) this.set({ gaze: null });
+      this.setIdle(offline.idle && this.opts.idle !== false);
+      this.show(offline.emotion);
+      return;
+    }
+    this.renderer.setOpacity(1);
+    this.tracking = this.opts.trackPointer !== false;
+    this.setIdle(this.opts.idle !== false);
+    this.react(online.react, online.back);
+  }
+
   /** Answer the current `ask` (same as pressing a button). */
   answer(approved: boolean): void {
     const answers = this.spec.components.ask.answers;
@@ -156,6 +184,16 @@ export class Face {
     clearInterval(this.idleTimer);
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.renderer.destroy();
+  }
+
+  private setIdle(on: boolean): void {
+    clearInterval(this.idleTimer);
+    this.idleTimer = undefined;
+    if (!on) return;
+    const { everyMs, mode, back } = this.spec.motion.idle;
+    this.idleTimer = setInterval(() => {
+      if (this.state.mode === 'neutral' && this.state.gaze === null) this.react(mode, back);
+    }, everyMs);
   }
 
   private clearTimers(): void {

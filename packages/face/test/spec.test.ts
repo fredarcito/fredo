@@ -47,4 +47,10 @@ describe('face.json', () => {
     expect(no.shadow).toBeUndefined();
     expect(yes.shadow).toBeUndefined();
   });
+  it('defines the offline and reconnect looks (CLAUDE.md)', () => {
+    expect(spec.connection).toEqual({
+      offline: { emotion: 'sleepy', opacity: 0.5, gaze: false, idle: false },
+      online: { react: 'surprised', back: 'neutral' },
+    });
+  });
 });
