@@ -14,7 +14,7 @@ progress, lists, recording and focus mode.
 | `packages/virtual` | Virtual robot: the face in a browser tab, driven by the hub |
 | `packages/hub` | Local Node service: HTTP API for callers, WebSocket for robots |
 | `packages/sdk` | `@fredo/sdk`: thin TypeScript client of the hub |
-| `packages/mcp` | MCP server (planned) |
+| `packages/mcp` | MCP server (stdio): `fredo_show`, `fredo_ask`… Registered for this repo in `.mcp.json` |
 | `packages/hooks` | Integrations, starting with Claude Code `PermissionRequest` (planned) |
 | `firmware` | ESP32-S3 firmware in C with ESP-IDF and LVGL (planned) |
 | `design` | `fredo-cara-prototipo.html` (approved prototype, open it directly) and `prototipo-cara.dc.html` (its source, with every value in `renderVals()`) |

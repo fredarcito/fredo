@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "fredo": {
+      "command": "node",
+      "args": ["--experimental-strip-types", "--no-warnings", "packages/mcp/src/main.ts"]
+    }
+  }
+}
