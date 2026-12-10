@@ -10,6 +10,7 @@ class FakeFace implements FaceLike {
   update = ((...a: unknown[]) => void this.calls.push(['update', ...a])) as FaceLike['update'];
   react = ((...a: unknown[]) => void this.calls.push(['react', ...a])) as FaceLike['react'];
   setConnected = (c: boolean) => void this.calls.push(['setConnected', c]);
+  mode: FaceLike['mode'] = 'neutral';
 }
 
 class FakeScreens implements ScreensLike {
@@ -27,6 +28,10 @@ class FakeScreens implements ScreensLike {
   }
   close() {
     this.current = 'face';
+  }
+  statuses: string[] = [];
+  setStatus(state: string) {
+    if (this.statuses.at(-1) !== state) this.statuses.push(state);
   }
 }
 
@@ -137,5 +142,47 @@ describe('VirtualRobot screens (experimental)', () => {
     robot.handle(cmd('view', { view }));
     robot.setConnected(false);
     expect(screens.current).toBe('face');
+  });
+});
+
+describe('VirtualRobot status (experimental)', () => {
+  const status = (state: 'thinking' | 'listening' | 'answering' | 'alert' | 'idle') =>
+    RobotCommand.parse({ type: 'status', id: `s${++n}`, state });
+
+  it('draws the status on the head, hides it behind a component and brings it back', () => {
+    robot.handle(status('thinking'));
+    expect(screens.statuses.at(-1)).toBe('thinking');
+    robot.handle(cmd('show', { title: 'Build listo' }));
+    expect(screens.statuses.at(-1)).toBe('idle');
+    robot.tap(); // closes the card
+    expect(screens.statuses.at(-1)).toBe('thinking');
+    robot.handle(cmd('view', { view }));
+    expect(screens.statuses.at(-1)).toBe('thinking'); // a view leaves the head in sight
+  });
+
+  it('does a moment of happy eyes on answering, only with the head in sight', () => {
+    robot.handle(status('thinking'));
+    robot.handle(status('answering'));
+    expect(face.calls.at(-1)).toEqual(['react', 'happy', 'neutral']);
+    expect(screens.statuses.at(-1)).toBe('idle');
+    robot.handle(cmd('ask', { title: '¿Aprobar?' }));
+    const before = face.calls.length;
+    robot.handle(status('answering'));
+    expect(face.calls.length).toBe(before);
+  });
+
+  it('marks an alert as seen with a tap', () => {
+    robot.handle(status('alert'));
+    robot.tap();
+    expect(sent).toEqual([{ type: 'seen' }]);
+    expect(screens.statuses.at(-1)).toBe('idle');
+    robot.tap();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('shows no status while offline', () => {
+    robot.handle(status('listening'));
+    robot.setConnected(false);
+    expect(screens.statuses.at(-1)).toBe('idle');
   });
 });

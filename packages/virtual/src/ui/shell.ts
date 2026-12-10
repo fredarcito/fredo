@@ -81,6 +81,29 @@ const EYES_AT = '50% 46%';
 // face's round screen goes see-through so the head is the shape, its rim gets
 // a little thicker, and an optional progress arc runs along it. No glow.
 const EYES_ONLY = 'fredo-eyes-only';
+/** The status marks: which one shows, their loops, and their size once Fredo is small. */
+function statusRules(k: number): string {
+  const S = T.status;
+  const small = k * T.view.faceScale; // screen px per face unit once small
+  return [
+    `[data-fredo-status] [data-state] { opacity: 0; transition: opacity ${S.fadeMs}ms ${T.motion.ease}; }`,
+    ...(['thinking', 'listening', 'alert'] as const).map(
+      s => `[data-fredo-status][data-show="${s}"] [data-state="${s}"] { opacity: 1; }`,
+    ),
+    `@keyframes fredo-status-turn { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }`,
+    `@keyframes fredo-status-wave { 0%, 100% { transform: scaleY(${S.listening.low}); } 50% { transform: scaleY(1); } }`,
+    `@keyframes fredo-status-blink { 0%, 100% { opacity: 1; } 50% { opacity: ${S.alert.low}; } }`,
+    `[data-fredo-status] [data-state="thinking"] path { animation: fredo-status-turn ${S.thinking.ms}ms linear infinite; stroke-width: ${(S.thinking.px / k).toFixed(2)}px; }`,
+    `[data-fredo-status] [data-state="listening"] rect { transform-box: fill-box; transform-origin: center; }`,
+    `[data-fredo-status] [data-state="alert"] circle { animation: fredo-status-blink ${S.alert.ms}ms ease-in-out infinite; }`,
+    // Small: the rim mark keeps its screen width; bars and dot grow to stay visible.
+    `.${EYES_ONLY} [data-fredo-status] [data-state="thinking"] path { stroke-width: ${(S.thinking.px / small).toFixed(2)}px; }`,
+    `.${EYES_ONLY} [data-fredo-status] [data-boost] { transform: scale(${S.smallBoost}); }`,
+    `[data-fredo-status] [data-boost] { transform-box: fill-box; transform-origin: center; transition: transform ${T.motion.openMs}ms ${T.motion.spring}; }`,
+    `@media (prefers-reduced-motion: reduce) { [data-fredo-status] * { animation: none !important; } }`,
+  ].join('\n');
+}
+
 function installEyesOnlyStyle(k: number): void {
   // Reuse the tag but always refresh its rules (a hot reload keeps the old tag).
   const style = document.getElementById(EYES_ONLY) ?? document.createElement('style');
@@ -89,7 +112,8 @@ function installEyesOnlyStyle(k: number): void {
     `.${EYES_ONLY} .fredo-face [role="img"] { background: transparent !important; }\n` +
     `.${EYES_ONLY} [data-part="head"] path { stroke-width: ${(T.pod.rimPx / (k * T.view.faceScale)).toFixed(2)}px; }\n` +
     `[data-fredo-pod] { opacity: 0; transition: opacity ${T.motion.closeMs}ms ${T.motion.ease}; }\n` +
-    `.${EYES_ONLY} > [data-fredo-pod] { opacity: 1; }`;
+    `.${EYES_ONLY} > [data-fredo-pod] { opacity: 1; }\n` +
+    statusRules(k);
   document.head.append(style);
 }
 const SVG = 'http://www.w3.org/2000/svg';
@@ -107,6 +131,7 @@ export class Shell {
   private readonly viewLayer: HTMLElement;
   private readonly podArc: SVGPathElement;
   private readonly dots: HTMLElement;
+  private readonly statusLayer: SVGSVGElement;
   private appIndex = -1;
   private screen: Screen = 'face';
   private apps: AppLike[] = [];
@@ -139,6 +164,7 @@ export class Shell {
       transition: `transform ${T.motion.openMs}ms ${T.motion.spring}, opacity ${T.motion.closeMs}ms ${T.motion.ease}`,
     });
     this.podArc = this.buildPod(k);
+    this.statusLayer = this.buildStatus();
 
     const layer = (z: number) => {
       const e = document.createElement('div');
@@ -282,6 +308,16 @@ export class Shell {
     this.setProgress(progress ?? null);
   }
 
+  /** The assistant's status on the head (EXPERIMENTAL): idle draws nothing. */
+  setStatus(state: 'thinking' | 'listening' | 'alert' | 'idle'): void {
+    if (state === 'idle') delete this.statusLayer.dataset.show;
+    else this.statusLayer.dataset.show = state;
+  }
+
+  get status(): 'thinking' | 'listening' | 'alert' | 'idle' {
+    return (this.statusLayer.dataset.show as 'thinking' | 'listening' | 'alert' | undefined) ?? 'idle';
+  }
+
   /** The arc along the small head's rim: 0..1, or null for none. */
   setProgress(progress: number | null): void {
     const p = progress === null ? 0 : Math.max(0, Math.min(1, progress));
@@ -401,6 +437,61 @@ export class Shell {
 
   /** The progress arc along the head's rim, over the face so it scales with
    *  it. Shown only while the face is small and a view brings progress. */
+  /** Status marks around the head, in face units, so they follow it big or small. */
+  private buildStatus(): SVGSVGElement {
+    const S = T.status;
+    const make = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>) => {
+      const e = document.createElementNS(SVG, tag);
+      for (const [a, v] of Object.entries(attrs)) e.setAttribute(a, String(v));
+      return e;
+    };
+    const svg = make('svg', { viewBox: `0 0 ${T.canvas} ${T.canvas}`, 'aria-hidden': 'true' });
+    svg.dataset.fredoStatus = '';
+    css(svg, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' });
+
+    // Thinking: a piece of the rim goes around, from the top, clockwise.
+    const thinking = make('g', {});
+    thinking.dataset.state = 'thinking';
+    thinking.append(make('path', {
+      d: headPath(HEAD, 96, -Math.PI / 2), fill: 'none', stroke: S.color, 'stroke-linecap': 'round', pathLength: 100,
+      'stroke-dasharray': `${S.thinking.dash} ${100 - S.thinking.dash}`,
+    }));
+
+    // Listening: bars on each side of the head, out of phase like the rec bars.
+    const listening = make('g', {});
+    listening.dataset.state = 'listening';
+    const L = S.listening;
+    const span = L.heights.length * L.w + (L.heights.length - 1) * L.gap;
+    for (const side of [-1, 1]) {
+      const g = make('g', {});
+      g.dataset.boost = '';
+      const edge = HEAD.cx + side * (HEAD.w / 2 + L.offset);
+      L.heights.forEach((h, i) => {
+        const x = side < 0 ? edge - span + i * (L.w + L.gap) : edge + i * (L.w + L.gap);
+        const bar = make('rect', { x, y: HEAD.cy - h / 2, width: L.w, height: h, rx: L.w / 2, fill: S.color });
+        css(bar, {
+          animation: `fredo-status-wave ${L.baseMs + i * L.stepMs}ms ease-in-out ${i * L.delayStepMs}ms infinite`,
+        });
+        g.append(bar);
+      });
+      listening.append(g);
+    }
+
+    // Alert: a dot at the head's top right.
+    const alert = make('g', {});
+    alert.dataset.state = 'alert';
+    const dot = make('g', {});
+    dot.dataset.boost = '';
+    dot.append(make('circle', {
+      cx: HEAD.cx + HEAD.w / 2 - S.alert.inset, cy: HEAD.cy - HEAD.h / 2 + S.alert.inset, r: S.alert.r, fill: S.color,
+    }));
+    alert.append(dot);
+
+    svg.append(thinking, listening, alert);
+    this.faceHost.append(svg); // over the head, under nothing: it never takes a touch
+    return svg;
+  }
+
   private buildPod(k: number): SVGPathElement {
     const unit = 1 / (k * T.view.faceScale); // face units per screen px once small
     const svg = document.createElementNS(SVG, 'svg');

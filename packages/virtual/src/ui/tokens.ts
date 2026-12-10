@@ -118,4 +118,20 @@ export const TOKENS = {
     arcPx: 3,
     arcMs: 300,
   },
+  /** The assistant's status on the head (EXPERIMENTAL). Sizes in face units
+   *  (the 404 canvas); timings from face.json. Drawn the same on the big head
+   *  at rest and on the small one, where marks grow by `smallBoost`. */
+  status: {
+    color: '#22D3EE', // vivid cyan, like the progress arc
+    fadeMs: 300,
+    /** Thinking: a piece of the rim that goes around (face.json: gears' spin). */
+    thinking: { dash: 18, px: 3, ms: spec.layers.gears.gears[0]!.animation.ms }, // 3000, linear
+    /** Listening: bars on both sides of the head (face.json components.rec "wave":
+     *  bar width 8 → 6, scaleY 0.35 ↔ 1 over baseMs 700 + stepMs 150 per bar, delayStepMs 80). */
+    listening: { heights: [16, 30, 16], w: 5, gap: 4, offset: 4, baseMs: 700, stepMs: 150, delayStepMs: 80, low: 0.35 },
+    /** Alert: a dot at the head's top right that blinks (face.json components.rec
+     *  eyes "plain": recBlink, opacity 1 ↔ 0.35 every 1300 ms). */
+    alert: { r: 9, inset: 30, ms: 1300, low: 0.35 },
+    smallBoost: 1.8,
+  },
 } as const;

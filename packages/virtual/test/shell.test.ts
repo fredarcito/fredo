@@ -242,3 +242,19 @@ describe('paging between apps', () => {
     expect(lit().n).toBe(0);
   });
 });
+
+describe('status marks on the head (experimental)', () => {
+  it('shows one mark at a time and none when idle', () => {
+    document.body.innerHTML = '<div id="f"></div>';
+    const s = new Shell({ faceHost: document.getElementById('f')!, size: 466 });
+    const layer = document.querySelector<SVGSVGElement>('[data-fredo-status]')!;
+    expect(layer.querySelectorAll('[data-state]')).toHaveLength(3);
+    s.setStatus('thinking');
+    expect(layer.dataset.show).toBe('thinking');
+    expect(s.status).toBe('thinking');
+    s.setStatus('idle');
+    expect(layer.dataset.show).toBeUndefined();
+    expect(layer.querySelectorAll('[data-state="listening"] rect')).toHaveLength(6);
+    s.destroy();
+  });
+});

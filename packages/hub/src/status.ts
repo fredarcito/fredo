@@ -20,12 +20,17 @@ interface Entry {
 export class StatusBoard {
   private readonly sources = new Map<string, Entry>();
   private shown: StatusState = 'idle';
+  private readonly emit: (state: StatusState) => void;
+  private readonly timeoutMs: number;
 
-  constructor(
-    /** Called with the combined state whenever it changes (and for each answering moment). */
-    private readonly emit: (state: StatusState) => void,
-    private readonly timeoutMs: number = DEFAULTS.statusTimeoutMs,
-  ) {}
+  /**
+   * @param emit Called with the combined state whenever it changes (and for each answering moment).
+   * @param timeoutMs How long thinking or listening lasts without news.
+   */
+  constructor(emit: (state: StatusState) => void, timeoutMs: number = DEFAULTS.statusTimeoutMs) {
+    this.emit = emit;
+    this.timeoutMs = timeoutMs;
+  }
 
   /** The combined state the robot shows now. */
   get state(): StatusState {

@@ -2,14 +2,14 @@
 // robot-side timers (show duration, recording clock, focus countdown) and sends
 // answers back. Same rules as the board: CLAUDE.md, "Comportamiento del contrato".
 
-import type { Face } from '@fredo/face';
-import type { RobotCommand, RobotEvent } from '@fredo/protocol';
+import { defaultSpec, isEmotion, type Face } from '@fredo/face';
+import type { RobotCommand, RobotEvent, StatusState } from '@fredo/protocol';
 import type { AppLike, Screen } from './ui/shell.ts';
 import type { ViewLike } from './ui/render.ts';
 import { viewMood } from './ui/mood.ts';
 
 /** The part of Face the robot drives (a fake in tests). */
-export type FaceLike = Pick<Face, 'show' | 'update' | 'react' | 'setConnected'>;
+export type FaceLike = Pick<Face, 'show' | 'update' | 'react' | 'setConnected' | 'mode'>;
 
 /** The screens around the face (EXPERIMENTAL): dial and views. A fake in tests. */
 export interface ScreensLike {
@@ -19,6 +19,8 @@ export interface ScreensLike {
   showView(view: ViewLike, progress?: number | null): void;
   /** Back to the face. */
   close(): void;
+  /** The assistant's status on the head (EXPERIMENTAL); idle draws nothing. */
+  setStatus?(state: 'thinking' | 'listening' | 'alert' | 'idle'): void;
 }
 
 const TICK_MS = 1000;
@@ -35,6 +37,9 @@ export class VirtualRobot {
   private hold: ReturnType<typeof setTimeout> | undefined;
   private held: RobotCommand[] = [];
   private readonly screens: ScreensLike | undefined;
+  /** The combined status from the hub (EXPERIMENTAL). */
+  private status: Exclude<StatusState, 'answering'> = 'idle';
+  private connected = true;
 
   /**
    * @param reactionMs How long the answer reaction lasts (squash + react hold
@@ -58,10 +63,40 @@ export class VirtualRobot {
     return this.current;
   }
 
+  /** The status mark shows on the head while nothing from the hub covers it. */
+  get statusShown(): Exclude<StatusState, 'answering'> {
+    return this.headInSight ? this.status : 'idle';
+  }
+
+  /** Online, and no component (card, question…) or answer reaction covers the head. */
+  private get headInSight(): boolean {
+    return this.connected && this.hold === undefined && (this.current === null || this.current.type === 'view');
+  }
+
   handle(cmd: RobotCommand): void {
+    this.handleCommand(cmd);
+    this.syncStatus();
+  }
+
+  private handleCommand(cmd: RobotCommand): void {
     // The saved apps list changes nothing on screen by itself.
     if (cmd.type === 'modules') {
       this.screens?.setModules(cmd.modules);
+      return;
+    }
+    // The status is drawn over the head, outside the screen queue.
+    if (cmd.type === 'status') {
+      if (cmd.state === 'answering') {
+        this.status = 'idle';
+        // A moment of happy eyes, only when the head is in sight (not behind a component).
+        if (this.headInSight) {
+          const mode = this.face.mode;
+          const back = isEmotion(defaultSpec, mode) ? mode : 'neutral';
+          if (back !== 'happy') this.face.react('happy', back);
+        }
+      } else {
+        this.status = cmd.state;
+      }
       return;
     }
     if (this.hold !== undefined) {
@@ -146,6 +181,7 @@ export class VirtualRobot {
     this.stopTimers();
     this.current = null;
     this.face.show('neutral');
+    this.syncStatus();
   }
 
   /**
@@ -159,9 +195,14 @@ export class VirtualRobot {
     if (!open) this.startShowTimer();
   }
 
-  /** A tap on the screen closes a `show` card. */
+  /** A tap on the screen closes a `show` card, or marks an alert on the head as seen. */
   tap(): void {
-    if (this.current?.type === 'show') this.rest();
+    if (this.current?.type === 'show') return this.rest();
+    if (this.statusShown === 'alert') {
+      this.send({ type: 'seen' });
+      this.status = 'idle';
+      this.syncStatus();
+    }
   }
 
   /** The Face's ask buttons were pressed (the Face reacts by itself). */
@@ -172,9 +213,11 @@ export class VirtualRobot {
     if (this.reactionMs > 0) {
       this.hold = setTimeout(() => {
         this.hold = undefined;
-        for (const cmd of this.held.splice(0)) this.handle(cmd);
+        for (const cmd of this.held.splice(0)) this.handleCommand(cmd);
+        this.syncStatus();
       }, this.reactionMs);
     }
+    this.syncStatus();
   }
 
   /** Link to the hub lost or recovered. */
@@ -184,6 +227,10 @@ export class VirtualRobot {
     this.current = null;
     this.screens?.close();
     this.face.setConnected(connected);
+    // Asleep: no status. Back online, the hub sends the current one.
+    this.connected = connected;
+    this.status = 'idle';
+    this.syncStatus();
   }
 
   destroy(): void {
@@ -203,6 +250,11 @@ export class VirtualRobot {
     this.current = null;
     this.screens?.close();
     this.face.show('neutral');
+    this.syncStatus();
+  }
+
+  private syncStatus(): void {
+    this.screens?.setStatus?.(this.statusShown);
   }
 
   private startShowTimer(): void {
