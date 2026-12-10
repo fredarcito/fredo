@@ -9,12 +9,16 @@ progress, lists, recording and focus mode.
 
 | Path | What |
 | --- | --- |
-| `packages/face` | Face spec (`face.json`) + TypeScript engine (compute, DOM renderer, `Face` class, demo) |
-| `packages/sdk` | TypeScript SDK (planned) |
-| `packages/virtual` | Virtual robot for development without hardware (planned) |
-| `packages/hooks` | Integrations, starting with Claude Code `PermissionRequest` approvals (planned) |
-| `firmware` | ESP32-S3 firmware in C with LVGL (planned) |
-| `design` | Approved design prototypes (source of truth) |
+| `packages/face` | Face spec (`spec/face.json`) + TypeScript engine (compute, DOM renderer, `Face`, demo) |
+| `packages/virtual` | Virtual robot in the browser (planned) |
+| `packages/hub` | Local Node service + HTTP API (planned) |
+| `packages/sdk` | `@fredo/sdk` TypeScript client (planned) |
+| `packages/mcp` | MCP server (planned) |
+| `packages/hooks` | Integrations, starting with Claude Code `PermissionRequest` (planned) |
+| `firmware` | ESP32-S3 firmware in C with ESP-IDF and LVGL (planned) |
+| `design` | `fredo-cara-prototipo.html` (approved prototype, open it directly) and `prototipo-cara.dc.html` (its source, with every value in `renderVals()`) |
+
+See `docs/plan.md` for the steps and `CLAUDE.md` for how we work.
 
 ## Languages
 

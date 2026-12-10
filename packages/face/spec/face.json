@@ -1,5 +1,5 @@
 {
-  "$comment": "Fredo face spec. Plain data only (no CSS): px on a 404x404 canvas, degrees, ms, hex colors, percentages as 0-100. Source of truth: design/prototipo-cara.html. Rules that are not data live in src/compute.ts.",
+  "$comment": "Fredo face spec. Plain data only (no CSS): px on a 404x404 canvas, degrees, ms, hex colors, percentages as 0-100. Source of truth: design/prototipo-cara.dc.html (renderVals), rendered in design/fredo-cara-prototipo.html. Rules that are not data live in src/compute.ts.",
   "version": 1,
   "canvas": {
     "size": 404,

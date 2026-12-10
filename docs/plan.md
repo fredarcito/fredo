@@ -1,0 +1,60 @@
+# Plan de Fredo
+
+Cada paso termina con una demo que se puede probar y una pausa para revisar. No se empieza el siguiente sin aprobación.
+
+## Fase 0 — Sin la placa
+
+### Paso 1 — La cara (`packages/face`)
+Sacar la cara del prototipo sin perder nada del trabajo de animación.
+
+1. Armar el monorepo con npm workspaces y las carpetas vacías de cada paquete, cada una con un README de una línea que diga qué va ahí.
+2. `spec/face.json`: la especificación completa, **solo con datos y sin CSS**, porque también la lee el firmware. Números en px sobre un lienzo de 404×404, grados, ms y colores en hex. Las formas van como tipos (por ejemplo `mouth.kind: "smile" | "frown" | "bar" | "o" | "crescent"`). Incluye:
+   - las 11 emociones: neutral, content, starry, smug, happy, playful, curious, worried, surprised, sleepy, angry
+   - los 6 componentes: card, ask, ring, list, rec, focus, con su latido
+   - los estilos (neon, glow, white, iris; cejas; boca; brillo)
+   - la motion y los defaults
+   **Mostrá el esquema antes de completarlo.**
+3. `src/compute.ts`: `computeFace(spec, state, props)`, una función pura que es un port fiel de `renderVals()`, incluidas las reglas que no son datos (por ejemplo, dónde va la pupila según el párpado).
+4. `src/dom.ts` y `src/face.ts`: el renderer y la clase `Face` con `show(mode, props)`, `react()`, `setStyle()`, `gaze()`, la travesura en reposo y `onAnswer` para los botones de ask. El contenido de los componentes llega por props.
+5. `demo/`: la cara con los mismos controles del prototipo, levantada con `npm run demo`.
+6. Verificación: tests con Vitest (todas las emociones y componentes en los 4 estilos, sin `undefined` ni `NaN`) y capturas con Playwright de la demo y de `design/fredo-cara-prototipo.html` lado a lado.
+
+### Paso 2 — Contrato y robot virtual
+1. Definir el contrato (`show`, `ask`, `ring`, `list`, `record`, `focus`, `face`) como tipos TypeScript y JSON Schema en un paquete compartido.
+2. `packages/hub`: servicio local en Node con WebSocket hacia los robots y API HTTP (por ejemplo, `POST /show`, y `POST /ask` que espera la respuesta).
+3. `packages/virtual`: la cara de `packages/face` conectada al hub.
+4. Demo: un `curl` muestra una tarjeta en el robot virtual, y un `ask` devuelve ✓ o ✗.
+
+### Paso 3 — SDK, MCP y Claude Code
+1. `packages/sdk`: `@fredo/sdk`, un cliente fino del hub.
+2. `packages/mcp`: servidor MCP con el SDK oficial, con una tool por acción del contrato.
+3. `packages/hooks`: el hook `PermissionRequest` de Claude Code, que pregunta en Fredo y responde según lo que toques.
+4. Demo: Claude Code pide un permiso real y se aprueba desde el robot virtual.
+
+### Paso F0 — Investigación del firmware (solo investigar, sin construir)
+Se puede hacer en paralelo con los pasos 1 a 3. El resultado es un documento, no código.
+
+1. Revisar el componente `espressif/esp_xiaozhi`, el repo `78/xiaozhi-esp32` y los ejemplos de Waveshare para la ESP32-S3-Touch-AMOLED-1.75C.
+2. Confirmar si alguno ya soporta la 1.75C. Si no, ver qué tan cerca está la 1.8 y qué habría que cambiar.
+3. Escribir `docs/firmware-reuse.md` con:
+   - qué pieza tomamos de dónde: soporte de la placa, audio y Opus, cancelación de eco, palabra de activación (ESP-SR), configuración del Wi-Fi, OTA, cliente WebSocket y MCP del dispositivo
+   - si cada pieza entra como dependencia o como código copiado
+   - qué hay que adaptar
+   - las obligaciones de licencia
+4. Proponer cómo correr la cara en el simulador de LVGL en la compu, leyendo `face.json` (por ejemplo, generando tablas en C con un script).
+
+**No** escribas drivers, audio ni red desde cero. Si algo no se puede reusar, documentá por qué y preguntá.
+
+## Fase 1 — Llega la placa
+
+1. Grabar el firmware de ejemplo de Waveshare o de XiaoZhi para comprobar que la pantalla, el táctil, el micrófono y el parlante funcionan.
+2. Base del firmware de Fredo con las piezas reusadas según `docs/firmware-reuse.md`.
+3. La cara en LVGL a partir de `face.json`.
+4. El cliente del contrato: la placa se conecta al hub y responde igual que el robot virtual.
+5. Medir los cuadros por segundo de las transiciones y ajustar.
+
+## Fase 2 — Después
+- Grabación de reuniones para Lingora (Opus en la flash).
+- Energía: detectar la base de carga, apagar la pantalla de noche y despertar al levantarlo.
+- Configurador de personaje y sitio web (Next.js).
+- `@fredo/react`.

@@ -1,0 +1,74 @@
+# Fredo
+
+Fredo es un robot de escritorio que asiste a devs y trabajadores. Tiene una cara expresiva en una pantalla redonda que se transforma en componentes de UI: tarjetas, preguntas con botones, progreso, listas, grabación y modo foco. Alrededor del robot hay una plataforma: cualquier agente o herramienta (Claude Code, scripts, MCP) puede mostrarte algo en Fredo o pedirte una aprobación. La idea central: **un solo compañero que controla a todos tus agentes**.
+
+Dominio: usefredo.com
+
+## Regla número uno: reusar antes de construir
+
+No escribas desde cero algo que ya existe y sirve. Antes de implementar cualquier pieza de infraestructura, buscá si ya está resuelta y proponé reusarla:
+
+- **Firmware:** el componente `espressif/esp_xiaozhi`, el proyecto XiaoZhi (`github.com/78/xiaozhi-esp32`, licencia MIT) y los ejemplos de Waveshare para la placa. De ahí salen el soporte de la placa, el audio, la palabra de activación, la configuración del Wi-Fi, OTA y el cliente WebSocket.
+- **Gráficos en la placa:** LVGL.
+- **MCP:** el SDK oficial de MCP en TypeScript.
+- **Todo lo demás:** librerías conocidas y mantenidas antes que código propio.
+
+Lo que sí es nuestro y se escribe: la cara y sus componentes, el contrato de mensajes, el servicio local, el SDK, el servidor MCP de la plataforma y los módulos.
+
+Si copiás código de un proyecto MIT, mantené su aviso de copyright y registralo en `THIRD_PARTY_NOTICES.md`.
+
+## Forma de trabajar
+
+- Seguí `docs/plan.md` y hacé **solo el paso que se te pida**. No adelantes pasos ni construyas piezas de fases futuras.
+- Antes de escribir código en un paso nuevo, mostrá un plan corto y esperá aprobación.
+- Al terminar cada paso: tests en verde, una demo que se pueda probar con un comando y un resumen de qué quedó y qué falta. Después pará.
+- Un commit por cada paso lógico.
+- Si algo del diseño no está definido en `design/`, preguntá. No inventes valores visuales.
+
+## Hardware
+
+Waveshare **ESP32-S3-Touch-AMOLED-1.75C**:
+- ESP32-S3 con Wi-Fi 2.4 GHz y BLE 5, y 32 MB de flash.
+- Pantalla AMOLED redonda de 466×466 con táctil.
+- IMU QMI8658, parlante integrado, dos micrófonos y gestor de energía AXP2101.
+- **No tiene microSD ni RTC.**
+
+El cuerpo es impreso en 3D, sin motores ni partes móviles. La placa es la única electrónica y se pone y saca con imanes. El robot es también la base de carga.
+
+## Arquitectura
+
+Todo habla **un único contrato de mensajes**: `show`, `ask`, `ring`, `list`, `record`, `focus`, `face`.
+
+- `packages/face`: la especificación de la cara (`spec/face.json`) y el motor en TypeScript. El `face.json` es la fuente de verdad visual, también para el firmware.
+- `packages/virtual`: el robot virtual en el navegador. Se comporta igual que la placa.
+- `packages/hub`: el servicio local en Node. Recibe mensajes y los reparte al robot virtual o a la placa; sirve la API HTTP.
+- `packages/sdk`: cliente TypeScript (`robot.show()`, `robot.ask()`…), publicado como `@fredo/sdk`.
+- `packages/mcp`: servidor MCP con las mismas acciones como tools (`fredo_show`, `fredo_ask`…). `ask` es bloqueante: el agente espera la respuesta en el robot.
+- `packages/hooks`: integraciones listas, empezando por el hook `PermissionRequest` de Claude Code.
+- `firmware/`: la placa. Es un terminal sin inteligencia propia: muestra, toca, escucha y graba. Lo que piensa vive en el hub o en la nube.
+- `web/`: sitio, documentación y configurador de personaje (más adelante).
+
+El SDK, la API HTTP y el MCP son capas finas sobre el mismo contrato. Ninguna agrega comportamiento propio.
+
+## Stack
+
+- **Cara y robot virtual:** TypeScript sin framework, DOM y transiciones CSS. Vite para las demos. **Sin React**, porque la cara tiene que poder replicarse en la placa.
+- **Hub, SDK, MCP y hooks:** Node y TypeScript.
+- **Web y configurador:** Next.js con React. Más adelante, un wrapper `@fredo/react` (`<Fredo />`) sobre el motor de la cara.
+- **Firmware:** C con ESP-IDF y LVGL (no Rust).
+- **General:** npm workspaces, TypeScript estricto, ESM y Vitest.
+
+## Convenciones
+
+- En React, cada componente va en su propia carpeta con un archivo `index` (`BestPrice/index.tsx`, no `BestPrice.tsx`).
+- Botones siempre con colores planos, sin degradados ni resplandores.
+
+## Diseño
+
+- `design/fredo-cara-prototipo.html`: el prototipo aprobado de la cara. Abre con doble clic y tiene todos los controles. Es la referencia visual.
+- `design/prototipo-cara.dc.html`: la fuente del mismo prototipo. Dentro del `<script>`, la clase `Component` y su `renderVals()` tienen todos los valores: geometría por emoción (`eyeGeo`, `lidCfg`, `browCfg`, `mouthCfg`, `faceT`), transformaciones a componentes (`comp`), estilos, tiempos y curvas. `go()` es el latido de emoción antes de cada componente, `react()` las reacciones y `componentDidMount()` la travesura en reposo.
+
+Decisiones visuales cerradas:
+- Ojos estilo neón por defecto, **sin brillo** (el brillo es una capa opcional, apagada).
+- La boca y los ojos cerrados de "contento" toman el color de los ojos (blancos en los estilos blanco e iris).
+- Legibilidad primero: toda combinación de estilos tiene que funcionar en todas las emociones y componentes.

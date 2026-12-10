@@ -1,9 +1,9 @@
-// Loads the approved prototype's Component class (design/prototipo-cara.html) so
+// Loads the Component class from the prototype source (design/prototipo-cara.dc.html) so
 // tests can call its renderVals() directly.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const PROTOTYPE_PATH = fileURLToPath(new URL('../../../design/prototipo-cara.html', import.meta.url));
+export const PROTOTYPE_PATH = fileURLToPath(new URL('../../../design/prototipo-cara.dc.html', import.meta.url));
 
 export interface PrototypeState {
   mode: string; squash: boolean; gx: number; gy: number; hover: boolean;
