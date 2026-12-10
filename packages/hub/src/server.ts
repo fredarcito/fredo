@@ -58,6 +58,7 @@ export function createApp(dispatcher: Dispatcher) {
   const app = new Hono();
   const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
   const robots = new Map<RobotLink, RobotInfo>();
+  const sockets = new Set<{ close(code?: number, reason?: string): void }>();
 
   // JSON only: forces a CORS preflight, so other websites cannot post to the hub.
   app.use('*', async (c, next) => {
@@ -116,6 +117,9 @@ export function createApp(dispatcher: Dispatcher) {
     upgradeWebSocket(() => {
       let link: RobotLink | null = null;
       return {
+        onOpen(_event, ws) {
+          sockets.add(ws);
+        },
         onMessage(event, ws) {
           let data: unknown;
           try {
@@ -140,7 +144,8 @@ export function createApp(dispatcher: Dispatcher) {
             dispatcher.answer(msg.id, msg.approved, link);
           }
         },
-        onClose() {
+        onClose(_event, ws) {
+          sockets.delete(ws);
           if (!link) return;
           dispatcher.removeRobot(link);
           robots.delete(link);
@@ -150,12 +155,18 @@ export function createApp(dispatcher: Dispatcher) {
     }),
   );
 
-  return { app, injectWebSocket };
+  /** Close every robot socket (on shutdown, so the server can stop). */
+  const closeSockets = () => {
+    for (const ws of sockets) ws.close(1001, 'hub shutting down');
+    sockets.clear();
+  };
+
+  return { app, injectWebSocket, closeSockets };
 }
 
 export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const dispatcher = new Dispatcher();
-  const { app, injectWebSocket } = createApp(dispatcher);
+  const { app, injectWebSocket, closeSockets } = createApp(dispatcher);
   const host = opts.host ?? DEFAULT_HOST;
   return new Promise(resolve => {
     let server: ServerType;
@@ -168,6 +179,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
         close: () =>
           new Promise<void>(done => {
             dispatcher.close();
+            closeSockets();
             if ('closeAllConnections' in server) server.closeAllConnections();
             server.close(() => done());
           }),

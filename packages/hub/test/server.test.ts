@@ -119,6 +119,19 @@ describe('hub HTTP + WebSocket', () => {
   });
 });
 
+describe('shutdown', () => {
+  it('closes robot sockets so close() resolves, and the robot sees the hub go away', async () => {
+    const other = await startHub({ port: 0 });
+    const ws = new WebSocket(`${other.url.replace('http', 'ws')}/ws`);
+    await new Promise(r => ws.addEventListener('open', r, { once: true }));
+    ws.send(JSON.stringify({ type: 'hello', protocol: 1, robot: { kind: 'virtual' } }));
+    await until(() => other.dispatcher.robotCount === 1);
+    const closed = new Promise<number>(r => ws.addEventListener('close', e => r(e.code), { once: true }));
+    await other.close();
+    expect(await closed).toBe(1001);
+  });
+});
+
 describe('isAllowedOrigin', () => {
   it('allows local pages and non-browser clients only', () => {
     expect(isAllowedOrigin(undefined)).toBe(true);
