@@ -479,6 +479,17 @@
         { "x": 224, "y": 250, "w": 88, "h": 88, "radius": 44, "fill": "#5BD39A" }
       ],
       "answers": { "no": { "react": "worried" }, "yes": { "react": "happy" }, "back": "neutral" },
+      "expand": {
+        "text": "detail",
+        "more": { "gap": 6, "style": { "font": "body", "size": 13, "weight": 600, "letterSpacing": 0.02, "color": "#8B909C" } },
+        "panel": {
+          "left": 66, "right": 66, "top": 70, "bottom": 58, "padX": 18, "padY": 16, "radius": 14, "background": "#16181D",
+          "lineHeight": 1.45,
+          "style": { "font": "mono", "size": 16, "color": "#C9CDD4" }
+        },
+        "hint": { "gap": 12, "style": { "font": "body", "size": 12, "color": "#8B909C" } },
+        "motion": { "ms": 320, "easing": "spring", "textFadeMs": 180, "textDelayMs": 140 }
+      },
       "elements": [
         {
           "kind": "text",

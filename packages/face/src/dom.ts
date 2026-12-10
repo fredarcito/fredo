@@ -2,9 +2,9 @@
 // on every render, re-applies the inline styles from visualToStyles(). Changes
 // animate through the CSS transitions carried in those styles.
 
-import { animation, gradient, keyframesCss, textStyle, visualToStyles, type StyleObject } from './css.ts';
+import { animation, easing, fontStack, gradient, keyframesCss, textStyle, visualToStyles, type StyleObject } from './css.ts';
 import { t } from './i18n.ts';
-import type { ButtonElement, ComponentKind, FaceSpec, FaceVisual, Locale, Pair, StrokeDraw } from './types.ts';
+import type { ButtonElement, ComponentKind, ExpandSpec, FaceSpec, FaceVisual, Locale, Pair, StrokeDraw } from './types.ts';
 import { COMPONENTS } from './types.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -19,6 +19,21 @@ export interface DomRendererOptions {
   locale?: Locale;
   onPointer?: (gaze: Pair | null) => void;
   onAnswer?: (approved: boolean) => void;
+  /** "See more" tapped (true) or the full-text panel tapped (false). */
+  onExpand?: (open: boolean) => void;
+}
+
+/** DOM for a component's expandable text (ExpandSpec). */
+interface ExpandUi {
+  kind: ComponentKind;
+  spec: ExpandSpec;
+  text: HTMLElement;
+  more: HTMLElement;
+  panel: HTMLElement;
+  full: HTMLElement;
+  hint: HTMLElement;
+  open: boolean;
+  hideTimer: ReturnType<typeof setTimeout> | undefined;
 }
 
 /** Same semantics as the prototype runtime: reset, then numbers become px. */
@@ -65,6 +80,7 @@ export class DomRenderer {
   private readonly buttons: { el: HTMLButtonElement; spec: ButtonElement }[] = [];
   private readonly rowHosts = new Map<ComponentKind, HTMLElement>();
   private readonly rows = new Map<ComponentKind, { el: HTMLElement; time: HTMLElement; label: HTMLElement }[]>();
+  private readonly expands: ExpandUi[] = [];
   private resize: ResizeObserver | null = null;
   private locale: Locale;
 
@@ -111,6 +127,7 @@ export class DomRenderer {
 
     // ── Component overlays ──
     for (const kind of COMPONENTS) this.buildComponent(kind);
+    for (const kind of COMPONENTS) this.buildExpand(kind);
 
     // ── Pointer: gaze follows the mouse over the screen ──
     this.screen.addEventListener('mousemove', e => {
@@ -270,6 +287,98 @@ export class DomRenderer {
     }
   }
 
+  private buildExpand(kind: ComponentKind): void {
+    const spec = this.spec.components[kind].expand;
+    const text = spec && this.texts.get(`${kind}.${spec.text}`);
+    if (!spec || !text) return;
+    const { panel: p, motion: m } = spec;
+    const ease = easing(this.spec, m.easing);
+    const more = h('div', this.screen, {
+      ...textStyle(this.spec, spec.more.style),
+      position: 'absolute', left: '0px', right: '0px', zIndex: '4', display: 'none', textAlign: 'center', cursor: 'pointer',
+    });
+    more.setAttribute('role', 'button');
+    const panel = h('div', this.screen, {
+      ...textStyle(this.spec, p.style),
+      position: 'absolute', boxSizing: 'border-box', zIndex: '5', display: 'none', overflowY: 'auto', cursor: 'pointer',
+      background: p.background, borderRadius: `${p.radius}px`, padding: `${p.padY}px ${p.padX}px`,
+      lineHeight: String(p.lineHeight), textAlign: 'left', wordBreak: 'break-word', whiteSpace: 'pre-wrap',
+      transition: ['left', 'top', 'width', 'height'].map(prop => `${prop} ${m.ms}ms ${ease}`).join(', '),
+    });
+    panel.setAttribute('role', 'dialog');
+    const full = h('div', panel, { opacity: '0', transition: `opacity ${m.textFadeMs}ms ease ${m.textDelayMs}ms` });
+    const hint = h('div', panel, {
+      ...textStyle(this.spec, spec.hint.style),
+      fontFamily: fontStack(this.spec, spec.hint.style.font), // the panel's own font would win otherwise
+      marginTop: `${spec.hint.gap}px`, textAlign: 'center', whiteSpace: 'normal',
+    });
+    const ui: ExpandUi = { kind, spec, text, more, panel, full, hint, open: false, hideTimer: undefined };
+    const open = (ev: Event) => {
+      ev.stopPropagation();
+      if (isCut(text)) this.opts.onExpand?.(true);
+    };
+    more.addEventListener('click', open);
+    text.addEventListener('click', open);
+    panel.addEventListener('click', ev => {
+      ev.stopPropagation();
+      this.opts.onExpand?.(false);
+    });
+    this.expands.push(ui);
+  }
+
+  /** "See more" under a cut text, and the full-text panel opening or closing. */
+  private renderExpand(ui: ExpandUi, v: FaceVisual, styles: Record<string, StyleObject>): void {
+    const cv = v.components[ui.kind];
+    const { text, more, panel, full, spec } = ui;
+    const cut = isCut(text);
+    text.style.cursor = cv.active && cut ? 'pointer' : '';
+
+    // The link follows the text's own rise (opacity, offset and timing).
+    const showMore = cv.active && !cv.expanded && cut;
+    more.style.display = showMore ? 'block' : 'none';
+    if (showMore) {
+      const ts = styles[`${ui.kind}.${spec.text}`] ?? {};
+      more.style.top = `${text.offsetTop + text.offsetHeight + spec.more.gap}px`;
+      for (const k of ['opacity', 'transform', 'transition'] as const) {
+        const value = ts[k];
+        more.style[k] = value === undefined ? '' : String(value);
+      }
+    }
+
+    const box = () => ({ left: text.offsetLeft, top: text.offsetTop, width: text.offsetWidth, height: text.offsetHeight });
+    const place = (b: { left: number; top: number; width: number; height: number }) =>
+      Object.assign(panel.style, { left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` });
+
+    if (!cv.active) {
+      // Component gone: close at once.
+      clearTimeout(ui.hideTimer);
+      ui.open = false;
+      panel.style.display = 'none';
+      full.style.opacity = '0';
+      return;
+    }
+    if (cv.expanded && !ui.open) {
+      ui.open = true;
+      clearTimeout(ui.hideTimer);
+      full.textContent = text.textContent;
+      panel.scrollTop = 0;
+      place(box());
+      panel.style.display = 'block';
+      void panel.offsetWidth; // start the transition from the text box
+      const p = spec.panel;
+      const size = this.spec.canvas.size;
+      place({ left: p.left, top: p.top, width: size - p.left - p.right, height: size - p.top - p.bottom });
+      full.style.opacity = '1';
+    } else if (!cv.expanded && ui.open) {
+      ui.open = false;
+      full.style.opacity = '0';
+      place(box());
+      ui.hideTimer = setTimeout(() => {
+        if (!ui.open) panel.style.display = 'none';
+      }, spec.motion.ms);
+    }
+  }
+
   /** Make sure the list has one DOM row per item (rows are the only dynamic count). */
   private syncRows(kind: ComponentKind, v: FaceVisual): void {
     const host = this.rowHosts.get(kind);
@@ -301,6 +410,10 @@ export class DomRenderer {
     this.locale = locale;
     this.screen.setAttribute('aria-label', t(locale, 'faceLabel'));
     for (const b of this.buttons) b.el.setAttribute('aria-label', t(locale, b.spec.answer ? 'approve' : 'deny'));
+    for (const ui of this.expands) {
+      ui.more.textContent = t(locale, 'more');
+      ui.hint.textContent = t(locale, 'back');
+    }
   }
 
   render(v: FaceVisual): void {
@@ -314,12 +427,19 @@ export class DomRenderer {
     const styles = visualToStyles(this.spec, v);
     for (const [id, el] of this.styled) applyStyle(el, styles[id]);
     for (const b of this.buttons) b.el.tabIndex = v.components.ask.interactive ? 0 : -1;
+    for (const ui of this.expands) this.renderExpand(ui, v, styles);
   }
 
   destroy(): void {
+    for (const ui of this.expands) clearTimeout(ui.hideTimer);
     this.resize?.disconnect();
     this.root.remove();
   }
+}
+
+/** The text overflows its clamp (maxLines: extra lines, or a single line cut). */
+function isCut(el: HTMLElement): boolean {
+  return el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
 }
 
 function injectKeyframes(spec: FaceSpec): void {

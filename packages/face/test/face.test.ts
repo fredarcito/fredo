@@ -120,4 +120,32 @@ describe('Face', () => {
     vi.advanceTimersByTime(1400);
     expect(face.mode).toBe('neutral');
   });
+  it('opens the ask detail in full, covers the buttons, and closes on the next message', () => {
+    face.show('ask', { title: '¿Ejecutar?', detail: 'npm test && rm -rf ~' });
+    vi.advanceTimersByTime(120 + 700);
+    expect(face.mode).toBe('ask');
+    face.expand();
+    vi.runOnlyPendingTimers();
+    expect(face.expanded).toBe(true);
+    expect(face.visual.components.ask.interactive).toBe(false);
+    const panel = host.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(panel.style.display).toBe('block');
+    expect(panel.textContent).toContain('npm test && rm -rf ~');
+    expect(panel.textContent).toContain('Tocá para volver');
+
+    // No answer while reading.
+    face.answer(true);
+    expect(answers).toEqual([]);
+
+    panel.click();
+    expect(face.expanded).toBe(false);
+    face.expand();
+    face.show('neutral');
+    expect(face.expanded).toBe(false);
+  });
+
+  it('only expands while an ask is shown', () => {
+    face.expand();
+    expect(face.expanded).toBe(false);
+  });
 });

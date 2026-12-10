@@ -63,6 +63,7 @@ export class Face {
         if (this.tracking) this.gaze(g);
       },
       onAnswer: approved => this.answer(approved),
+      onExpand: open => this.expand(open),
     });
     this.renderNow();
     this.setIdle(opts.idle !== false);
@@ -71,6 +72,11 @@ export class Face {
   /** False while the robot has no link to the hub (see setConnected). */
   get isConnected(): boolean {
     return this.connected;
+  }
+
+  /** The ask detail is open in full. */
+  get expanded(): boolean {
+    return this.state.expanded === true;
   }
 
   get mode(): Mode {
@@ -104,7 +110,7 @@ export class Face {
     }
     this.clearTimers();
     const beat = isEmotion(this.spec, mode) ? undefined : this.spec.components[mode as ComponentKind].beat;
-    this.set({ squash: true });
+    this.set({ squash: true, expanded: false });
     this.squashTimer = setTimeout(() => {
       if (beat && this.state.mode !== beat) {
         this.set({ mode: beat, squash: false });
@@ -124,7 +130,7 @@ export class Face {
   /** Briefly switch to an emotion, then go back. */
   react(mode: Emotion, back: Mode = 'neutral', ms: number = this.spec.motion.react.holdMs): void {
     this.clearTimers();
-    this.set({ squash: true });
+    this.set({ squash: true, expanded: false });
     this.squashTimer = setTimeout(() => {
       this.set({ mode, squash: false });
       this.beatTimer = setTimeout(() => this.set({ mode: back }), ms);
@@ -172,8 +178,18 @@ export class Face {
     this.react(online.react, online.back);
   }
 
-  /** Answer the current `ask` (same as pressing a button). */
+  /**
+   * Open (or close) the full text of the ask detail, as tapping "See more" does.
+   * While open the buttons are covered and answer() is ignored.
+   */
+  expand(open = true): void {
+    if (open && (this.state.mode !== 'ask' || !this.spec.components.ask.expand)) return;
+    if (this.expanded !== open) this.set({ expanded: open });
+  }
+
+  /** Answer the current `ask` (same as pressing a button). Ignored while the detail is open. */
   answer(approved: boolean): void {
+    if (this.expanded) return;
     const answers = this.spec.components.ask.answers;
     this.opts.onAnswer?.(approved);
     if (answers) this.react((approved ? answers.yes : answers.no).react, answers.back);

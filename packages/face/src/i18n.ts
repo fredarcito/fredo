@@ -10,12 +10,16 @@ export const messages: Record<Locale, Record<MessageKey, string>> = {
     approve: 'Approve',
     deny: 'Deny',
     faceLabel: 'Fredo',
+    more: 'See more',
+    back: 'Tap to go back',
   },
   es: {
     recLabel: 'REC',
     approve: 'Aprobar',
     deny: 'No aprobar',
     faceLabel: 'Fredo',
+    more: 'Ver más',
+    back: 'Tocá para volver',
   },
 };
 

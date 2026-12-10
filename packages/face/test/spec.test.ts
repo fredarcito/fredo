@@ -61,4 +61,20 @@ describe('face.json', () => {
     expect(texts.title).toMatchObject({ y: 82, left: 40, right: 40, style: { maxLines: 1 } });
     expect(texts.detail).toMatchObject({ y: 146, style: { maxLines: 2 } });
   });
+  it('lets the ask detail open in full (approved values)', () => {
+    expect(spec.components.ask.expand).toMatchObject({
+      text: 'detail',
+      more: { gap: 6, style: { size: 13 } },
+      panel: { left: 66, right: 66, top: 70, bottom: 58, radius: 14, background: '#16181D' },
+      motion: { ms: 320, easing: 'spring' },
+    });
+    // The panel covers both buttons.
+    const p = spec.components.ask.expand!.panel;
+    for (const el of spec.components.ask.elements) {
+      if (el.kind !== 'button') continue;
+      expect(el.x).toBeGreaterThanOrEqual(p.left);
+      expect(el.x + el.size).toBeLessThanOrEqual(spec.canvas.size - p.right);
+      expect(el.y + el.size).toBeLessThanOrEqual(spec.canvas.size - p.bottom);
+    }
+  });
 });

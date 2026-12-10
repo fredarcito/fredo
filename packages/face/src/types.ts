@@ -378,6 +378,37 @@ export interface ComponentSpec {
   eyes: [ComponentEye, ComponentEye];
   elements: ElementSpec[];
   answers?: { no: { react: Emotion }; yes: { react: Emotion }; back: Emotion };
+  /** Tap a cut text to read it in full (ask detail). */
+  expand?: ExpandSpec;
+}
+
+/**
+ * When the `text` element is cut (maxLines), a "more" link appears under it.
+ * Tapping it opens a panel with the full text that covers the rest of the
+ * component (so the buttons cannot be pressed while reading); a tap closes it.
+ */
+export interface ExpandSpec {
+  /** Id of the text element that can be expanded. */
+  text: string;
+  /** "See more" link: `gap` px under the text. */
+  more: { gap: number; style: TextStyle };
+  /** Panel box (insets from the canvas edges), padding and text. */
+  panel: {
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+    padX: number;
+    padY: number;
+    radius: number;
+    background: Hex;
+    lineHeight: number;
+    style: TextStyle;
+  };
+  /** "Tap to go back", `gap` px under the full text. */
+  hint: { gap: number; style: TextStyle };
+  /** Panel grows from the text box; the full text fades in after it starts. */
+  motion: { ms: number; easing: EasingName; textFadeMs: number; textDelayMs: number };
 }
 
 // ── Layers & parts ───────────────────────────────────────────────────────────
@@ -493,6 +524,8 @@ export interface FaceState {
   gaze: Pair | null;
   style: FaceStyle;
   locale: Locale;
+  /** The ask detail is open in full (see ExpandSpec). */
+  expanded?: boolean;
 }
 
 // ── computeFace output ───────────────────────────────────────────────────────
@@ -586,7 +619,10 @@ export interface DrawVisual {
 export interface ComponentVisual {
   kind: ComponentKind;
   active: boolean;
+  /** Takes pointer input (false while expanded: the buttons are covered). */
   interactive: boolean;
+  /** Showing the full text panel (ExpandSpec). */
+  expanded: boolean;
   texts: TextVisual[];
   strokes: Record<string, DrawVisual>;
   ripple: Animation | null;
@@ -615,4 +651,4 @@ export interface FaceVisual {
 }
 
 export type MessageKey =
-  | 'recLabel' | 'approve' | 'deny' | 'faceLabel';
+  | 'recLabel' | 'approve' | 'deny' | 'faceLabel' | 'more' | 'back';

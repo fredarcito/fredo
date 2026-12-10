@@ -64,9 +64,11 @@ function computeComponent(
 ): ComponentVisual {
   const on = state.mode === kind;
   const shine = state.style.shine;
+  const expanded = on && c.expand !== undefined && state.expanded === true;
   const out: ComponentVisual = {
     kind, active: on,
-    interactive: on && c.pointer,
+    interactive: on && c.pointer && !expanded,
+    expanded,
     texts: [], strokes: {}, ripple: null, progress: null, rows: [], bars: [],
   };
   for (const el of c.elements) {
