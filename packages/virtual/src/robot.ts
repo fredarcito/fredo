@@ -4,9 +4,20 @@
 
 import type { Face } from '@fredo/face';
 import type { RobotCommand, RobotEvent } from '@fredo/protocol';
+import type { AppLike, Screen } from './ui/shell.ts';
+import type { ViewLike } from './ui/render.ts';
 
 /** The part of Face the robot drives (a fake in tests). */
 export type FaceLike = Pick<Face, 'show' | 'update' | 'react' | 'setConnected'>;
+
+/** The screens around the face (EXPERIMENTAL): dial and views. A fake in tests. */
+export interface ScreensLike {
+  readonly current: Screen;
+  setModules(apps: AppLike[]): void;
+  showView(view: ViewLike): void;
+  /** Back to the face. */
+  close(): void;
+}
 
 const TICK_MS = 1000;
 
@@ -21,15 +32,22 @@ export class VirtualRobot {
   private readonly reactionMs: number;
   private hold: ReturnType<typeof setTimeout> | undefined;
   private held: RobotCommand[] = [];
+  private readonly screens: ScreensLike | undefined;
 
   /**
    * @param reactionMs How long the answer reaction lasts (squash + react hold
    *   from face.json). Commands that arrive meanwhile wait, so the reaction is seen.
    */
-  constructor(face: FaceLike, send: (event: RobotEvent) => void, reactionMs = 0) {
+  constructor(face: FaceLike, send: (event: RobotEvent) => void, reactionMs = 0, screens?: ScreensLike) {
     this.face = face;
     this.send = send;
     this.reactionMs = reactionMs;
+    this.screens = screens;
+  }
+
+  /** Nothing from the hub on screen: the user may open the dial. */
+  get resting(): boolean {
+    return this.current === null && this.hold === undefined;
   }
 
   /** What is on screen (type and id of the last command), or null when resting. */
@@ -38,6 +56,11 @@ export class VirtualRobot {
   }
 
   handle(cmd: RobotCommand): void {
+    // The saved apps list changes nothing on screen by itself.
+    if (cmd.type === 'modules') {
+      this.screens?.setModules(cmd.modules);
+      return;
+    }
     if (this.hold !== undefined) {
       this.held.push(cmd);
       return;
@@ -48,8 +71,11 @@ export class VirtualRobot {
       return;
     }
     const same = this.current?.type === cmd.type;
+    const before = this.current?.type;
     this.stopTimers();
     this.current = { type: cmd.type, id: cmd.id };
+    // A new message takes the screen: leave the dial, an app or a view.
+    if (cmd.type !== 'view') this.screens?.close();
 
     switch (cmd.type) {
       case 'show':
@@ -78,7 +104,7 @@ export class VirtualRobot {
         return;
       }
       case 'record': {
-        if (cmd.action === 'stop') return this.rest();
+        if (cmd.action === 'stop') return this.rest(before === 'view');
         let elapsed = 0;
         this.face.show('rec', { elapsed });
         this.ticker = setInterval(() => this.face.update('rec', { elapsed: ++elapsed }), TICK_MS);
@@ -101,8 +127,18 @@ export class VirtualRobot {
         else this.face.show(cmd.emotion);
         return;
       case 'clear':
-        return this.rest();
+        return this.rest(before === 'view');
+      case 'view':
+        // The face waits neutral behind the view, so closing it shows a resting face.
+        if (before !== undefined && before !== 'view') this.face.show('neutral');
+        this.screens?.showView(cmd.view);
+        return;
     }
+  }
+
+  /** The user long-pressed a view an agent sent: back to the resting face. */
+  dismissView(): void {
+    if (this.current?.type === 'view') this.current = null;
   }
 
   /**
@@ -139,6 +175,7 @@ export class VirtualRobot {
     this.releaseHold();
     this.stopTimers();
     this.current = null;
+    this.screens?.close();
     this.face.setConnected(connected);
   }
 
@@ -153,10 +190,12 @@ export class VirtualRobot {
     this.held = [];
   }
 
-  private rest(): void {
+  /** Back to the resting face. After a view the face is already neutral behind it. */
+  private rest(fromView = this.current?.type === 'view'): void {
     this.stopTimers();
     this.current = null;
-    this.face.show('neutral');
+    this.screens?.close();
+    if (!fromView) this.face.show('neutral');
   }
 
   private startShowTimer(): void {

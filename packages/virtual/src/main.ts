@@ -1,26 +1,40 @@
 // Virtual robot page: the face at the board's size, connected to the hub.
 // Query params: ?hub=ws://127.0.0.1:7777/ws  ?lang=es|en
+// EXPERIMENTAL: swipe up from the resting face for the dial of saved apps
+// (keys: ↑ opens it, ← → turn it, Enter opens an app, Esc goes back).
 
 import { Face } from '@fredo/face';
 import { PROTOCOL_VERSION, RobotCommand } from '@fredo/protocol';
 import ReconnectingWebSocket from 'partysocket/ws';
 import { VirtualRobot } from './robot.ts';
+import { Shell } from './ui/shell.ts';
 
 const params = new URLSearchParams(location.search);
 const hubUrl = params.get('hub') ?? 'ws://127.0.0.1:7777/ws';
 const host = document.getElementById('face')!;
 
+const SIZE = 466;
+const locale = params.get('lang') ?? navigator.language;
+
 let robot: VirtualRobot | null = null;
 const face = new Face(host, {
-  size: 466,
-  locale: params.get('lang') ?? navigator.language,
+  size: SIZE,
+  locale,
   onAnswer: approved => robot?.answer(approved),
   onExpand: open => robot?.expanded(open),
 });
 
 const socket = new ReconnectingWebSocket(hubUrl);
 const reactionMs = face.spec.motion.squash.ms + face.spec.motion.react.holdMs;
-robot = new VirtualRobot(face, event => socket.send(JSON.stringify(event)), reactionMs);
+const shell = new Shell({
+  faceHost: host,
+  size: SIZE,
+  locale,
+  canOpenDial: () => robot?.resting ?? false,
+  onDismissView: () => robot?.dismissView(),
+});
+robot = new VirtualRobot(face, event => socket.send(JSON.stringify(event)), reactionMs, shell);
+shell.stage.focus();
 
 // Offline until the hub answers.
 face.setConnected(false);
@@ -44,4 +58,4 @@ socket.addEventListener('message', event => {
 
 host.addEventListener('click', () => robot?.tap());
 
-Object.assign(window, { face, robot, socket });
+Object.assign(window, { face, robot, socket, shell });

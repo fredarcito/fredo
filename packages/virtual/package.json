@@ -12,6 +12,7 @@
   "dependencies": {
     "@fredo/face": "0.1.0",
     "@fredo/protocol": "0.1.0",
+    "@fredo/ui": "0.1.0",
     "partysocket": "^1.3.0"
   }
 }
