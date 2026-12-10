@@ -143,7 +143,14 @@ ESP-SR ofrece dos formas de detectar una palabra, y XiaoZhi soporta las dos en e
 | Idiomas | Lo que se entrene | Inglés y chino (sin confirmar si hay otros); "Fredo" se escribe como palabra en inglés |
 | Precisión | Es el modelo dedicado: más preciso y liviano | Es un reconocedor de comandos: más falsas activaciones y más uso de memoria y CPU (sin medir) |
 
-Plan: **arrancar con MultiNet** y la palabra "Fredo" escrita como texto, sin costo. Si con la placa hay muchas falsas activaciones o se pierde la palabra, recién ahí evaluar el modelo pago. Cambiar de uno a otro es configuración, no código.
+**Decisión: no pagar** (10 de diciembre de 2026). Opciones gratis, en orden:
+
+1. **MultiNet con "Fredo" escrito** (arriba). Viene en el código que copiamos y no requiere entrenar nada.
+2. **Tocar o levantar el robot para hablar.** Con el táctil o la IMU. Siempre disponible como respaldo, aunque haya palabra de activación.
+3. **microWakeWord** ([repo][mww]), si MultiNet no alcanza. Es Apache-2.0 y entrena un modelo propio para "Fredo" con voces sintéticas (Piper), gratis. Contras: se presenta como "early release", entrenar un modelo usable "requiere mucha experimentación", y su motor en el dispositivo vive dentro de ESPHome, así que habría que extraerlo (no confirmé que exista como librería suelta de ESP-IDF).
+4. **openWakeWord en el hub** ([repo][oww]): la placa manda el audio del micrófono al hub y el hub detecta la palabra. Se entrena gratis con voces sintéticas en menos de una hora. Contras: la placa transmite audio todo el tiempo y no funciona con el hub apagado. No corre en la placa: su propio FAQ dice que tarda segundos por cada trama en un ESP32-S3. Sus modelos pre-entrenados son de uso no comercial (CC BY-NC-SA 4.0); un modelo propio no tendría esa limitación, pero no confirmé la licencia de los datos de entrenamiento.
+
+Las palabras libres de Espressif (como "Hi Lexin") no sirven: no son "Fredo".
 
 ## Lo que no pude confirmar
 
@@ -167,4 +174,6 @@ La firma exacta de las funciones de curvas y de las líneas de tiempo de animaci
 [lv-macos]: https://lvgl.io/docs/open/integration/pc/macos.mdx
 [lv-changelog]: https://lvgl.io/docs/open/9.5/CHANGELOG
 [lv-thorvg]: https://forum.lvgl.io/t/lvgl-build-with-vector-graphic-support/14544
+[mww]: https://github.com/kahrendt/microWakeWord
+[oww]: https://github.com/dscripka/openWakeWord
 [lv-perf]: https://github.com/Lzw655/esp-bsp/blob/master/components/esp_lvgl_port/docs/performance.md

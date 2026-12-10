@@ -68,7 +68,7 @@ El SDK, la API HTTP y el MCP son capas finas sobre el mismo contrato. Ninguna ag
 - **Hub, SDK, MCP y hooks:** Node y TypeScript.
 - **Web y configurador:** Next.js con React. Más adelante, un wrapper `@fredo/react` (`<Fredo />`) sobre el motor de la cara.
 - **Firmware:** C++ con ESP-IDF 6.0.x y LVGL 9.5 (no Rust). C++ porque el código que copiamos de XiaoZhi está en C++.
-- **Palabra de activación:** "Fredo", detectada con MultiNet de ESP-SR (la palabra se escribe como texto, gratis; XiaoZhi ya lo soporta). Un modelo WakeNet pago solo si la precisión no alcanza.
+- **Palabra de activación:** "Fredo", detectada con MultiNet de ESP-SR (la palabra se escribe como texto, gratis; XiaoZhi ya lo soporta). Sin modelos pagos; si no alcanza, microWakeWord. Tocar o levantar el robot para hablar queda siempre como respaldo.
 - **General:** npm workspaces, TypeScript estricto, ESM y Vitest.
 
 ## Convenciones
