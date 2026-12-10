@@ -1,0 +1,178 @@
+// HTTP API for callers and WebSocket for robots, on top of the Dispatcher.
+// Listens on 127.0.0.1 only: there is no authentication yet.
+
+import { serve, type ServerType } from '@hono/node-server';
+import { createNodeWebSocket } from '@hono/node-ws';
+import {
+  MESSAGES, PROTOCOL_VERSION, RobotEvent, type ErrorResult, type RobotCommand,
+} from '@fredo/protocol';
+import { Hono, type Context } from 'hono';
+import { ConflictError, Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './dispatcher.ts';
+
+export const DEFAULT_PORT = 7777;
+export const DEFAULT_HOST = '127.0.0.1';
+
+const DELIVER_TYPES: DeliverType[] = ['show', 'ring', 'list', 'record', 'focus', 'face', 'clear'];
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+export interface HubOptions {
+  port?: number;
+  host?: string;
+}
+
+export interface RobotInfo {
+  kind: 'virtual' | 'device';
+  name?: string;
+  connectedAt: string;
+}
+
+export interface Hub {
+  readonly url: string;
+  readonly port: number;
+  readonly dispatcher: Dispatcher;
+  close(): Promise<void>;
+}
+
+/** Browsers send an Origin; only local pages may connect (blocks other websites). */
+export function isAllowedOrigin(origin: string | undefined): boolean {
+  if (!origin) return true;
+  try {
+    return LOCAL_HOSTS.has(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
+const fail = (c: Context, status: 400 | 403 | 404 | 409 | 415 | 503, body: ErrorResult) =>
+  c.json(body, status);
+
+async function readJson(c: Context): Promise<unknown> {
+  try {
+    return await c.req.json();
+  } catch {
+    return undefined;
+  }
+}
+
+export function createApp(dispatcher: Dispatcher) {
+  const app = new Hono();
+  const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
+  const robots = new Map<RobotLink, RobotInfo>();
+
+  // JSON only: forces a CORS preflight, so other websites cannot post to the hub.
+  app.use('*', async (c, next) => {
+    if (c.req.method === 'POST' && !c.req.header('content-type')?.includes('application/json')) {
+      return fail(c, 415, { error: 'unsupported_media_type' });
+    }
+    await next();
+  });
+
+  app.get('/health', c => c.json({ ok: true, protocol: PROTOCOL_VERSION, robots: dispatcher.robotCount }));
+  app.get('/robots', c => c.json({ robots: [...robots.values()] }));
+
+  for (const type of DELIVER_TYPES) {
+    app.post(`/${type}`, async c => {
+      const parsed = MESSAGES[type].safeParse(await readJson(c));
+      if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
+      try {
+        return c.json(dispatcher.deliver(type, parsed.data as never), 202);
+      } catch (err) {
+        if (err instanceof NoRobotError) return fail(c, 503, { error: 'no_robot' });
+        throw err;
+      }
+    });
+  }
+
+  app.post('/ask', async c => {
+    const parsed = MESSAGES.ask.safeParse(await readJson(c));
+    if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
+    let pending;
+    try {
+      pending = dispatcher.ask(parsed.data);
+    } catch (err) {
+      if (err instanceof NoRobotError) return fail(c, 503, { error: 'no_robot' });
+      if (err instanceof ConflictError) return fail(c, 409, { error: 'conflict' });
+      throw err;
+    }
+    // A caller that hangs up withdraws its question.
+    c.req.raw.signal.addEventListener('abort', () => dispatcher.cancel(pending.id), { once: true });
+    return c.json(await pending.result);
+  });
+
+  app.post('/cancel', async c => {
+    const parsed = MESSAGES.cancel.safeParse(await readJson(c));
+    if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
+    if (!dispatcher.cancel(parsed.data.id)) return fail(c, 404, { error: 'not_found' });
+    return c.json({ id: parsed.data.id, cancelled: true as const });
+  });
+
+  app.use('/ws', async (c, next) => {
+    if (!isAllowedOrigin(c.req.header('origin'))) return fail(c, 403, { error: 'forbidden_origin' });
+    await next();
+  });
+
+  app.get(
+    '/ws',
+    upgradeWebSocket(() => {
+      let link: RobotLink | null = null;
+      return {
+        onMessage(event, ws) {
+          let data: unknown;
+          try {
+            data = JSON.parse(String(event.data));
+          } catch {
+            return;
+          }
+          const parsed = RobotEvent.safeParse(data);
+          if (!parsed.success) return;
+          const msg = parsed.data;
+          if (msg.type === 'hello') {
+            if (link) return;
+            const self: RobotLink = { send: (cmd: RobotCommand) => ws.send(JSON.stringify(cmd)) };
+            link = self;
+            robots.set(self, {
+              kind: msg.robot.kind,
+              ...(msg.robot.name !== undefined && { name: msg.robot.name }),
+              connectedAt: new Date().toISOString(),
+            });
+            dispatcher.addRobot(self);
+          } else if (link) {
+            dispatcher.answer(msg.id, msg.approved, link);
+          }
+        },
+        onClose() {
+          if (!link) return;
+          dispatcher.removeRobot(link);
+          robots.delete(link);
+          link = null;
+        },
+      };
+    }),
+  );
+
+  return { app, injectWebSocket };
+}
+
+export function startHub(opts: HubOptions = {}): Promise<Hub> {
+  const dispatcher = new Dispatcher();
+  const { app, injectWebSocket } = createApp(dispatcher);
+  const host = opts.host ?? DEFAULT_HOST;
+  return new Promise(resolve => {
+    let server: ServerType;
+    server = serve({ fetch: app.fetch, port: opts.port ?? DEFAULT_PORT, hostname: host }, info => {
+      const url = `http://${host}:${info.port}`;
+      resolve({
+        url,
+        port: info.port,
+        dispatcher,
+        close: () =>
+          new Promise<void>(done => {
+            dispatcher.close();
+            if ('closeAllConnections' in server) server.closeAllConnections();
+            server.close(() => done());
+          }),
+      });
+    });
+    injectWebSocket(server);
+  });
+}

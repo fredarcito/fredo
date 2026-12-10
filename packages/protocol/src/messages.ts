@@ -175,7 +175,7 @@ export const CancelResult = z.object({ id: text, cancelled: z.literal(true) });
 export type CancelResult = z.output<typeof CancelResult>;
 
 export const ErrorResult = z.object({
-  error: z.enum(['invalid', 'no_robot', 'not_found']),
+  error: z.enum(['invalid', 'no_robot', 'not_found', 'conflict', 'unsupported_media_type', 'forbidden_origin']),
   issues: z.array(z.unknown()).optional(),
 });
 export type ErrorResult = z.output<typeof ErrorResult>;

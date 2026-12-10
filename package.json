@@ -4,7 +4,8 @@
   "type": "module",
   "workspaces": [
     "packages/face",
-    "packages/protocol"
+    "packages/protocol",
+    "packages/hub"
   ],
   "scripts": {
     "demo": "npm run demo -w @fredo/face",

@@ -774,7 +774,10 @@
           "enum": [
             "invalid",
             "no_robot",
-            "not_found"
+            "not_found",
+            "conflict",
+            "unsupported_media_type",
+            "forbidden_origin"
           ]
         },
         "issues": {

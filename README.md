@@ -12,7 +12,7 @@ progress, lists, recording and focus mode.
 | `packages/face` | Face spec (`spec/face.json`) + TypeScript engine (compute, DOM renderer, `Face`, demo) |
 | `packages/protocol` | Message contract: zod schemas, TypeScript types and JSON Schema (`schema/protocol.json`) |
 | `packages/virtual` | Virtual robot in the browser (planned) |
-| `packages/hub` | Local Node service + HTTP API (planned) |
+| `packages/hub` | Local Node service: HTTP API for callers, WebSocket for robots |
 | `packages/sdk` | `@fredo/sdk` TypeScript client (planned) |
 | `packages/mcp` | MCP server (planned) |
 | `packages/hooks` | Integrations, starting with Claude Code `PermissionRequest` (planned) |
