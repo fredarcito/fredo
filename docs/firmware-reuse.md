@@ -127,9 +127,23 @@ Cuando la Fase 1 copie los módulos de XiaoZhi, cada archivo copiado conserva su
 ## Decisiones para el usuario
 
 1. ~~Camino B y firmware en C++~~: **aprobado** el 10 de diciembre de 2026, y `CLAUDE.md` actualizado.
-2. ~~Palabra de activación~~: **"Fredo"**, decidido el 10 de diciembre de 2026. Es un modelo propio que se encarga a Espressif con un costo único ([Espressif][esp-sr-wake]); hay que consultarles precio, plazo y qué muestras de voz piden. Mientras tanto, el desarrollo usa una de las palabras libres de ESP-SR, y el cambio es solo de modelo.
+2. ~~Palabra de activación~~: **"Fredo"**, decidido el 10 de diciembre de 2026. Ver "Palabra de activación" abajo.
 3. **RTC:** confirmar con el esquemático si la 1.75C tiene RTC, y corregir `CLAUDE.md` si hace falta.
 4. **ESP-IDF 6.0.x** como versión base.
+
+## Palabra de activación
+
+ESP-SR ofrece dos formas de detectar una palabra, y XiaoZhi soporta las dos en el módulo de audio que copiamos:
+
+| | WakeNet (modelo propio) | MultiNet (palabra escrita) |
+|---|---|---|
+| Cómo se define | Espressif entrena un modelo para la palabra | Se escribe la palabra como texto en la configuración (`CONFIG_CUSTOM_WAKE_WORD` en XiaoZhi, `wake_words/custom_wake_word.cc`) |
+| Costo | Pago único a Espressif ([Espressif][esp-sr-wake]) | Gratis |
+| Requisitos | — | ESP32-S3 con PSRAM: la placa los cumple |
+| Idiomas | Lo que se entrene | Inglés y chino (sin confirmar si hay otros); "Fredo" se escribe como palabra en inglés |
+| Precisión | Es el modelo dedicado: más preciso y liviano | Es un reconocedor de comandos: más falsas activaciones y más uso de memoria y CPU (sin medir) |
+
+Plan: **arrancar con MultiNet** y la palabra "Fredo" escrita como texto, sin costo. Si con la placa hay muchas falsas activaciones o se pierde la palabra, recién ahí evaluar el modelo pago. Cambiar de uno a otro es configuración, no código.
 
 ## Lo que no pude confirmar
 
