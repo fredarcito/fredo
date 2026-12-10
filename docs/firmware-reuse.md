@@ -126,7 +126,7 @@ Cuando la Fase 1 copie los módulos de XiaoZhi, cada archivo copiado conserva su
 
 ## Decisiones para el usuario
 
-1. **Camino B y firmware en C++** (ver "Qué tomamos de dónde"). Si lo aprobás, actualizo `CLAUDE.md`: el stack del firmware pasa a C++ y se saca `espressif/esp_xiaozhi` de las fuentes a reusar.
+1. ~~Camino B y firmware en C++~~: **aprobado** el 10 de diciembre de 2026, y `CLAUDE.md` actualizado.
 2. **¿Qué palabra de activación?** Una de las que ESP-SR trae libres, o una propia ("Fredo"), que tiene costo.
 3. **RTC:** confirmar con el esquemático si la 1.75C tiene RTC, y corregir `CLAUDE.md` si hace falta.
 4. **ESP-IDF 6.0.x** como versión base.

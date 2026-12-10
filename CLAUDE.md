@@ -8,7 +8,7 @@ Dominio: usefredo.com
 
 No escribas desde cero algo que ya existe y sirve. Antes de implementar cualquier pieza de infraestructura, buscá si ya está resuelta y proponé reusarla:
 
-- **Firmware:** el componente `espressif/esp_xiaozhi`, el proyecto XiaoZhi (`github.com/78/xiaozhi-esp32`, licencia MIT) y los ejemplos de Waveshare para la placa. De ahí salen el soporte de la placa, el audio, la palabra de activación, la configuración del Wi-Fi, OTA y el cliente WebSocket.
+- **Firmware:** el proyecto XiaoZhi (`github.com/78/xiaozhi-esp32`, licencia MIT), que ya soporta la 1.75C. Copiamos sus módulos de audio, inicialización de la placa y OTA, y usamos como dependencias los componentes que él usa (Wi-Fi, LVGL, códecs, ESP-SR). El detalle pieza por pieza está en `docs/firmware-reuse.md`. `espressif/esp_xiaozhi` no sirve: es un cliente de la nube de XiaoZhi.
 - **Gráficos en la placa:** LVGL.
 - **MCP:** el SDK oficial de MCP en TypeScript.
 - **Todo lo demás:** librerías conocidas y mantenidas antes que código propio.
@@ -31,7 +31,7 @@ Waveshare **ESP32-S3-Touch-AMOLED-1.75C**:
 - ESP32-S3 con Wi-Fi 2.4 GHz y BLE 5, y 32 MB de flash.
 - Pantalla AMOLED redonda de 466×466 con táctil.
 - IMU QMI8658, parlante integrado, dos micrófonos y gestor de energía AXP2101.
-- **No tiene microSD ni RTC.**
+- **No tiene microSD.** El RTC está por confirmar: Waveshare lo lista para la 1.75C (ver `docs/firmware-reuse.md`).
 
 El cuerpo es impreso en 3D, sin motores ni partes móviles. La placa es la única electrónica y se pone y saca con imanes. El robot es también la base de carga.
 
@@ -67,7 +67,7 @@ El SDK, la API HTTP y el MCP son capas finas sobre el mismo contrato. Ninguna ag
 - **Cara y robot virtual:** TypeScript sin framework, DOM y transiciones CSS. Vite para las demos. **Sin React**, porque la cara tiene que poder replicarse en la placa.
 - **Hub, SDK, MCP y hooks:** Node y TypeScript.
 - **Web y configurador:** Next.js con React. Más adelante, un wrapper `@fredo/react` (`<Fredo />`) sobre el motor de la cara.
-- **Firmware:** C con ESP-IDF y LVGL (no Rust).
+- **Firmware:** C++ con ESP-IDF 6.0.x y LVGL 9.5 (no Rust). C++ porque el código que copiamos de XiaoZhi está en C++.
 - **General:** npm workspaces, TypeScript estricto, ESM y Vitest.
 
 ## Convenciones
