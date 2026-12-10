@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Shell } from '../src/ui/shell.ts';
 import { TOKENS } from '../src/ui/tokens.ts';
 
@@ -164,6 +164,36 @@ describe('progress arc on the small head', () => {
     expect(arc.getAttribute('stroke-dasharray')).toBe('100.00 100');
     shell.close();
     expect(arc.style.opacity).toBe('0');
+    shell.destroy();
+  });
+});
+
+describe('reading while a view is open', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('glances across the content, does the idle mischief, and stops on close', () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = '<div id="f"></div>';
+    const gazes: (number | null)[] = [];
+    const reacts: string[] = [];
+    const face = {
+      mode: 'neutral',
+      show: () => {},
+      gaze: (x: number | null) => { gazes.push(x); },
+      react: (m: string) => { reacts.push(m); },
+    };
+    const shell = new Shell({ faceHost: document.getElementById('f')!, size: 404, face });
+    shell.showView({ root: 'a', elements: { a: { type: 'title', props: { text: 'Hola' } } } });
+    vi.advanceTimersByTime(8000);
+    const xs = new Set(gazes.filter((x): x is number => x !== null).map(x => Math.sign(x)));
+    expect(xs).toEqual(new Set([0, -1, 1])); // center, left, right
+    vi.advanceTimersByTime(8000);
+    expect(reacts).toEqual(['playful']); // every 15 s
+    shell.close();
+    const n = gazes.length;
+    vi.advanceTimersByTime(30000);
+    expect(gazes.length).toBe(n);
+    expect(reacts.length).toBe(1);
     shell.destroy();
   });
 });

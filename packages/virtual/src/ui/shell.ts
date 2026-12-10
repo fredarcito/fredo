@@ -31,6 +31,27 @@ export interface AppLike {
 export interface FaceHooks {
   show(mode: Emotion): void;
   gaze(x: number | null, y?: number): void;
+  /** Optional: a short reaction that returns to `back` (idle mischief). */
+  react?(mode: Emotion, back: Emotion): void;
+  /** Optional: the current emotion, to come back to after the mischief. */
+  readonly mode?: string;
+}
+
+/**
+ * While a view is open Fredo reads it: its eyes glance across the content on
+ * the face's own `look` loop (motion.keyframes.look, motion.animations.look)
+ * and, every motion.idle.everyMs, it does the face's idle mischief. All values
+ * come from face.json; the pupil offsets are the keyframes' px over gaze.pupilX/Y.
+ */
+function readingSteps(): { at: number; x: number; y: number }[] {
+  const m = defaultSpec.motion;
+  const ms = m.animations.look.ms;
+  const out: { at: number; x: number; y: number }[] = [];
+  for (const k of m.keyframes.look as { at: number[]; translate: [number, number] }[]) {
+    // Each keyframe group holds from its first stop; start moving there.
+    for (const at of k.at) out.push({ at: (at / 100) * ms, x: k.translate[0] / m.gaze.pupilX, y: k.translate[1] / m.gaze.pupilY });
+  }
+  return out.sort((a, b) => a.at - b.at);
 }
 
 export interface ShellOptions {
@@ -93,6 +114,8 @@ export class Shell {
     id: number; x: number; y: number; moved: boolean; angle: number; startRotation: number; timer: ReturnType<typeof setTimeout>;
   } | null = null;
   private closeTimer: ReturnType<typeof setTimeout> | undefined;
+  private readTimers: ReturnType<typeof setTimeout>[] = [];
+  private mischiefTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(opts: ShellOptions) {
     this.opts = opts;
@@ -219,6 +242,7 @@ export class Shell {
     const was = this.screen;
     if (was === 'face') return;
     this.go('face');
+    this.stopReading();
     if (was === 'app' || was === 'view') this.opts.face?.gaze(null);
     // An app's mood is the shell's; a view's mood is the robot's to undo.
     if (was === 'app') this.opts.face?.show('neutral');
@@ -240,7 +264,38 @@ export class Shell {
     window.removeEventListener('pointercancel', this.onCancel, true);
     clearTimeout(this.closeTimer);
     clearTimeout(this.press?.timer);
+    this.stopReading();
     if (this.snapFrame !== null) cancelAnimationFrame(this.snapFrame);
+  }
+
+  // ── Reading: subtle life while a view is open ───────────────────────────────
+
+  private startReading(): void {
+    this.stopReading();
+    const face = this.opts.face;
+    if (!face || matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const steps = readingSteps();
+    const loopMs = defaultSpec.motion.animations.look.ms;
+    const loop = (): void => {
+      this.readTimers = steps.map(s => setTimeout(() => face.gaze(s.x, T.view.gazeY + s.y), s.at));
+      this.readTimers.push(setTimeout(loop, loopMs));
+    };
+    loop();
+    const { everyMs, mode } = defaultSpec.motion.idle;
+    if (face.react) {
+      this.mischiefTimer = setInterval(() => {
+        const back = (face.mode ?? 'neutral') as Emotion;
+        if (back === mode) return;
+        face.react?.(mode as Emotion, back);
+      }, everyMs);
+    }
+  }
+
+  private stopReading(): void {
+    for (const t of this.readTimers) clearTimeout(t);
+    this.readTimers = [];
+    clearInterval(this.mischiefTimer);
+    this.mischiefTimer = undefined;
   }
 
   // ── Views ───────────────────────────────────────────────────────────────────
@@ -256,6 +311,7 @@ export class Shell {
     css(this.faceHost, { transform: this.miniFace(), opacity: '1', pointerEvents: 'none', zIndex: '4' });
     this.faceHost.classList.add(EYES_ONLY);
     this.opts.face?.gaze(0, T.view.gazeY);
+    this.startReading();
     css(this.dialLayer, { opacity: '0', pointerEvents: 'none' });
     css(this.viewLayer, { transition: 'none', clipPath: `circle(18px at ${EYES_AT})`, opacity: '0', pointerEvents: 'auto' });
     void this.viewLayer.offsetWidth; // start the transition from the eyes
@@ -306,8 +362,8 @@ export class Shell {
       const d = T.dial.item;
       css(e, {
         position: 'absolute', left: '0', top: '0', width: `${d}px`, height: `${d}px`, borderRadius: '50%',
-        background: T.color.surface, color: T.color.ink, display: 'flex', alignItems: 'center', justifyContent: 'center',
-        cursor: 'pointer', willChange: 'transform',
+        background: T.dial.itemFill, boxShadow: `inset 0 0 0 1.5px ${T.dial.itemRim}`, color: T.color.ink,
+        display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', willChange: 'transform',
       });
       if (app.icon) e.append(iconSvg(app.icon, T.dial.iconSize));
       else {

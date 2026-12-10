@@ -92,6 +92,9 @@ export const TOKENS = {
     faceScale: 0.42,
     radius: 138,
     item: 60,
+    /** The dial is black (OLED): black apps with the head's barely visible rim. */
+    itemFill: '#000000',
+    itemRim: 'rgba(23, 35, 45, 0.6)', // #17232D at 60 %, like the head's rim
     iconSize: 28,
     topScale: 1.3,
     /** The name of the app on top, between the ring and Fredo's small head (which starts at 152). */
