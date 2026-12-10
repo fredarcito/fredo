@@ -4,7 +4,8 @@
   "description": "Fredo's local service: HTTP API for callers, WebSocket for robots.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
   },
   "bin": {
     "fredo-hub": "./src/main.ts"

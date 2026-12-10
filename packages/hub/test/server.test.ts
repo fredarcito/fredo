@@ -1,15 +1,15 @@
-import type { RobotCommand } from '@fredo/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { isAllowedOrigin, startHub, type Hub } from '../src/server.ts';
+import { connectFakeRobot, waitFor, type FakeRobot } from '../src/testing.ts';
 
 let hub: Hub;
-const sockets: WebSocket[] = [];
+const robots: FakeRobot[] = [];
 
 beforeEach(async () => {
   hub = await startHub({ port: 0 });
 });
 afterEach(async () => {
-  for (const s of sockets.splice(0)) s.close();
+  await Promise.all(robots.splice(0).map(r => r.close()));
   await hub.close();
 });
 
@@ -21,32 +21,13 @@ const post = (path: string, body: unknown, init: RequestInit = {}) =>
     ...init,
   });
 
-/** A robot over a real WebSocket that records what it receives. */
-async function connectRobot() {
-  const ws = new WebSocket(`${hub.url.replace('http', 'ws')}/ws`);
-  sockets.push(ws);
-  const received: RobotCommand[] = [];
-  const waiters: Array<() => void> = [];
-  ws.addEventListener('message', e => {
-    received.push(JSON.parse(String(e.data)));
-    waiters.splice(0).forEach(w => w());
-  });
-  await new Promise(r => ws.addEventListener('open', r, { once: true }));
-  ws.send(JSON.stringify({ type: 'hello', protocol: 1, robot: { kind: 'virtual', name: 'test' } }));
-  await until(() => hub.dispatcher.robotCount > 0);
-  let cursor = 0;
-  /** The next command received, in order. */
-  const next = async () => {
-    while (received.length <= cursor) await new Promise<void>(r => waiters.push(r));
-    return received[cursor++]!;
-  };
-  return { ws, received, next, answer: (id: string, approved: boolean) => ws.send(JSON.stringify({ type: 'answer', id, approved })) };
-}
+const connectRobot = async () => {
+  const robot = await connectFakeRobot(hub);
+  robots.push(robot);
+  return robot;
+};
 
-async function until(cond: () => boolean) {
-  for (let i = 0; i < 200 && !cond(); i++) await new Promise(r => setTimeout(r, 5));
-  expect(cond()).toBe(true);
-}
+const until = (cond: () => boolean) => waitFor(cond);
 
 describe('hub HTTP + WebSocket', () => {
   it('reports health', async () => {
