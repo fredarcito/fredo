@@ -50,6 +50,16 @@ Todo habla **un único contrato de mensajes**: `show`, `ask`, `ring`, `list`, `r
 
 El SDK, la API HTTP y el MCP son capas finas sobre el mismo contrato. Ninguna agrega comportamiento propio.
 
+## Comportamiento del contrato
+
+- **`show`:** dura 8 s por defecto y vuelve a neutral. `duration` es opcional (`null` = fija). Se cierra con un toque.
+- **`ring`, `list`, `record` y `focus`:** quedan fijos hasta el próximo mensaje o un `clear`.
+- **Cola:** con un `ask` pendiente, los mensajes nuevos se encolan (FIFO) y se muestran al responder. Si llegan varios del mismo tipo y origen, se guarda solo el último.
+- **`cancel`:** el emisor puede retirar su `ask`.
+- **Timeout de `ask`:** 120 s por defecto, configurable. Al agotarse responde `{ approved: null, reason: "timeout" }` y vuelve a neutral sin reacción. Nunca se aprueba ni se rechaza por timeout.
+- **Hook de Claude Code:** `null` significa sin decisión, y Claude Code tiene que preguntar en la terminal como siempre.
+- **Robot desconectado:** emoción sleepy con toda la cara al 50 % de opacidad, sin gaze ni travesura en reposo. Al reconectar: surprised breve y vuelta a neutral.
+
 ## Stack
 
 - **Cara y robot virtual:** TypeScript sin framework, DOM y transiciones CSS. Vite para las demos. **Sin React**, porque la cara tiene que poder replicarse en la placa.
