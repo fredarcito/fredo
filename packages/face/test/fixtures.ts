@@ -3,8 +3,8 @@ import { BROW_STYLES, COMPONENTS, EMOTIONS, EYE_STYLES, MOUTH_MODES } from '../s
 
 export const ALL_MODES: Mode[] = [...EMOTIONS, ...COMPONENTS];
 
-/** Same content the prototype hardcodes (Spanish), used to compare against it. */
-export const PROTOTYPE_PROPS: AnyComponentProps = {
+/** Sample content for every component (Spanish). */
+export const SAMPLE_PROPS: AnyComponentProps = {
   card: { title: 'Build listo', subtitle: 'lingora · main · hace 2 min' },
   ask: { label: 'CLAUDE CODE', title: '¿Aprobar?', detail: 'npm run deploy' },
   ring: { value: 0.68, label: 'tokens de hoy' },

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { computeFace } from '../src/compute.ts';
 import { defaultSpec as spec } from '../src/spec.ts';
 import { COMPONENTS, EMOTIONS, EYE_STYLES } from '../src/types.ts';
-import { ALL_MODES, PROTOTYPE_PROPS, allStyles, state } from './fixtures.ts';
+import { ALL_MODES, SAMPLE_PROPS, allStyles, state } from './fixtures.ts';
 
 function badValues(v: unknown, path = 'visual', out: string[] = []): string[] {
   if (v === undefined) out.push(`${path} is undefined`);
@@ -19,7 +19,7 @@ describe('computeFace', () => {
       for (const mode of ALL_MODES)
         for (const squash of [false, true])
           for (const gaze of [null, [0.5, -0.8] as [number, number]]) {
-            const v = computeFace(spec, state(mode, style, { squash, gaze }), PROTOTYPE_PROPS);
+            const v = computeFace(spec, state(mode, style, { squash, gaze }), SAMPLE_PROPS);
             expect(badValues(v), `${mode} ${JSON.stringify(style)}`).toEqual([]);
             count++;
           }
@@ -90,7 +90,7 @@ describe('computeFace', () => {
     it('has no glow at all with shine off', () => {
       for (const mode of ALL_MODES)
         for (const eyes of EYE_STYLES) {
-          const v = computeFace(spec, state(mode, { ...neon, eyes }), PROTOTYPE_PROPS);
+          const v = computeFace(spec, state(mode, { ...neon, eyes }), SAMPLE_PROPS);
           const glows = [
             ...v.eyes.map(e => e.shadow), ...v.brows.map(b => b.shadow), v.mouth.shadow,
             v.layers.closedArcs.shadow, v.layers.stars.shadow, v.components.ring.progress?.shadow ?? [],
@@ -103,7 +103,7 @@ describe('computeFace', () => {
       for (const mode of EMOTIONS)
         expect(computeFace(spec, state(mode, { ...neon, eyes: 'glow' })).eyes[0].pupil.opacity).toBe(0);
       for (const mode of COMPONENTS) {
-        const v = computeFace(spec, state(mode, neon), PROTOTYPE_PROPS);
+        const v = computeFace(spec, state(mode, neon), SAMPLE_PROPS);
         expect(v.brows[0].opacity + v.mouth.opacity + v.eyes[0].pupil.opacity).toBe(0);
       }
     });
@@ -128,10 +128,10 @@ describe('computeFace', () => {
     });
 
     it('fills the ring from the value and formats content from props', () => {
-      const v = computeFace(spec, state('ring', neon), PROTOTYPE_PROPS);
+      const v = computeFace(spec, state('ring', neon), SAMPLE_PROPS);
       expect(v.components.ring.progress?.dashOffset).toBe(285);
       expect(v.components.ring.texts.map(t => t.text)).toEqual(['68%', 'tokens de hoy']);
-      const list = computeFace(spec, state('list', neon), PROTOTYPE_PROPS).components.list;
+      const list = computeFace(spec, state('list', neon), SAMPLE_PROPS).components.list;
       expect(list.texts[0]?.text).toBe('HOY');
       expect(list.rows.map(r => r.opacity)).toEqual([1, 1, 0.6]);
       const rec = computeFace(spec, state('rec', neon, { locale: 'en' }), { rec: { elapsed: 1934 } }).components.rec;

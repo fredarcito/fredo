@@ -5,7 +5,7 @@ with the DOM and CSS transitions. Ported 1:1 from `design/prototipo-cara.dc.html
 
 ```sh
 npm run demo         # http://localhost:5173 — the prototype's controls, EN/ES
-npm test             # vitest: spec shape, computeFace, Face behavior, parity with renderVals()
+npm test             # vitest: spec shape, computeFace, Face behavior
 ```
 
 ## Layers
