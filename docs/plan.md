@@ -55,7 +55,7 @@ Acotado: no es la Fase 2. Un agente arma una vista con un catálogo, la guarda c
 1. `packages/ui`: catálogo mínimo sobre json-render (esquemas zod). Layouts `stack`, `center`, `ring` y `list`; componentes `title`, `label`, `text`, `number`, `delta`, `sparkline`, `tag`, `buttons`, `icon` y `monogram`. Sin imágenes. Íconos de Lucide por nombre (`"cloud-rain"`).
 2. Contrato: `view` (caller → robot) y `modules` (hub → robot), marcados como experimentales. Una vista queda fija hasta el próximo mensaje, un `clear` o mantener apretado, y se encola detrás de un `ask`.
 3. Hub: módulos como JSON en `~/.fredo/modules` (`GET/POST /modules`, `DELETE /modules/:id`). Sin recetas: los datos van fijos en la vista.
-4. Robot virtual: renderer de vistas dentro de la zona segura circular y dial (deslizar hacia arriba; los ojos se achican al centro; girar arrastrando; tocar abre desde los ojos; mantener apretado vuelve a la cara). Estilos **provisorios** tomados de `face.json` (`packages/virtual/src/ui/tokens.ts`).
+4. Robot virtual: renderer de vistas dentro de la zona segura circular y dial (deslizar hacia arriba; los ojos se achican al centro; girar arrastrando; tocar abre desde los ojos; mantener apretado, o deslizar hacia abajo desde una app o una vista, vuelve a la cara). Estilos **provisorios** tomados de `face.json` (`packages/virtual/src/ui/tokens.ts`).
 5. MCP: `fredo_view` (si la vista es inválida devuelve qué corregir), `fredo_save_module` y el catálogo como recursos (`fredo://catalog`, `fredo://catalog/schema.json`).
 6. Demo: `npm run virtual` y, en otra terminal, `npm run demo:apps`.
 

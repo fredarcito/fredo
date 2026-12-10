@@ -4,6 +4,7 @@
 //   face ── swipe up ──▶ dial ── tap an app ──▶ app
 //     ▲                   │                      │
 //     └──── long press ───┴──────────────────────┘
+//     └──── swipe down (from an app or a view) ──┘
 //
 // The face shrinks to the middle of the dial; views open from the eyes and
 // close back into them. Styles and timings: PROVISORIO (tokens.ts).
@@ -326,6 +327,12 @@ export class Shell {
       if (dy < -SWIPE_PX && Math.abs(dy) > Math.abs(dx) && this.openDial()) e.stopPropagation();
       return;
     }
+    if (this.screen === 'app' || this.screen === 'view') {
+      const dx = x - p.x;
+      const dy = y - p.y;
+      if (dy > SWIPE_PX && dy > Math.abs(dx)) this.back();
+      return;
+    }
     if (this.screen !== 'dial') return;
     if (p.moved) {
       this.rotateTo(Math.round(this.rotation));
@@ -343,8 +350,13 @@ export class Shell {
   };
 
   private onLongPress(): void {
-    const was = this.screen;
     this.press = null;
+    this.back();
+  }
+
+  /** The user goes back to the face (long press, swipe down, Escape). */
+  private back(): void {
+    const was = this.screen;
     if (was === 'face') return;
     this.close();
     if (was === 'view') this.opts.onDismissView?.();
@@ -362,7 +374,7 @@ export class Shell {
       ArrowRight: () => this.screen === 'dial' && this.rotateTo(Math.round(this.rotation) + 1),
       ArrowLeft: () => this.screen === 'dial' && this.rotateTo(Math.round(this.rotation) - 1),
       Enter: () => this.screen === 'dial' && this.openApp(),
-      Escape: () => this.onLongPress(),
+      Escape: () => this.back(),
     };
     const run = keys[e.key];
     if (!run) return;

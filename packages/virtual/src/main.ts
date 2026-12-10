@@ -1,6 +1,7 @@
 // Virtual robot page: the face at the board's size, connected to the hub.
 // Query params: ?hub=ws://127.0.0.1:7777/ws  ?lang=es|en
 // EXPERIMENTAL: swipe up from the resting face for the dial of saved apps
+// Hold, or swipe down from an app, to go back to the face.
 // (keys: ↑ opens it, ← → turn it, Enter opens an app, Esc goes back).
 
 import { Face } from '@fredo/face';

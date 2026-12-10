@@ -98,5 +98,5 @@ await call('fredo_save_module', {
 });
 
 await call('fredo_clear', {});
-say('Done. On the virtual robot: swipe up from the face (or press ↑) for the dial; drag around to turn it, tap an app to open it, hold to go back.');
+say('Done. On the virtual robot: swipe up from the face (or press ↑) for the dial; drag around to turn it, tap an app to open it; hold or swipe down to go back.');
 await client.close();

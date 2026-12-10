@@ -70,4 +70,36 @@ describe('Shell gestures (experimental)', () => {
     await wait(TOKENS.motion.longPressMs);
     expect(shell.current).toBe('app');
   });
+
+  it('a swipe down goes back from an app or an agent view, not from the dial', () => {
+    shell.openDial();
+    fire('pointerdown', 202, 120);
+    fire('pointermove', 202, 200);
+    fire('pointerup', 202, 260);
+    expect(shell.current).toBe('dial');
+
+    shell.openApp(0);
+    fire('pointerdown', 202, 120);
+    fire('pointermove', 202, 200);
+    fire('pointerup', 210, 260, document.body);
+    expect(shell.current).toBe('face');
+
+    shell.showView(view);
+    fire('pointerdown', 202, 120);
+    fire('pointermove', 202, 200);
+    fire('pointerup', 202, 260);
+    expect(shell.current).toBe('face');
+    expect(dismissed).toBe(1);
+  });
+
+  it('a sideways or short drag does not leave an app', () => {
+    shell.openDial();
+    shell.openApp(0);
+    fire('pointerdown', 120, 202);
+    fire('pointermove', 200, 220);
+    fire('pointerup', 280, 240);
+    fire('pointerdown', 202, 202);
+    fire('pointerup', 202, 230);
+    expect(shell.current).toBe('app');
+  });
 });
