@@ -63,7 +63,13 @@ export const TOKENS = {
     icon: { sm: 24, md: 40, lg: 64 },
     monogram: { sm: 36, md: 56, lg: 80 },
     gap: { sm: 6, md: 12, lg: 20 },
-    sparkline: { w: 180, h: 44, stroke: 3 },
+    sparkline: { w: 180, h: 44, stroke: 3, fillOpacity: 0.28, dot: 4.5 },
+    /** A list row: icon or monogram, title over subtitle, a value on the right. */
+    row: { icon: 24, monogram: 36, gap: 12, padY: 10, padX: 14, unread: 8, width: 290 },
+    /** A framed summary: caption and up to three bullets. */
+    panel: { padY: 14, padX: 18, gap: 8, width: 280, radius: 18 },
+    /** Icon-only buttons are circles. */
+    iconButton: { d: 52, icon: 24 },
   },
   motion: {
     spring: `cubic-bezier(${spec.motion.easings.spring.join(',')})`,

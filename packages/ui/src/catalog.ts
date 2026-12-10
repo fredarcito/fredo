@@ -25,7 +25,7 @@ const iconName = z
 
 export const LAYOUTS = ['stack', 'center', 'ring', 'list'] as const;
 export const COMPONENTS = [
-  'title', 'label', 'text', 'number', 'delta', 'sparkline', 'tag', 'buttons', 'icon', 'monogram',
+  'title', 'label', 'text', 'number', 'delta', 'sparkline', 'tag', 'buttons', 'icon', 'monogram', 'row', 'panel',
 ] as const;
 export type LayoutType = (typeof LAYOUTS)[number];
 export type ComponentType = (typeof COMPONENTS)[number];
@@ -62,20 +62,46 @@ export const PROPS = {
   sparkline: z.object({
     points: z.array(z.number()).min(2).max(120),
     tone: z.enum(['auto', 'neutral', 'good', 'bad']).optional().describe('auto (default): good if the last point is >= the first, else bad.'),
+    fill: z.boolean().optional().describe('Shade the area under the line. Default false.'),
+    dot: z.boolean().optional().describe('Mark the last point. Default false.'),
   }),
   tag: z.object({ text: line(20), tone: tone.optional() }),
   buttons: z.object({
-    items: z.array(z.object({ label: line(16), tone: tone.optional() })).min(1).max(2),
+    items: z
+      .array(
+        z
+          .object({ label: line(16).optional(), icon: iconName.optional(), tone: tone.optional() })
+          .refine(b => b.label !== undefined || b.icon !== undefined, { message: 'A button needs a label, an icon or both.' }),
+      )
+      .min(1)
+      .max(3),
+  }).refine(p => p.items.length <= 2 || p.items.every(b => b.label === undefined), {
+    message: 'Three buttons only as icons (no labels); with labels, at most two.',
+    path: ['items'],
   }),
   icon: z.object({ name: iconName, size: size.optional(), tone: tone.optional() }),
   monogram: z.object({ text: z.string().min(1).max(2), size: size.optional() }),
+  row: z.object({
+    title: line(40),
+    subtitle: line(60).optional().describe('One line under the title.'),
+    icon: iconName.optional().describe('Lucide icon on the left.'),
+    monogram: z.string().min(1).max(2).optional().describe('One or two letters on the left (instead of an icon).'),
+    trailing: line(10).optional().describe('Short text on the right, e.g. "10:00" or "$97K".'),
+    delta: z.number().optional().describe('A change in percent on the right (instead of trailing).'),
+    unread: z.boolean().optional().describe('A dot that marks something new.'),
+  }),
+  panel: z.object({
+    title: line(24).optional().describe('Small caption on top, e.g. "Resumen".'),
+    icon: iconName.optional(),
+    items: z.array(line(48)).min(1).max(3).describe('Bullets, one line each.'),
+  }),
 } as const satisfies Record<ElementType, z.ZodObject>;
 
 export const DESCRIPTIONS: Record<ElementType, string> = {
   stack: 'Layout. Children one after another (column or row), centered inside the round safe zone.',
   center: 'Layout. Children centered in the middle of the screen, tightly grouped. Good for one big value.',
   ring: 'Layout. Children placed around the edge of the round screen, starting at the top, clockwise.',
-  list: 'Layout. Children as rows, one line each, with dividers. Up to 5 rows fit.',
+  list: 'Layout. Children as rows with dividers, one line each (use row for an icon, a subtitle and a value on the right). Up to 3 rows.',
   title: 'Main text. One line; longer text ends in "…".',
   label: 'Small caption above or below a value. One line.',
   text: 'Secondary text. Up to two lines; longer text ends in "…".',
@@ -83,9 +109,11 @@ export const DESCRIPTIONS: Record<ElementType, string> = {
   delta: 'A change with an up/down arrow, green when positive and red when negative.',
   sparkline: 'A small line chart of the given points.',
   tag: 'A short pill of text with a tone.',
-  buttons: 'One or two buttons. In this experiment they only react on tap; they send nothing back.',
+  buttons: 'One or two buttons with a label and/or an icon, or three icon-only buttons (e.g. player controls). In this experiment they only react on tap; they send nothing back.',
   icon: 'An icon by Lucide name in kebab-case (lucide.dev/icons), e.g. "cloud-rain", "bitcoin".',
   monogram: 'One or two letters in a circle, as an icon.',
+  row: 'A list row: an icon or monogram on the left, a title and an optional subtitle, and a short value or a change on the right. Put rows inside a list.',
+  panel: 'A framed summary: an optional caption and one to three one-line bullets.',
 };
 
 export const isLayout = (type: string): type is LayoutType => (LAYOUTS as readonly string[]).includes(type);
@@ -95,7 +123,7 @@ export const LIMITS = {
   elements: 32,
   depth: 4,
   ringChildren: 8,
-  listRows: 5,
+  listRows: 3,
   stackChildren: 6,
 } as const;
 
@@ -114,6 +142,33 @@ const EXAMPLE = {
     price: { type: 'number', props: { value: 97250.4, prefix: '$', decimals: 0 }, children: [] },
     change: { type: 'delta', props: { value: 2.4 }, children: [] },
     chart: { type: 'sparkline', props: { points: [94100, 95200, 94800, 96100, 97250] }, children: [] },
+  },
+};
+
+/** One small example per kind of app, so agents pick the right shape. */
+const MORE_EXAMPLES: Record<string, unknown> = {
+  'a meetings app (rows)': {
+    root: 'm',
+    elements: {
+      m: { type: 'stack', props: { gap: 'sm' }, children: ['h', 'l'] },
+      h: { type: 'label', props: { text: 'Hoy' }, children: [] },
+      l: { type: 'list', props: {}, children: ['a', 'b'] },
+      a: { type: 'row', props: { title: 'Daily', subtitle: 'Sala 2', icon: 'video', trailing: '10:00' }, children: [] },
+      b: { type: 'row', props: { title: 'Almuerzo con Ana', monogram: 'AN', trailing: '12:30', unread: true }, children: [] },
+    },
+  },
+  'a summary (panel)': {
+    root: 'p',
+    elements: { p: { type: 'panel', props: { title: 'Resumen', icon: 'sparkles', items: ['3 PRs para revisar', 'Deploy en verde'] }, children: [] } },
+  },
+  'a player (icon buttons)': {
+    root: 'm',
+    elements: {
+      m: { type: 'center', props: {}, children: ['t', 's', 'b'] },
+      t: { type: 'title', props: { text: 'Lo-fi para programar' }, children: [] },
+      s: { type: 'text', props: { text: 'Playlist · 42 min' }, children: [] },
+      b: { type: 'buttons', props: { items: [{ icon: 'skip-back' }, { icon: 'play', tone: 'info' }, { icon: 'skip-forward' }] }, children: [] },
+    },
   },
 };
 
@@ -144,6 +199,7 @@ const promptTemplate: PromptTemplate = ({ catalog: data, formatZodType, options 
     '',
     'EXAMPLE (a bitcoin price app):',
     JSON.stringify(EXAMPLE),
+    ...Object.entries(MORE_EXAMPLES).flatMap(([what, view]) => ['', `EXAMPLE (${what}):`, JSON.stringify(view)]),
   ].join('\n');
 };
 

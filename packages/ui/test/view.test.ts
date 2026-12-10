@@ -83,7 +83,7 @@ describe('validateView', () => {
     const text = formatViewIssues(issues);
     expect(text).toContain('elements.t.children: "title" is a component and cannot have children');
     expect(text).toContain('Layout "ring" needs at least one child');
-    expect(text).toContain('"list" fits at most 5 children (has 6)');
+    expect(text).toContain('"list" fits at most 3 children (has 6)');
   });
 
   it('rejects cycles, shared children and deep trees', () => {
@@ -128,5 +128,49 @@ describe('icons', () => {
     expect(suggestIcons('rain')).toContain('cloud-rain');
     expect(suggestIcons('weather sun')).toContain('sun');
     expect(suggestIcons('')).toEqual([]);
+  });
+});
+
+describe('app types', () => {
+  it('accepts rows in a list, a panel, an area sparkline and icon buttons', () => {
+    const r = validateView({
+      root: 'm',
+      elements: {
+        m: { type: 'stack', children: ['l', 'p', 's', 'b'] },
+        l: { type: 'list', children: ['r1', 'r2'] },
+        r1: { type: 'row', props: { title: 'Daily', subtitle: 'Sala 2', icon: 'calendar', trailing: '10:00', unread: true } },
+        r2: { type: 'row', props: { title: 'Ethereum', monogram: 'ET', delta: -1.4 } },
+        p: { type: 'panel', props: { title: 'Resumen', items: ['3 PRs abiertos', 'Deploy ok'] } },
+        s: { type: 'sparkline', props: { points: [1, 3, 2], fill: true, dot: true } },
+        b: { type: 'buttons', props: { items: [{ icon: 'skip-back' }, { icon: 'play', tone: 'info' }, { icon: 'skip-forward' }] } },
+      },
+    });
+    expect(r.ok).toBe(true);
+  });
+
+  it('rejects empty buttons, three labeled buttons, too many bullets and a bad row icon', () => {
+    const text = formatViewIssues(fail({
+      root: 'm',
+      elements: {
+        m: { type: 'stack', children: ['b1', 'b2', 'p', 'r'] },
+        b1: { type: 'buttons', props: { items: [{ tone: 'info' }] } },
+        b2: { type: 'buttons', props: { items: [{ label: 'a' }, { label: 'b' }, { label: 'c' }] } },
+        p: { type: 'panel', props: { items: ['a', 'b', 'c', 'd'] } },
+        r: { type: 'row', props: { title: 'x', icon: 'rain' } },
+      },
+    }));
+    expect(text).toContain('A button needs a label, an icon or both');
+    expect(text).toContain('Three buttons only as icons');
+    expect(text).toMatch(/elements\.p\.props\.items/);
+    expect(text).toContain('Unknown icon "rain"');
+  });
+});
+
+describe('catalog prompt examples', () => {
+  it('are all valid views', () => {
+    const lines = catalogPrompt().split('\n');
+    const examples = lines.flatMap((l, i) => (l.startsWith('EXAMPLE (') ? [JSON.parse(lines[i + 1]!)] : []));
+    expect(examples.length).toBe(4);
+    for (const e of examples) expect(validateView(e).ok).toBe(true);
   });
 });

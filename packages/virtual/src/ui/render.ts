@@ -76,7 +76,7 @@ export function formatNumber(value: number, decimals: number | undefined, locale
   }
 }
 
-function sparkline(points: number[], toneName: string): SVGSVGElement {
+function sparkline(points: number[], toneName: string, fill = false, dot = false): SVGSVGElement {
   const { w, h, stroke } = T.size.sparkline;
   const min = Math.min(...points);
   const max = Math.max(...points);
@@ -92,15 +92,45 @@ function sparkline(points: number[], toneName: string): SVGSVGElement {
   svg.setAttribute('width', String(w));
   svg.setAttribute('height', String(h));
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  const color = T.tone[t];
+  if (fill) {
+    // The area under the line, fading down: a fill of the chart, not a glow.
+    const id = `fredo-area-${++areaIds}`;
+    const defs = document.createElementNS(SVG, 'defs');
+    const grad = document.createElementNS(SVG, 'linearGradient');
+    for (const [k, v] of Object.entries({ id, x1: 0, y1: 0, x2: 0, y2: 1 })) grad.setAttribute(k, String(v));
+    for (const [offset, opacity] of [[0, T.size.sparkline.fillOpacity], [1, 0]] as const) {
+      const stop = document.createElementNS(SVG, 'stop');
+      stop.setAttribute('offset', String(offset));
+      stop.setAttribute('stop-color', color);
+      stop.setAttribute('stop-opacity', String(opacity));
+      grad.append(stop);
+    }
+    defs.append(grad);
+    const area = document.createElementNS(SVG, 'polygon');
+    const pts = [...xy, [xy.at(-1)![0], h], [xy[0]![0], h]];
+    area.setAttribute('points', pts.map(([x, y]) => `${x!.toFixed(1)},${y!.toFixed(1)}`).join(' '));
+    area.setAttribute('fill', `url(#${id})`);
+    area.dataset.fredoArea = '';
+    svg.append(defs, area);
+  }
   const line = document.createElementNS(SVG, 'polyline');
   line.setAttribute('points', xy.map(([x, y]) => `${x!.toFixed(1)},${y!.toFixed(1)}`).join(' '));
   for (const [k, v] of Object.entries({
-    fill: 'none', stroke: T.tone[t], 'stroke-width': stroke, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    fill: 'none', stroke: color, 'stroke-width': stroke, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
   })) line.setAttribute(k, String(v));
   svg.append(line);
-  css(svg, { display: 'block', flex: 'none' });
+  if (dot) {
+    const [x, y] = xy.at(-1)!;
+    const c = document.createElementNS(SVG, 'circle');
+    for (const [k, v] of Object.entries({ cx: x!, cy: y!, r: T.size.sparkline.dot, fill: color })) c.setAttribute(k, String(v));
+    c.dataset.fredoDot = '';
+    svg.append(c);
+  }
+  css(svg, { display: 'block', flex: 'none', overflow: 'visible' });
   return svg;
 }
+let areaIds = 0;
 
 function component(type: string, p: Record<string, unknown>, opts: RenderOptions): HTMLElement | null {
   switch (type) {
@@ -147,7 +177,7 @@ function component(type: string, p: Record<string, unknown>, opts: RenderOptions
       const points = Array.isArray(p.points) ? p.points.filter((x): x is number => typeof x === 'number') : [];
       if (points.length < 2) return null;
       const wrap = el('div', { display: 'flex', justifyContent: 'center' });
-      wrap.append(sparkline(points, str(p.tone, 'auto')));
+      wrap.append(sparkline(points, str(p.tone, 'auto'), p.fill === true, p.dot === true));
       return wrap;
     }
     case 'tag': {
@@ -159,15 +189,24 @@ function component(type: string, p: Record<string, unknown>, opts: RenderOptions
       }, str(p.text));
     }
     case 'buttons': {
-      const items = Array.isArray(p.items) ? (p.items as Array<{ label?: unknown; tone?: unknown }>).slice(0, 2) : [];
-      const row = el('div', { display: 'flex', gap: 12, justifyContent: 'center' });
+      const items = Array.isArray(p.items) ? (p.items as Array<{ label?: unknown; icon?: unknown; tone?: unknown }>).slice(0, 3) : [];
+      const row = el('div', { display: 'flex', gap: 12, justifyContent: 'center', alignItems: 'center' });
       for (const item of items) {
         const t = tone(item.tone);
+        const label = str(item.label);
+        const icon = str(item.icon);
+        const round = label === '' && icon !== '';
+        const { d } = T.size.iconButton;
         const b = el('button', {
           ...oneLine, font: `600 ${T.size.button}px/1 ${T.font.body}`, color: t === 'neutral' ? T.color.title : '#0B0D10',
-          background: T.buttonFill[t], border: '0', borderRadius: '999px', padding: '12px 20px', cursor: 'pointer',
+          background: T.buttonFill[t], border: '0', borderRadius: '999px', cursor: 'pointer',
+          padding: round ? '0' : '12px 20px', width: round ? `${d}px` : undefined, height: round ? `${d}px` : undefined,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flex: 'none',
           maxWidth: '140px', transition: `transform 160ms ${T.motion.ease}, opacity 160ms ${T.motion.ease}`,
-        }, str(item.label));
+        });
+        if (icon) b.append(iconSvg(icon, T.size.iconButton.icon));
+        if (label) b.append(el('span', { ...oneLine }, label));
+        if (label === '' && icon === '') continue;
         b.dataset.fredoButton = '';
         // Experiment: buttons only react; they send nothing back yet.
         b.addEventListener('click', () => {
@@ -186,6 +225,66 @@ function component(type: string, p: Record<string, unknown>, opts: RenderOptions
     }
     case 'monogram':
       return monogram(str(p.text), T.size.monogram[size(p.size, 'md')]);
+    case 'row': {
+      const R = T.size.row;
+      const e = el('div', { display: 'flex', alignItems: 'center', gap: R.gap, width: '100%', minWidth: '0', textAlign: 'left' });
+      const icon = str(p.icon);
+      const mono = str(p.monogram);
+      if (icon) {
+        const i = el('div', { color: T.tone.info, display: 'flex', flex: 'none' });
+        i.append(iconSvg(icon, R.icon));
+        e.append(i);
+      } else if (mono) e.append(monogram(mono, R.monogram));
+      const mid = el('div', { display: 'flex', flexDirection: 'column', gap: 2, minWidth: '0', flex: '1 1 auto' });
+      mid.append(el('div', { ...oneLine, font: `600 ${T.size.text}px/1.2 ${T.font.body}`, color: T.color.title }, str(p.title)));
+      const sub = str(p.subtitle);
+      if (sub) mid.append(el('div', { ...oneLine, font: `${T.size.minWeight} ${T.size.minText.secondary}px/1.25 ${T.font.body}`, color: T.color.text }, sub));
+      e.append(mid);
+      if (typeof p.delta === 'number') {
+        const d = component('delta', { value: p.delta }, opts)!;
+        css(d, { flex: 'none' });
+        e.append(d);
+      } else if (str(p.trailing)) {
+        e.append(el('div', {
+          flex: 'none', font: `600 ${T.size.minText.secondary}px/1 ${T.font.body}`, color: T.color.text, fontVariantNumeric: 'tabular-nums',
+        }, str(p.trailing)));
+      }
+      if (p.unread === true) {
+        const dot = el('div', { width: R.unread, height: R.unread, borderRadius: '50%', background: T.tone.info, flex: 'none' });
+        dot.dataset.fredoUnread = '';
+        e.append(dot);
+      }
+      return e;
+    }
+    case 'panel': {
+      const P = T.size.panel;
+      const e = el('div', {
+        display: 'flex', flexDirection: 'column', gap: P.gap, width: `${P.width}px`, maxWidth: '100%', textAlign: 'left',
+        padding: `${P.padY}px ${P.padX}px`, background: T.color.surface, boxShadow: `inset 0 0 0 1.5px ${T.color.rim}`,
+        borderRadius: `${P.radius}px`, boxSizing: 'border-box',
+      });
+      const title = str(p.title);
+      const icon = str(p.icon);
+      if (title || icon) {
+        const head = el('div', { display: 'flex', alignItems: 'center', gap: 8, color: T.tone.info, minWidth: '0' });
+        if (icon) head.append(iconSvg(icon, T.size.minText.body));
+        if (title) {
+          head.append(el('div', {
+            ...oneLine, font: `600 ${T.size.label}px/1.3 ${T.font.body}`, letterSpacing: '0.14em', textTransform: 'uppercase',
+            color: T.color.label,
+          }, title));
+        }
+        e.append(head);
+      }
+      const items = Array.isArray(p.items) ? p.items.filter((x): x is string => typeof x === 'string').slice(0, 3) : [];
+      for (const item of items) {
+        const li = el('div', { display: 'flex', alignItems: 'baseline', gap: 10, minWidth: '0' });
+        li.append(el('div', { width: 6, height: 6, borderRadius: '50%', background: T.tone.info, flex: 'none', transform: 'translateY(-4px)' }));
+        li.append(el('div', { ...oneLine, font: `${T.size.minWeight} ${T.size.text}px/1.3 ${T.font.body}`, color: T.color.title }, item));
+        e.append(li);
+      }
+      return e;
+    }
     default:
       return null;
   }
@@ -232,17 +331,21 @@ function layout(type: string, p: Record<string, unknown>, kids: HTMLElement[]): 
       return box;
     }
     case 'list': {
+      const rows = kids.some(k => k.dataset.fredoType === 'row');
       const box = el('div', {
-        display: 'flex', flexDirection: 'column', width: '260px', maxWidth: '100%', background: T.color.surface,
+        display: 'flex', flexDirection: 'column', width: `${rows ? T.size.row.width : 260}px`, maxWidth: '100%', background: T.color.surface,
         boxShadow: `inset 0 0 0 1.5px ${T.color.rim}`, borderRadius: '16px', overflow: 'hidden',
       });
       kids.forEach((k, i) => {
+        const isRow = k.dataset.fredoType === 'row';
         const row = el('div', {
-          display: 'flex', alignItems: 'center', gap: 10, padding: '12px 18px', minWidth: '0',
+          display: 'flex', alignItems: 'center', gap: 10, minWidth: '0',
+          padding: isRow ? `${T.size.row.padY}px ${T.size.row.padX}px` : '12px 18px',
           borderTop: i ? `1px solid ${T.color.divider}` : 'none', whiteSpace: 'nowrap', overflow: 'hidden',
         });
         // Each row is one line: a two-line text becomes one line with "…".
-        css(k, { ...oneLine, display: 'block', minWidth: '0', flex: '1 1 auto' });
+        if (!isRow) css(k, { ...oneLine, display: 'block', minWidth: '0', flex: '1 1 auto' });
+        else css(k, { flex: '1 1 auto' });
         row.append(k);
         box.append(row);
       });
