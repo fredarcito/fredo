@@ -2,6 +2,7 @@
 // and the hook output for each answer. Pure functions; the CLI is in
 // permission-request.ts. Rules: CLAUDE.md, "Comportamiento del contrato".
 
+import { createHash } from 'node:crypto';
 import type { AskResult, MessageInput } from '@fredo/protocol';
 
 /** What Claude Code sends on stdin (fields we use). */
@@ -85,4 +86,31 @@ export function decisionFor(result: Pick<AskResult, 'approved'>): PermissionDeci
 /** `source` for the ask: one queue per Claude Code session. */
 export function sourceFor(input: PermissionRequestInput): string {
   return `claude-code:${input.session_id ?? 'unknown'}`.slice(0, 64);
+}
+
+/** JSON with sorted keys, so the same input always gives the same text. */
+function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort().map(k => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v) ?? 'null';
+}
+
+/** The fields of any Claude Code hook input that identify a tool call. */
+export interface ToolCallInput {
+  session_id?: string;
+  tool_name?: string;
+  tool_input?: unknown;
+}
+
+/**
+ * Ask id for a permission request: the same session, tool and input always give
+ * the same id. PermissionRequest has no tool_use_id, so this is how a later
+ * PostToolUse finds the ask to withdraw it.
+ */
+export function askIdFor(input: ToolCallInput): string {
+  const key = [input.session_id ?? '', input.tool_name ?? '', stableJson(input.tool_input ?? {})].join('\0');
+  return `cc-${createHash('sha256').update(key).digest('hex').slice(0, 32)}`;
 }

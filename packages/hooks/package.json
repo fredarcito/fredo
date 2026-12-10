@@ -7,7 +7,8 @@
     ".": "./src/index.ts"
   },
   "bin": {
-    "fredo-permission": "./src/permission-request.ts"
+    "fredo-permission": "./src/permission-request.ts",
+    "fredo-withdraw": "./src/withdraw.ts"
   },
   "scripts": {
     "test": "vitest run",

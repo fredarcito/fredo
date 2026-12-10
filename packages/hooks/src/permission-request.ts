@@ -6,8 +6,9 @@
 // Env: FREDO_URL (hub), FREDO_LANG (en|es; default from LANG),
 //      FREDO_ASK_TIMEOUT_MS (default 120000, the contract default).
 
-import { createFredo } from '@fredo/sdk';
-import { decisionFor, describePermission, localeFrom, sourceFor, type PermissionRequestInput } from './permission.ts';
+import { createFredo, FredoError } from '@fredo/sdk';
+import { addPending, removePending } from './pending.ts';
+import { askIdFor, decisionFor, describePermission, localeFrom, sourceFor, type PermissionRequestInput } from './permission.ts';
 
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
@@ -19,11 +20,16 @@ async function main(): Promise<void> {
   const input = JSON.parse(await readStdin()) as PermissionRequestInput;
   if (input.hook_event_name !== 'PermissionRequest' || typeof input.tool_name !== 'string') return;
 
-  // Claude Code kills the hook if the user answers in the terminal: hanging up withdraws the ask.
+  // If the user answers in the terminal, Claude Code leaves this hook running:
+  // the withdraw hook (withdraw.ts) cancels the ask by its id, and this process
+  // then gets "no decision" and exits. A kill (e.g. the hook timeout) hangs up,
+  // which withdraws the ask too.
+  const id = askIdFor(input);
   const controller = new AbortController();
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.on(signal, () => {
       controller.abort();
+      removePending(input.session_id, id);
       process.exit(0);
     });
   }
@@ -31,10 +37,19 @@ async function main(): Promise<void> {
   const fredo = createFredo({ ...(process.env.FREDO_URL && { url: process.env.FREDO_URL }), source: sourceFor(input) });
   const timeout = Number(process.env.FREDO_ASK_TIMEOUT_MS);
   const ask = describePermission(input, localeFrom(process.env.FREDO_LANG ?? process.env.LANG));
-  const result = await fredo.ask(
-    { ...ask, ...(Number.isInteger(timeout) && timeout > 0 && { timeoutMs: timeout }) },
-    { signal: controller.signal },
-  );
+  const message = { ...ask, id, ...(Number.isInteger(timeout) && timeout > 0 && { timeoutMs: timeout }) };
+  addPending(input.session_id, id);
+  let result;
+  try {
+    result = await fredo.ask(message, { signal: controller.signal }).catch(async (err: unknown) => {
+      // Same request still open from an earlier, abandoned hook: it is stale, replace it.
+      if (!(err instanceof FredoError && err.code === 'conflict')) throw err;
+      await fredo.cancel(id).catch(() => undefined);
+      return fredo.ask(message, { signal: controller.signal });
+    });
+  } finally {
+    removePending(input.session_id, id);
+  }
   const output = decisionFor(result);
   if (output) process.stdout.write(`${JSON.stringify(output)}\n`);
 }

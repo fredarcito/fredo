@@ -1,1 +1,1 @@
-# @fredo/hooks — ready-made integrations, starting with the Claude Code `PermissionRequest` hook (`src/permission-request.ts`).
+# @fredo/hooks — ready-made integrations, starting with the Claude Code `PermissionRequest` hook (`src/permission-request.ts`) and its companion `src/withdraw.ts`, which takes the question off Fredo when it was answered in the terminal.

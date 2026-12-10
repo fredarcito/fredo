@@ -1,10 +1,15 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startHub, type Hub } from '@fredo/hub';
 import { connectFakeRobot, waitFor, type FakeRobot } from '@fredo/hub/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { askIdFor } from '../src/index.ts';
 
 const HOOK = fileURLToPath(new URL('../src/permission-request.ts', import.meta.url));
+const WITHDRAW = fileURLToPath(new URL('../src/withdraw.ts', import.meta.url));
 
 // The example input from the Claude Code hooks reference.
 const INPUT = {
@@ -20,19 +25,22 @@ const INPUT = {
 
 let hub: Hub;
 let robot: FakeRobot | undefined;
+let stateDir: string;
 
 beforeEach(async () => {
   hub = await startHub({ port: 0 });
+  stateDir = mkdtempSync(join(tmpdir(), 'fredo-hooks-test-'));
 });
 afterEach(async () => {
   await robot?.close();
   robot = undefined;
   await hub.close();
+  rmSync(stateDir, { recursive: true, force: true });
 });
 
-function runHook(env: Record<string, string> = {}, input: unknown = INPUT) {
-  const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', HOOK], {
-    env: { ...process.env, FREDO_URL: hub.url, FREDO_LANG: 'es', ...env },
+function run(script: string, env: Record<string, string>, input: unknown) {
+  const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', script], {
+    env: { ...process.env, FREDO_URL: hub.url, FREDO_LANG: 'es', FREDO_STATE_DIR: stateDir, ...env },
   });
   let stdout = '';
   child.stdout.on('data', d => (stdout += d));
@@ -40,6 +48,15 @@ function runHook(env: Record<string, string> = {}, input: unknown = INPUT) {
   const done = new Promise<{ code: number | null; stdout: string }>(r => child.on('close', code => r({ code, stdout })));
   return { child, done };
 }
+
+const runHook = (env: Record<string, string> = {}, input: unknown = INPUT) => run(HOOK, env, input);
+const runWithdraw = (input: unknown) => run(WITHDRAW, {}, input).done;
+
+/** What Claude Code sends after running a tool the user approved in the terminal. */
+const postToolUse = (over: Record<string, unknown> = {}) => ({
+  session_id: INPUT.session_id, cwd: INPUT.cwd, hook_event_name: 'PostToolUse',
+  tool_name: INPUT.tool_name, tool_input: INPUT.tool_input, tool_response: { stdout: '' }, tool_use_id: 'toolu_1', ...over,
+});
 
 describe('fredo-permission (process)', () => {
   it('asks on Fredo and prints allow when approved', async () => {
@@ -85,5 +102,75 @@ describe('fredo-permission (process)', () => {
     expect((await done).stdout).toBe('');
     expect(await robot.next()).toEqual({ type: 'cancel', id: cmd.id });
     await waitFor(() => hub.dispatcher.pendingAsk === null);
+  });
+
+  it('uses an id derived from the session, tool and input', async () => {
+    robot = await connectFakeRobot(hub);
+    const { done } = runHook();
+    const cmd = await robot.next();
+    expect(cmd.id).toBe(askIdFor(INPUT));
+    robot.answer(cmd.id, true);
+    await done;
+  });
+});
+
+describe('fredo-withdraw (answered in the terminal)', () => {
+  it('withdraws the question once the approved tool ran, and the hook exits with no decision', async () => {
+    robot = await connectFakeRobot(hub);
+    const { done } = runHook();
+    const cmd = await robot.next();
+    expect(await runWithdraw(postToolUse())).toEqual({ code: 0, stdout: '' });
+    expect(await robot.next()).toEqual({ type: 'cancel', id: cmd.id });
+    expect(await done).toEqual({ code: 0, stdout: '' });
+    expect(readdirSync(join(stateDir, 'fredo-claude-code', 'sess-1'))).toEqual([]);
+  });
+
+  it('also on PostToolUseFailure', async () => {
+    robot = await connectFakeRobot(hub);
+    const { done } = runHook();
+    const cmd = await robot.next();
+    await runWithdraw(postToolUse({ hook_event_name: 'PostToolUseFailure', error: 'exit 1' }));
+    expect(await robot.next()).toEqual({ type: 'cancel', id: cmd.id });
+    expect((await done).stdout).toBe('');
+  });
+
+  it('leaves the question if another tool ran (parallel calls)', async () => {
+    robot = await connectFakeRobot(hub);
+    const { done } = runHook();
+    const cmd = await robot.next();
+    await runWithdraw(postToolUse({ tool_name: 'Read', tool_input: { file_path: '/repo/a.ts' } }));
+    await runWithdraw(postToolUse({ session_id: 'other-session' }));
+    expect(hub.dispatcher.pendingAsk).toBe(cmd.id);
+    robot.answer(cmd.id, true);
+    expect(JSON.parse((await done).stdout).hookSpecificOutput.decision).toEqual({ behavior: 'allow' });
+  });
+
+  it('withdraws everything open in the session when the turn ends (denied in the terminal)', async () => {
+    robot = await connectFakeRobot(hub);
+    const { done } = runHook();
+    const cmd = await robot.next();
+    await runWithdraw({ session_id: 'sess-1', hook_event_name: 'Stop', stop_hook_active: false });
+    expect(await robot.next()).toEqual({ type: 'cancel', id: cmd.id });
+    expect((await done).stdout).toBe('');
+  });
+
+  it('is silent with nothing open, other events, the hub down or bad input', async () => {
+    expect(await runWithdraw(postToolUse())).toEqual({ code: 0, stdout: '' });
+    expect(await runWithdraw({ session_id: 'sess-1', hook_event_name: 'Notification' })).toEqual({ code: 0, stdout: '' });
+    expect(await run(WITHDRAW, { FREDO_URL: 'http://127.0.0.1:1' }, { session_id: 'sess-1', hook_event_name: 'Stop' }).done).toEqual({ code: 0, stdout: '' });
+    expect(await runWithdraw('not json')).toEqual({ code: 0, stdout: '' });
+  });
+
+  it('replaces a stale question for the same request', async () => {
+    robot = await connectFakeRobot(hub);
+    const first = runHook();
+    const cmd = await robot.next();
+    const second = runHook();
+    expect(await robot.next()).toEqual({ type: 'cancel', id: cmd.id });
+    expect((await first.done).stdout).toBe('');
+    const again = await robot.next();
+    expect(again).toMatchObject({ type: 'ask', id: cmd.id });
+    robot.answer(again.id, false);
+    expect(JSON.parse((await second.done).stdout).hookSpecificOutput.decision.behavior).toBe('deny');
   });
 });

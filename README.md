@@ -67,8 +67,14 @@ Code with allow or deny. On timeout (120 s), no answer, hub down or no robot it
 prints nothing, so Claude Code asks in the terminal as usual: it never approves or
 denies by itself.
 
-For this repo it is registered in `.claude/settings.local.json` (not committed).
-To use it in every project, add this to `~/.claude/settings.json`, with the
+If you answer in the terminal instead, Claude Code keeps going but leaves the
+hook waiting, so a second hook (`withdraw.ts`) takes the question off Fredo: on
+`PostToolUse` / `PostToolUseFailure` (the tool ran, so you approved it) and on
+`Stop` / `UserPromptSubmit` (the turn is over, e.g. you denied it). It runs in the
+background (`async`) and never affects Claude Code.
+
+For this repo both are registered in `.claude/settings.local.json` (not committed).
+To use them in every project, add this to `~/.claude/settings.json`, with the
 absolute path of your checkout:
 
 ```json
@@ -85,7 +91,11 @@ absolute path of your checkout:
           }
         ]
       }
-    ]
+    ],
+    "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/withdraw.ts", "async": true, "timeout": 10 }] }],
+    "PostToolUseFailure": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/withdraw.ts", "async": true, "timeout": 10 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/withdraw.ts", "async": true, "timeout": 10 }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/withdraw.ts", "async": true, "timeout": 10 }] }]
   }
 }
 ```
