@@ -68,6 +68,7 @@ El SDK, la API HTTP y el MCP son capas finas sobre el mismo contrato. Ninguna ag
 - **Hub, SDK, MCP y hooks:** Node y TypeScript.
 - **Web y configurador:** Next.js con React. Más adelante, un wrapper `@fredo/react` (`<Fredo />`) sobre el motor de la cara.
 - **Firmware:** C++ con ESP-IDF 6.0.x y LVGL 9.5 (no Rust). C++ porque el código que copiamos de XiaoZhi está en C++.
+- **Palabra de activación:** "Fredo", con un modelo propio de ESP-SR encargado a Espressif. Hasta tenerlo, se desarrolla con una palabra libre de ESP-SR.
 - **General:** npm workspaces, TypeScript estricto, ESM y Vitest.
 
 ## Convenciones

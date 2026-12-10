@@ -1,1 +1,1 @@
-# Firmware — the board (C, ESP-IDF, LVGL), reusing XiaoZhi / Waveshare pieces; renders the face from `packages/face/spec/face.json`. Phase 1.
+# Firmware — the board (C++, ESP-IDF 6.0.x, LVGL 9.5). Copies XiaoZhi's audio, board init and OTA modules (see `docs/firmware-reuse.md`); renders the face from `packages/face/spec/face.json`; wake word "Fredo". Phase 1.

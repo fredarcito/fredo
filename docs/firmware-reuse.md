@@ -127,7 +127,7 @@ Cuando la Fase 1 copie los módulos de XiaoZhi, cada archivo copiado conserva su
 ## Decisiones para el usuario
 
 1. ~~Camino B y firmware en C++~~: **aprobado** el 10 de diciembre de 2026, y `CLAUDE.md` actualizado.
-2. **¿Qué palabra de activación?** Una de las que ESP-SR trae libres, o una propia ("Fredo"), que tiene costo.
+2. ~~Palabra de activación~~: **"Fredo"**, decidido el 10 de diciembre de 2026. Es un modelo propio que se encarga a Espressif con un costo único ([Espressif][esp-sr-wake]); hay que consultarles precio, plazo y qué muestras de voz piden. Mientras tanto, el desarrollo usa una de las palabras libres de ESP-SR, y el cambio es solo de modelo.
 3. **RTC:** confirmar con el esquemático si la 1.75C tiene RTC, y corregir `CLAUDE.md` si hace falta.
 4. **ESP-IDF 6.0.x** como versión base.
 
