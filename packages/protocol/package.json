@@ -1,0 +1,23 @@
+{
+  "name": "@fredo/protocol",
+  "version": "0.1.0",
+  "description": "Fredo's message contract: zod schemas, TypeScript types and the generated JSON Schema.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./schema/protocol.json"
+  },
+  "files": [
+    "schema",
+    "src"
+  ],
+  "scripts": {
+    "schema": "node --experimental-strip-types --no-warnings scripts/schema.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@fredo/face": "0.1.0",
+    "zod": "^4.6.7"
+  }
+}

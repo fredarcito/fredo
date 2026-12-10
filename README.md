@@ -10,6 +10,7 @@ progress, lists, recording and focus mode.
 | Path | What |
 | --- | --- |
 | `packages/face` | Face spec (`spec/face.json`) + TypeScript engine (compute, DOM renderer, `Face`, demo) |
+| `packages/protocol` | Message contract: zod schemas, TypeScript types and JSON Schema (`schema/protocol.json`) |
 | `packages/virtual` | Virtual robot in the browser (planned) |
 | `packages/hub` | Local Node service + HTTP API (planned) |
 | `packages/sdk` | `@fredo/sdk` TypeScript client (planned) |

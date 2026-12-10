@@ -3,12 +3,13 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/face"
+    "packages/face",
+    "packages/protocol"
   ],
   "scripts": {
     "demo": "npm run demo -w @fredo/face",
-    "test": "npm test -w @fredo/face",
-    "typecheck": "npm run typecheck -w @fredo/face"
+    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "engines": {
     "node": ">=22.6"

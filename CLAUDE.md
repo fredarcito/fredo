@@ -40,6 +40,7 @@ El cuerpo es impreso en 3D, sin motores ni partes móviles. La placa es la únic
 Todo habla **un único contrato de mensajes**: `show`, `ask`, `ring`, `list`, `record`, `focus`, `face`.
 
 - `packages/face`: la especificación de la cara (`spec/face.json`) y el motor en TypeScript. El `face.json` es la fuente de verdad visual, también para el firmware.
+- `packages/protocol`: el contrato como esquemas zod, tipos TypeScript y JSON Schema generado (`schema/protocol.json`).
 - `packages/virtual`: el robot virtual en el navegador. Se comporta igual que la placa.
 - `packages/hub`: el servicio local en Node. Recibe mensajes y los reparte al robot virtual o a la placa; sirve la API HTTP.
 - `packages/sdk`: cliente TypeScript (`robot.show()`, `robot.ask()`…), publicado como `@fredo/sdk`.

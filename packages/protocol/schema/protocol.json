@@ -1,0 +1,791 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://usefredo.com/schema/protocol.json",
+  "title": "Fredo message contract",
+  "description": "Protocol version 1. *Message: bodies callers send to the hub (POST /<type>). RobotCommand: hub → robot over WebSocket. HelloEvent, AnswerEvent: robot → hub. *Result, Delivery: hub → caller.",
+  "x-protocol-version": 1,
+  "$defs": {
+    "ShowMessage": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subtitle": {
+          "type": "string"
+        },
+        "duration": {
+          "default": 8000,
+          "description": "ms before going back to neutral; null keeps it until the next message. A tap closes it.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "title"
+      ]
+    },
+    "AskMessage": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "id": {
+          "description": "Caller-chosen id, so the caller can `cancel` it. The hub assigns one if omitted.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "label": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string"
+        },
+        "timeoutMs": {
+          "default": 120000,
+          "description": "ms from reception until the ask resolves with approved: null, reason: \"timeout\".",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "title"
+      ]
+    },
+    "RingMessage": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "ListMessage": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "items": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "time": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "dim": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "time",
+              "label"
+            ]
+          }
+        }
+      },
+      "required": [
+        "title",
+        "items"
+      ]
+    },
+    "RecordMessage": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "start",
+            "stop"
+          ],
+          "description": "start shows the recording screen with a running clock; stop goes back to neutral."
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    "FocusMessage": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Countdown length; the robot counts down by itself."
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "seconds"
+      ]
+    },
+    "FaceMessage": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "emotion": {
+          "type": "string",
+          "enum": [
+            "neutral",
+            "content",
+            "starry",
+            "smug",
+            "happy",
+            "playful",
+            "curious",
+            "worried",
+            "surprised",
+            "sleepy",
+            "angry"
+          ]
+        },
+        "back": {
+          "description": "If set, react: show `emotion` for `ms`, then go back to this emotion.",
+          "type": "string",
+          "enum": [
+            "neutral",
+            "content",
+            "starry",
+            "smug",
+            "happy",
+            "playful",
+            "curious",
+            "worried",
+            "surprised",
+            "sleepy",
+            "angry"
+          ]
+        },
+        "ms": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "emotion"
+      ]
+    },
+    "ClearMessage": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "CancelMessage": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id of the ask to withdraw (pending or queued)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "RobotCommand": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "subtitle": {
+              "type": "string"
+            },
+            "duration": {
+              "default": 8000,
+              "description": "ms before going back to neutral; null keeps it until the next message. A tap closes it.",
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "show"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            }
+          },
+          "required": [
+            "title",
+            "duration",
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            },
+            "label": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "detail": {
+              "type": "string"
+            },
+            "timeoutMs": {
+              "default": 120000,
+              "description": "ms from reception until the ask resolves with approved: null, reason: \"timeout\".",
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "type": {
+              "type": "string",
+              "const": "ask"
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "timeoutMs",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "value": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "label": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "ring"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            }
+          },
+          "required": [
+            "value",
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "items": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "time": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "dim": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "time",
+                  "label"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "list"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            }
+          },
+          "required": [
+            "title",
+            "items",
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "start",
+                "stop"
+              ],
+              "description": "start shows the recording screen with a running clock; stop goes back to neutral."
+            },
+            "type": {
+              "type": "string",
+              "const": "record"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            }
+          },
+          "required": [
+            "action",
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Countdown length; the robot counts down by itself."
+            },
+            "label": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "focus"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            }
+          },
+          "required": [
+            "seconds",
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "emotion": {
+              "type": "string",
+              "enum": [
+                "neutral",
+                "content",
+                "starry",
+                "smug",
+                "happy",
+                "playful",
+                "curious",
+                "worried",
+                "surprised",
+                "sleepy",
+                "angry"
+              ]
+            },
+            "back": {
+              "description": "If set, react: show `emotion` for `ms`, then go back to this emotion.",
+              "type": "string",
+              "enum": [
+                "neutral",
+                "content",
+                "starry",
+                "smug",
+                "happy",
+                "playful",
+                "curious",
+                "worried",
+                "surprised",
+                "sleepy",
+                "angry"
+              ]
+            },
+            "ms": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "type": {
+              "type": "string",
+              "const": "face"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            }
+          },
+          "required": [
+            "emotion",
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "type": {
+              "type": "string",
+              "const": "clear"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "description": "Who sends the message (e.g. \"claude-code\"). Queued messages of the same type and source keep only the last one.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            },
+            "type": {
+              "type": "string",
+              "const": "cancel"
+            }
+          },
+          "required": [
+            "id",
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "HelloEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "hello"
+        },
+        "protocol": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "robot": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "virtual",
+                "device"
+              ]
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "protocol",
+        "robot"
+      ],
+      "additionalProperties": false
+    },
+    "AnswerEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "answer"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "approved": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "approved"
+      ],
+      "additionalProperties": false
+    },
+    "AskResult": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "approved": {
+          "description": "null = no decision. Never treat it as approved or denied.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "timeout",
+            "cancelled",
+            "superseded"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "approved"
+      ],
+      "additionalProperties": false
+    },
+    "Delivery": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "shown",
+            "queued"
+          ],
+          "description": "queued: an ask is pending; shown once it is answered."
+        }
+      },
+      "required": [
+        "id",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "CancelResult": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cancelled": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "id",
+        "cancelled"
+      ],
+      "additionalProperties": false
+    },
+    "ErrorResult": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string",
+          "enum": [
+            "invalid",
+            "no_robot",
+            "not_found"
+          ]
+        },
+        "issues": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
