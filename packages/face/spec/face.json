@@ -8,7 +8,7 @@
       "kind": "radial",
       "shape": "circle",
       "at": [50,42],
-      "stops": [{ "color": "#0B0D10", "at": 0 },{ "color": "#030304", "at": 70 }]
+      "stops": [{ "color": "#0C1219", "at": 0 },{ "color": "#03060A", "at": 70 }]
     },
     "textColor": "#E8E9EC",
     "bezel": { "size": 420, "padding": 8, "shadow": { "y": 30, "blur": 80, "color": "#000000", "alpha": 0.55 } }
@@ -131,13 +131,13 @@
           "shape": "circle",
           "at": [50,42],
           "stops": [
-            { "color": "#D8FCFF", "at": 0 },
-            { "color": "#8FEAF5", "at": 35 },
-            { "color": "#36BCD3", "at": 78 },
-            { "color": "#1B7F99", "at": 100 }
+            { "color": "#E6FDFF", "at": 0 },
+            { "color": "#8EF3FF", "at": 35 },
+            { "color": "#22D3EE", "at": 78 },
+            { "color": "#0891B2", "at": 100 }
           ]
         },
-        "ink": "#A6F2FA",
+        "ink": "#67E8F9",
         "mouthFill": "#C6F7FF",
         "shape": { "x": [50,50,50,50], "y": [50,50,50,50] },
         "pupil": {
@@ -928,8 +928,8 @@
     "head": {
       "$comment": "Soft head behind the eyes at rest (design/referencia-cara-reposo.png). Flat: a subtle top-to-bottom fill and a thin rim, no glow.",
       "cx": 202, "cy": 188, "w": 296, "h": 236, "n": 2.8, "pinch": 0.05,
-      "fill": { "kind": "linear", "angle": 180, "stops": [{ "color": "#1E252E", "at": 0 }, { "color": "#0D1015", "at": 100 }] },
-      "stroke": { "color": "#2A323C", "width": 1.5 }
+      "fill": { "kind": "linear", "angle": 180, "stops": [{ "color": "#1B2734", "at": 0 }, { "color": "#0A1017", "at": 100 }] },
+      "stroke": { "color": "#2A3E52", "width": 1.5 }
     },
     "blush": {
       "enabled": false,

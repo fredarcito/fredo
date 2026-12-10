@@ -114,7 +114,7 @@ describe('Shell gestures (experimental)', () => {
     shell.openDial();
     shell.openApp(0);
     expect(calls).toEqual([['show', 'starry'], ['gaze', 0, TOKENS.view.gazeY]]);
-    expect(host.style.transform).toMatch(/translateY\(-\d+(\.\d)?px\) scale\(0\.5\)/);
+    expect(host.style.transform).toMatch(/translateY\(-\d+(\.\d)?px\) scale\(0\.42\)/);
     expect(host.style.opacity).toBe('1');
     shell.close();
     expect(calls.slice(2)).toEqual([['gaze', null], ['show', 'neutral']]);
@@ -122,8 +122,8 @@ describe('Shell gestures (experimental)', () => {
   });
 });
 
-describe('circle of eyes when small', () => {
-  it('shows the circle above a view and in the dial, and hides it on the face', async () => {
+describe('small head', () => {
+  it('is small above a view and in the dial (with a see-through screen and a thicker rim), and full size on the face', async () => {
     const { Shell } = await import('../src/ui/shell.ts');
     const host = document.createElement('div');
     document.body.append(host);
@@ -132,7 +132,9 @@ describe('circle of eyes when small', () => {
     shell.showView({ root: 'a', elements: { a: { type: 'title', props: { text: 'Hola' }, children: [] } } });
     expect(host.classList.contains('fredo-eyes-only')).toBe(true);
     expect(document.getElementById('fredo-eyes-only')?.textContent).toContain('[data-fredo-pod]');
-    expect(document.getElementById('fredo-eyes-only')?.textContent).toContain('.fredo-eyes-only [data-part="head"]');
+    const rules = document.getElementById('fredo-eyes-only')?.textContent ?? '';
+    expect(rules).toContain('.fredo-eyes-only [data-part="head"] path');
+    expect(rules).not.toContain('[data-part="head"] { opacity: 0');
     shell.close();
     expect(host.classList.contains('fredo-eyes-only')).toBe(false);
     shell.setModules([{ id: 'a', name: 'A', view: { root: 'a', elements: { a: { type: 'title', props: { text: 'A' }, children: [] } } } }]);
@@ -142,14 +144,14 @@ describe('circle of eyes when small', () => {
   });
 });
 
-describe('circle of eyes', () => {
+describe('progress arc on the small head', () => {
   it('draws the progress arc around the small eyes, and clears it on the way back', async () => {
     const { Shell } = await import('../src/ui/shell.ts');
     const host = document.createElement('div');
     document.body.append(host);
     const shell = new Shell({ faceHost: host, size: 466 });
     const pod = host.querySelector<SVGElement>('[data-fredo-pod]')!;
-    const arc = pod.querySelectorAll('circle')[1]!;
+    const arc = pod.querySelector('path')!;
     expect(pod).toBeTruthy();
     // Its visibility comes from the stylesheet (an inline opacity would win over it).
     expect(pod.style.opacity).toBe('');

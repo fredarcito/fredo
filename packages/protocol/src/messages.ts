@@ -115,7 +115,7 @@ export const ViewMessage = z
       .min(0)
       .max(1)
       .optional()
-      .describe('Optional progress, 0..1: an arc around Fredo\'s eyes above the view (e.g. a download or a countdown). Send the view again to move it.'),
+      .describe('Optional progress, 0..1: an arc along the rim of Fredo\'s small head above the view (e.g. a download or a countdown). Send the view again to move it.'),
   })
   .describe('EXPERIMENTAL. Show a view. It stays until the next message, a clear, or a long press on the robot.');
 

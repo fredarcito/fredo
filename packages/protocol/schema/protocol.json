@@ -340,7 +340,7 @@
           ]
         },
         "progress": {
-          "description": "Optional progress, 0..1: an arc around Fredo's eyes above the view (e.g. a download or a countdown). Send the view again to move it.",
+          "description": "Optional progress, 0..1: an arc along the rim of Fredo's small head above the view (e.g. a download or a countdown). Send the view again to move it.",
           "type": "number",
           "minimum": 0,
           "maximum": 1
@@ -791,7 +791,7 @@
               ]
             },
             "progress": {
-              "description": "Optional progress, 0..1: an arc around Fredo's eyes above the view (e.g. a download or a countdown). Send the view again to move it.",
+              "description": "Optional progress, 0..1: an arc along the rim of Fredo's small head above the view (e.g. a download or a countdown). Send the view again to move it.",
               "type": "number",
               "minimum": 0,
               "maximum": 1

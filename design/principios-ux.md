@@ -39,8 +39,8 @@ cejas `none`, boca `never`; el estilo con boca y cejas sigue disponible como
 opción). En reposo, los ojos van sobre una cabeza suave
 (`referencia-cara-reposo.png`, `layers.head`): un cuadrado muy redondeado con
 los lados apenas hundidos, relleno oscuro con un degradé suave y un borde
-fino, sin brillo. Al achicarse (apps, dial) la cabeza se desvanece y queda el
-círculo de ojos. La lengua, las chispas y los engranajes quedan como extras
+fino, sin brillo. Arriba de una app o en el dial es la misma cabeza en chico:
+no cambia de forma, para que siempre sea el mismo Fredo. La lengua, las chispas y los engranajes quedan como extras
 para momentos puntuales (la lengua asoma en playful). Las emociones se leen en los ojos:
 párpados, ^^ (sin la sonrisita de abajo), estrellas, engranajes. Ajustes para
 leerse sin boca: happy cierra los ojos (^^, igual que content por ahora),
@@ -48,17 +48,24 @@ surprised abre mucho los ojos con pupilas normales, y worried inclina los
 párpados hacia afuera (al revés que angry); los engranajes quedan para un
 futuro estado "pensando".
 
-## El círculo de ojos
+## La cabeza chica
 
-Los ojos son la identidad de Fredo en todas las apps (`referencia-apps-ojos.png`):
+Los ojos y la cabeza son la identidad de Fredo en todas las apps:
 
-- Ojos grandes en reposo; al abrir una app o una vista, se achican a un
-  círculo de ojos arriba (o en el centro del dial).
-- El círculo tiene un borde fino y plano, **sin brillo** (decisión cerrada en
-  CLAUDE.md: el brillo es una capa opcional, apagada).
-- El borde también informa: un arco de progreso (`progress` en una vista).
-- Los ojos siguen mostrando el ánimo de la vista y miran el contenido.
+- Al abrir una app o una vista, la cabeza se achica arriba (o al centro del
+  dial) y los ojos miran el contenido. Antes era un círculo de ojos, como en
+  `referencia-apps-ojos.png`; se cambió por la cabeza chica porque el cambio
+  de forma no aportaba y vacío (con ^^) se veía raro.
+- Su borde fino también informa: un arco de progreso que lo recorre desde
+  arriba (`progress` en una vista).
+- Los ojos siguen mostrando el ánimo de la vista.
+
+## Colores
+
+Paleta viva sin brillo: ojos en cian saturado (`#22D3EE` en el tono medio),
+fondo negro con un toque de azul, cabeza y superficies azuladas, íconos y
+acentos "info" en el mismo cian.
 
 Pendiente de decidir: puntos de página y deslizamiento lateral entre apps;
-estados del asistente en el círculo (escuchando, pensando, aviso); el
+estados del asistente en la cabeza chica (escuchando, pensando, aviso); el
 tamaño final del círculo y de las letras, probado en la placa.

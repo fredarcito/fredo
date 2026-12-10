@@ -179,7 +179,7 @@ export function createFredoMcpServer(options: FredoMcpOptions = {}): McpServer {
         "Compose a small screen (a view) from Fredo's catalog and show it on the user's desk robot. It stays until the next message or until the user long-presses it.",
         'The view is checked against the catalog; if it is invalid, the error lists what to fix: correct the view and call again.',
         'To keep it as an app in the robot\'s dial, call fredo_save_module with the same view.',
-        'Optional mood: an emotion that Fredo\'s small eyes above the view show (e.g. playful for a joke, worried for an alert). Default: happy if a delta goes up, worried if one goes down, else neutral. Optional progress (0..1): an arc around Fredo\'s eyes; send the view again to move it.',
+        'Optional mood: an emotion that Fredo\'s small eyes above the view show (e.g. playful for a joke, worried for an alert). Default: happy if a delta goes up, worried if one goes down, else neutral. Optional progress (0..1): an arc along the rim of Fredo\'s small head; send the view again to move it.',
         '',
         catalogPrompt(),
       ].join('\n'),

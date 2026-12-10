@@ -296,12 +296,13 @@ export function computeFace(spec: FaceSpec, state: FaceState, props: AnyComponen
  * The head's outline as an SVG path in canvas px: a superellipse pinched at the
  * middle of each side (spec.layers.head). Sampled finely enough to look smooth.
  */
-export function headPath(head: FaceSpec['layers']['head'], samples = 96): string {
+export function headPath(head: FaceSpec['layers']['head'], samples = 96, start = 0): string {
   const a = head.w / 2;
   const b = head.h / 2;
   const pts: string[] = [];
   for (let i = 0; i < samples; i++) {
-    const t = (i / samples) * 2 * Math.PI;
+    // From `start` (radians; 0 = middle of the right side, -π/2 = top), clockwise on screen.
+    const t = start + (i / samples) * 2 * Math.PI;
     const c = Math.cos(t);
     const s = Math.sin(t);
     // Superellipse radius along this direction, then pinched at 0°, 90°, 180°, 270°.

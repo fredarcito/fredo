@@ -206,7 +206,7 @@ function layout(type: string, p: Record<string, unknown>, kids: HTMLElement[]): 
       const hub = p.hub === true && kids.length > 0;
       const around = hub ? kids.slice(1) : kids;
       // Items sit on a circle inside the safe zone, leaving the top free for
-      // the circle of eyes; fitToCircle() shrinks them if needed.
+      // Fredo's small head; fitToCircle() shrinks them if needed.
       const r = T.safeRadius - 46;
       const gap = (T.view.ringGapDeg * Math.PI) / 180;
       around.forEach((k, i) => {
