@@ -7,8 +7,8 @@ Resultado del Paso F0. Es solo investigación, sin código. Revisado el 10 de di
 - **XiaoZhi ya soporta nuestra placa.** `78/xiaozhi-esp32` tiene la carpeta `main/boards/waveshare/esp32-s3-touch-amoled-1.75/`, que compila dos variantes: la 1.75 y la **1.75C**. Ahí están confirmados los chips y los pines.
 - **Waveshare publica un BSP para la 1.75C** en el registro de componentes de Espressif: `waveshare/esp32_s3_touch_amoled_1_75c`.
 - **`espressif/esp_xiaozhi` no nos sirve.** Es un cliente del chat de XiaoZhi, apunta a la nube `xiaozhi.me` y habla el protocolo de ellos, no el nuestro.
-- **Propuesta:** armar el firmware con componentes de Espressif y de Waveshare como dependencias, y usar XiaoZhi como referencia de pines, inicialización y flujos (Wi-Fi, OTA y audio). Solo copiaríamos código puntual, con su aviso MIT.
-- **La cara en la placa:** un script genera tablas en C a partir de `face.json`, y un port en C de `computeFace` corre igual en el simulador de LVGL en la Mac y en la placa.
+- **Propuesta (camino B):** copiar de XiaoZhi el servicio de audio, la inicialización de la placa y la descarga de OTA, que ya funcionan en esta placa; usar como dependencias los mismos componentes que usa XiaoZhi (Wi-Fi, LVGL, códecs, ESP-SR); y escribir nosotros solo lo propio: la cara, el cliente del contrato y la aplicación. Implica escribir el firmware en C++, como XiaoZhi.
+- **La cara en la placa:** un script genera tablas en C a partir de `face.json`, y un port de `computeFace` corre igual en el simulador de LVGL en la Mac y en la placa.
 
 ## La placa: chips confirmados
 
@@ -27,27 +27,43 @@ Pines de la 1.75C según XiaoZhi: I2C en SDA 15 y SCL 14; I2S con BCLK 9, WS 45,
 
 ### Contradicciones con `CLAUDE.md` que hay que revisar
 
-- **RTC:** `CLAUDE.md` dice que la placa no tiene RTC, pero la página de la 1.75C en Waveshare lo lista como presente. La 1.75 común tiene un PCF85063. Hay que confirmarlo en el esquemático (página Resources de Waveshare).
+- **RTC:** `CLAUDE.md` dice que la placa no tiene RTC, pero la página de la 1.75C en Waveshare lo lista como presente, y el README de la placa en XiaoZhi también lo menciona. La 1.75 común tiene un PCF85063. Hay que confirmarlo en el esquemático (página Resources de Waveshare).
 - **microSD:** la 1.75C no la lista, y la 1.75 común sí la tiene. Coincide con `CLAUDE.md`.
 - **Flash:** XiaoZhi usa por defecto una tabla de particiones de 16 MB (`partitions/v2/16m.csv`). Para aprovechar los 32 MB hace falta una tabla propia. Fuente: [custom-board.md][xz-custom-board].
 
 ## Qué tomamos de dónde
 
-| Pieza | De dónde | Cómo entra | Qué adaptar |
+Medí el código de XiaoZhi (commit `aef367f`, 8 de diciembre de 2026) para ver qué se puede separar. Hay tres caminos:
+
+| Camino | Qué es | Veredicto |
+|---|---|---|
+| A. Solo dependencias | Componentes del registro; la unión la escribimos nosotros | Reescribe el audio y la inicialización de la placa, que XiaoZhi ya resolvió. Va contra la regla de reusar |
+| **B. Copiar módulos** | Copiar los módulos sueltos de XiaoZhi que nos sirven y escribir el resto | **Recomendado** |
+| C. Fork de XiaoZhi | Tomar el proyecto entero y reemplazar lo que no sirve | Lo que habría que reemplazar (aplicación, pantalla y protocolo, unas 10.000 líneas) es justo el centro del proyecto, y cargaríamos con 146 placas, el chat y su nube |
+
+### Camino B, módulo por módulo
+
+| Pieza | De dónde | Cómo entra | Tamaño y acople |
 |---|---|---|---|
-| Soporte de la placa (pantalla, táctil, energía) | BSP `waveshare/esp32_s3_touch_amoled_1_75c` ([registro][ws-bsp]), con `espressif/esp_lcd_co5300` y `waveshare/esp_lcd_touch_cst9217` | Dependencia | Verificar que el BSP de la 1.75C trae los pines de arriba; si no, tomarlos del `config.h` de XiaoZhi |
-| LVGL y su integración | `lvgl/lvgl` ~9.5 y `espressif/esp_lvgl_port` ~2.9, las mismas versiones que XiaoZhi ([manifiesto][xz-manifest]) | Dependencia | Tamaño de buffers y el `rounder_cb` del CO5300 (ver "Riesgos") |
-| Audio (códecs) | `espressif/esp_codec_dev` ~1.6 | Dependencia | Inicialización de ES8311 + ES7210 como en `BoxAudioCodec` de XiaoZhi |
-| Opus | `espressif/esp_audio_codec` ~2.5 | Dependencia | XiaoZhi usa 16 kHz mono y tramas de 60 ms ([websocket.md][xz-ws]); arrancamos con eso |
-| Cancelación de eco y palabra de activación | `espressif/esp-sr` 2.4.x (AFE y WakeNet) | Dependencia | XiaoZhi hace el AEC en la placa (`CONFIG_USE_DEVICE_AEC=y` en la 1.75C). Falta elegir la palabra de activación (ver "Licencias") |
-| Configuración del Wi-Fi | `78/esp-wifi-connect` ~4.0: punto de acceso `Xiaozhi-xxxxxx` con página en 192.168.4.1 | Dependencia | Cambiar el nombre de la red y los textos a Fredo |
-| OTA | `esp_https_ota` de ESP-IDF, con el flujo de XiaoZhi como referencia: la placa consulta una URL y la respuesta trae la versión, la URL del firmware y la del WebSocket ([ota.md][xz-ota]) | ESP-IDF, y el flujo copiado o reescrito | La URL apunta al hub |
-| Cliente WebSocket | `espressif/esp_websocket_client` | Dependencia | Habla nuestro contrato (`packages/protocol`), no el de XiaoZhi |
-| MCP en la placa | No hace falta | — | En Fredo el MCP vive en el hub (`packages/mcp`); la placa solo habla el contrato |
+| Servicio de audio: micrófonos → cancelación de eco → palabra de activación → Opus, y Opus → parlante, con remuestreo y colas | `main/audio/` de XiaoZhi: `audio_service`, `engines/afe_audio_engine`, `wake_words/esp_wake_word`, `codecs/box_audio_codec`, `fixed_queue` | **Copiado** (MIT) | Unas 3.000 de sus 5.500 líneas (el resto son códecs de otras placas). Bien separado: depende de la clase `AudioCodec`, de una estructura de paquete de `protocol.h` y de una sola llamada a `Board` |
+| Inicialización de la placa: I2C, AXP2101, QSPI, pantalla CO5300 con su `rounder_cb`, táctil CST9217, códecs | `main/boards/waveshare/esp32-s3-touch-amoled-1.75/` (375 líneas) y `boards/common/axp2101` | **Copiado y recortado** | Sacamos lo atado a su aplicación: temporizador de ahorro, botones, herramientas MCP y la pantalla de chat |
+| Descarga e instalación de OTA | Parte de `main/ota.cc` (600 líneas), sobre `esp_https_ota` | **Copiado y adaptado** | La consulta de versión la hace nuestro hub con su propio formato |
+| Configuración del Wi-Fi (punto de acceso con página en 192.168.4.1) | Componente `78/esp-wifi-connect` ~4.0 | Dependencia | Cambiar nombre de la red y textos a Fredo |
+| Cliente WebSocket | `78/esp-ml307` (la capa de red que usa XiaoZhi) o `espressif/esp_websocket_client` | Dependencia | Habla nuestro contrato (`packages/protocol`) |
+| LVGL | `lvgl/lvgl` ~9.5 y `esp_lvgl_port` ~2.9, las mismas versiones que XiaoZhi ([manifiesto][xz-manifest]) | Dependencia | — |
+| Pantalla, táctil y códecs (drivers) | `espressif/esp_lcd_co5300`, `waveshare/esp_lcd_touch_cst9217`, `espressif/esp_codec_dev` ~1.6, `espressif/esp_audio_codec` ~2.5, `espressif/esp-sr` 2.4.7 | Dependencias | — |
 
-**Por qué no usamos XiaoZhi entero como dependencia:** es una aplicación monolítica (`main/` con `boards/`, `audio/`, `protocols/` y `display/`), no un componente. Su protocolo y su flujo de activación están pensados para su nube. Lo que nos sirve son las piezas que ellos mismos toman del registro (las de la tabla) y su conocimiento de la placa.
+**Lo que no copiamos:** `application.cc` (1.480 líneas, la máquina de estados del chat), `display/` (la interfaz de chat, unas 3.800 líneas), `protocols/` (su protocolo), `mcp_server` (en Fredo el MCP vive en el hub), los recursos (`assets/`) y las otras placas.
 
-**Por qué no usamos `espressif/esp_xiaozhi`** ([registro][esp-xz]): es un cliente del flujo voz → LLM → voz de XiaoZhi. Su README solo documenta la conexión con `xiaozhi.me` y no explica cómo apuntarlo a otro servidor. Además pide que la aplicación provea el audio y la placa, que es justo lo que necesitamos resolver.
+**Lo que escribimos nosotros:** la cara en LVGL, el cliente del contrato y una aplicación chica que une todo: conectarse al hub, mostrar lo que llega, mandar toques y respuestas, grabar y avisar de la palabra de activación.
+
+**El BSP de Waveshare** (`waveshare/esp32_s3_touch_amoled_1_75c`, [registro][ws-bsp]) queda como alternativa a la inicialización copiada. La de XiaoZhi ya está probada con audio en esta placa; el BSP no menciona audio en su página.
+
+**Por qué no usamos `espressif/esp_xiaozhi`** ([registro][esp-xz]): es un cliente del flujo voz → LLM → voz de XiaoZhi. Su README solo documenta la conexión con `xiaozhi.me`, y pide que la aplicación provea el audio y la placa, que es justo lo que necesitamos resolver.
+
+### Lenguaje: C++
+
+XiaoZhi está escrito en C++, igual que `esp-wifi-connect`. Copiar sus módulos y mantenerlos en C++ sale mucho más barato que traducirlos a C, y ESP-IDF compila C++ sin problema. LVGL y los componentes de Espressif tienen API en C y se llaman igual desde C++. Propuesta: **firmware en C++**, y actualizar el stack en `CLAUDE.md`.
 
 ### Versión de ESP-IDF
 
@@ -68,8 +84,8 @@ Propuesta: **ESP-IDF 6.0.x**, la versión que XiaoZhi soporta y Waveshare valid�
 
 ### Cómo llega `face.json` a C
 1. **Un script en Node** (`packages/face/scripts/gen-c.ts`) lee `face.json` y genera `face_spec.h` y `face_spec.c`: tablas constantes con la geometría por emoción, los componentes, los colores y los tiempos. La placa no necesita parsear JSON en tiempo de ejecución.
-2. **Un port en C de `computeFace`** (`face_compute.c`) aplica las mismas reglas que `compute.ts`: la pupila según el párpado, sleepy, los ojos ocultos en content y starry, etc.
-3. **Un test cruzado:** el script exporta los resultados de `computeFace` en TypeScript para un conjunto de estados, y un test en C los compara contra `face_compute.c`. Si alguien cambia una de las dos versiones sin la otra, el test falla.
+2. **Un port de `computeFace`** (`face_compute.cpp`) aplica las mismas reglas que `compute.ts`: la pupila según el párpado, sleepy, los ojos ocultos en content y starry, etc.
+3. **Un test cruzado:** el script exporta los resultados de `computeFace` en TypeScript para un conjunto de estados, y un test del firmware los compara contra `face_compute.cpp`. Si alguien cambia una de las dos versiones sin la otra, el test falla.
 
 Así `face.json` sigue siendo la única fuente de verdad. El XML de LVGL no sirve para esto: en la 9.5 salió de LVGL libre y ahora vive en LVGL Pro, con otra licencia ([changelog 9.5][lv-changelog]).
 
@@ -106,11 +122,11 @@ Así `face.json` sigue siendo la única fuente de verdad. El XML de LVGL no sirv
 | Fuentes (Space Grotesk, Inter, JetBrains Mono) | SIL Open Font License 1.1 (de memoria, sin verificar en esta investigación) | Incluir la licencia de cada fuente |
 | `78/xiaozhi-fonts` y los componentes de emojis de XiaoZhi | No confirmada | No los necesitamos: la cara es nuestra |
 
-Por ahora no copiamos código de nadie, así que `THIRD_PARTY_NOTICES.md` no cambia.
+Cuando la Fase 1 copie los módulos de XiaoZhi, cada archivo copiado conserva su aviso MIT y el proyecto se registra en `THIRD_PARTY_NOTICES.md`. Por ahora no se copió nada.
 
 ## Decisiones para el usuario
 
-1. **¿C o C++?** `CLAUDE.md` dice "C con ESP-IDF". XiaoZhi y `esp-wifi-connect` están en C++. Propuesta: nuestro código en C, y aceptar componentes de terceros en C++ como dependencias. ESP-IDF los mezcla sin problema.
+1. **Camino B y firmware en C++** (ver "Qué tomamos de dónde"). Si lo aprobás, actualizo `CLAUDE.md`: el stack del firmware pasa a C++ y se saca `espressif/esp_xiaozhi` de las fuentes a reusar.
 2. **¿Qué palabra de activación?** Una de las que ESP-SR trae libres, o una propia ("Fredo"), que tiene costo.
 3. **RTC:** confirmar con el esquemático si la 1.75C tiene RTC, y corregir `CLAUDE.md` si hace falta.
 4. **ESP-IDF 6.0.x** como versión base.
