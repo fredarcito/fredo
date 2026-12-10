@@ -106,9 +106,13 @@ export class Shell {
     css(this.viewLayer, { clipPath: `circle(0px at ${EYES_AT})`, opacity: '0' });
 
     this.stage.addEventListener('pointerdown', this.onDown, true);
-    this.stage.addEventListener('pointermove', this.onMove, true);
-    this.stage.addEventListener('pointerup', this.onUp, true);
-    this.stage.addEventListener('pointercancel', this.onCancel, true);
+    // Move and release are heard on the whole window: a swipe that ends
+    // outside the circle must still end the gesture.
+    window.addEventListener('pointermove', this.onMove, true);
+    window.addEventListener('pointerup', this.onUp, true);
+    window.addEventListener('pointercancel', this.onCancel, true);
+    // A long press must not open the browser's context menu.
+    this.stage.addEventListener('contextmenu', e => e.preventDefault());
     this.stage.addEventListener('wheel', this.onWheel, { passive: false });
     this.stage.tabIndex = 0;
     this.stage.addEventListener('keydown', this.onKey);
@@ -174,6 +178,9 @@ export class Shell {
   }
 
   destroy(): void {
+    window.removeEventListener('pointermove', this.onMove, true);
+    window.removeEventListener('pointerup', this.onUp, true);
+    window.removeEventListener('pointercancel', this.onCancel, true);
     clearTimeout(this.closeTimer);
     clearTimeout(this.press?.timer);
     if (this.snapFrame !== null) cancelAnimationFrame(this.snapFrame);
@@ -272,7 +279,9 @@ export class Shell {
   }
 
   private onDown = (e: PointerEvent): void => {
-    if (this.press || e.button > 0) return;
+    if (e.button > 0) return;
+    // A gesture whose release was lost must not block the next one.
+    if (this.press) clearTimeout(this.press.timer);
     const [x, y] = this.local(e);
     if (this.screen === 'dial' && this.snapFrame !== null) {
       cancelAnimationFrame(this.snapFrame);
