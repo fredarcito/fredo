@@ -461,7 +461,7 @@ export interface LayersSpec {
   /** A rounded square with slightly pinched sides behind the eyes: a superellipse
    *  |x/(w/2)|^n + |y/(h/2)|^n = 1 whose radius shrinks by `pinch` at the middle
    *  of each side. Shown in emotions only, when the head style is on. */
-  head: { cx: number; cy: number; w: number; h: number; n: number; pinch: number; fill: LinearGradient; stroke: { color: Hex; width: number } };
+  head: { cx: number; cy: number; w: number; h: number; n: number; pinch: number; fill: LinearGradient; stroke: { color: Hex; width: number; alpha?: number } };
 }
 
 export interface LidPartSpec {

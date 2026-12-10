@@ -24,7 +24,7 @@ export const TOKENS = {
   canvas: CANVAS,
   /** Nothing is drawn farther than this from the center (circular safe zone). */
   safeRadius: CANVAS / 2 - 26,
-  background: '#03060A', // black with a hint of blue (face.json canvas)
+  background: '#000000', // pure black: the OLED pixels stay off
   font: { display: font('display'), body: font('body'), mono: font('mono') },
   color: {
     title: '#F4F5F7', // card title

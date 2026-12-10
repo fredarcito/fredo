@@ -180,7 +180,7 @@ export class DomRenderer {
     const dy = -Math.cos(rad) / 2;
     const grad = s('linearGradient', s('defs', svg), { id: `fredo-head-${id}`, x1: 0.5 - dx, y1: 0.5 - dy, x2: 0.5 + dx, y2: 0.5 + dy });
     for (const st of L.fill.stops) s('stop', grad, { offset: st.at / 100, 'stop-color': st.color });
-    s('path', svg, { d: headPath(L), fill: `url(#fredo-head-${id})`, stroke: L.stroke.color, 'stroke-width': L.stroke.width });
+    s('path', svg, { d: headPath(L), fill: `url(#fredo-head-${id})`, stroke: L.stroke.color, 'stroke-width': L.stroke.width, 'stroke-opacity': L.stroke.alpha ?? 1 });
   }
 
   private buildStars(parent: HTMLElement, id: number): void {

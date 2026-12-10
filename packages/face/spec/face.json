@@ -8,7 +8,7 @@
       "kind": "radial",
       "shape": "circle",
       "at": [50,42],
-      "stops": [{ "color": "#0C1219", "at": 0 },{ "color": "#03060A", "at": 70 }]
+      "stops": [{ "color": "#05080B", "at": 0 },{ "color": "#000000", "at": 70 }]
     },
     "textColor": "#E8E9EC",
     "bezel": { "size": 420, "padding": 8, "shadow": { "y": 30, "blur": 80, "color": "#000000", "alpha": 0.55 } }
@@ -926,10 +926,10 @@
       "fill": { "kind": "linear", "angle": 180, "stops": [{ "color": "#FF8FA8", "at": 0 },{ "color": "#F0607F", "at": 100 }] }
     },
     "head": {
-      "$comment": "Soft head behind the eyes at rest (design/referencia-cara-reposo.png). Flat: a subtle top-to-bottom fill and a thin rim, no glow.",
+      "$comment": "Soft head behind the eyes (design/referencia-cara-reposo.png): graphite, almost black, with a barely visible rim. No glow.",
       "cx": 202, "cy": 188, "w": 296, "h": 236, "n": 2.8, "pinch": 0.05,
-      "fill": { "kind": "linear", "angle": 180, "stops": [{ "color": "#1B2734", "at": 0 }, { "color": "#0A1017", "at": 100 }] },
-      "stroke": { "color": "#2A3E52", "width": 1.5 }
+      "fill": { "kind": "linear", "angle": 180, "stops": [{ "color": "#0E141B", "at": 0 }, { "color": "#0B1016", "at": 100 }] },
+      "stroke": { "color": "#17232D", "width": 1.5, "alpha": 0.6 }
     },
     "blush": {
       "enabled": false,

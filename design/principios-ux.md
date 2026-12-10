@@ -63,8 +63,14 @@ Los ojos y la cabeza son la identidad de Fredo en todas las apps:
 ## Colores
 
 Paleta viva sin brillo: ojos en cian saturado (`#22D3EE` en el tono medio),
-fondo negro con un toque de azul, cabeza y superficies azuladas, íconos y
-acentos "info" en el mismo cian.
+íconos y acentos "info" en el mismo cian. Todo lo demás casi negro, para que
+resalten los ojos y para aprovechar el OLED:
+
+- Fondo exterior: negro puro (`#000000`), con los píxeles apagados.
+- Centro de la pantalla: apenas más claro que el negro (`#05080B`), sin que
+  se note como un círculo.
+- Cabeza: grafito casi negro (`#0E141B` → `#0B1016`), no azulada.
+- Borde de la cabeza: muy sutil (`#17232D` al 60 %), solo para insinuar la forma.
 
 Pendiente de decidir: puntos de página y deslizamiento lateral entre apps;
 estados del asistente en la cabeza chica (escuchando, pensando, aviso); el
