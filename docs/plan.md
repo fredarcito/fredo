@@ -25,11 +25,13 @@ Sacar la cara del prototipo sin perder nada del trabajo de animación.
 3. `packages/virtual`: la cara de `packages/face` conectada al hub.
 4. Demo: un `curl` muestra una tarjeta en el robot virtual, y un `ask` devuelve ✓ o ✗ (`npm run virtual`).
 
-### Paso 3 — SDK, MCP y Claude Code
+### Paso 3 — SDK, MCP y Claude Code ✓
 1. `packages/sdk`: `@fredo/sdk`, un cliente fino del hub.
 2. `packages/mcp`: servidor MCP con el SDK oficial, con una tool por acción del contrato.
 3. `packages/hooks`: el hook `PermissionRequest` de Claude Code, que pregunta en Fredo y responde según lo que toques.
 4. Demo: Claude Code pide un permiso real y se aprueba desde el robot virtual.
+
+Resultado: probado con Claude Code real. Si se responde en la terminal, un segundo hook (`withdraw.ts`, en `PostToolUse`, `PostToolUseFailure`, `Stop` y `UserPromptSubmit`) retira la pregunta de Fredo, porque Claude Code no corta el hook de permiso.
 
 ### Paso F0 — Investigación del firmware (solo investigar, sin construir) ✓
 Se puede hacer en paralelo con los pasos 1 a 3. El resultado es un documento, no código.
