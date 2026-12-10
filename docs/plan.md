@@ -58,7 +58,11 @@ Resultado: `docs/firmware-reuse.md`. Se aprobó copiar de XiaoZhi el audio, la i
 5. Medir los cuadros por segundo de las transiciones y ajustar.
 
 ## Fase 2 — Después
-- Grabación de reuniones para Lingora (Opus en la flash).
+- Grabación de reuniones para Lingora (Opus en la flash). Punto de partida, a confirmar con la placa:
+  - Opus a 16 kbps en mono: ~2 KB por segundo. Los dos micrófonos limpian ruido y eco, pero se guarda un solo canal.
+  - Espacio: quedarían unos 18 MB libres en la flash (estimado, ver `docs/firmware-reuse.md`), unas 2,5 horas a 16 kbps (~3,5 h a 12 kbps, ~1,7 h a 24 kbps).
+  - La flash es una espera, no un archivo: al terminar, el robot sube la grabación al hub y la borra.
+  - Codificar ocupa casi un cuarto de un núcleo (Muse midió 4,7 ms por cada 20 ms en esta placa): medirlo junto al audio y la cara.
 - Energía: detectar la base de carga, apagar la pantalla de noche y despertar al levantarlo.
 - Configurador de personaje y sitio web (Next.js).
 - `@fredo/react`.
