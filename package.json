@@ -14,6 +14,7 @@
   ],
   "scripts": {
     "demo": "npm run demo -w @fredo/face",
+    "demo:apps": "node --experimental-strip-types --no-warnings packages/mcp/demo/apps.ts",
     "virtual": "concurrently -k -n hub,virtual -c cyan,magenta \"npm start -w @fredo/hub\" \"npm run dev -w @fredo/virtual\"",
     "hub": "npm start -w @fredo/hub",
     "test": "npm test --workspaces --if-present",

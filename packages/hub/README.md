@@ -1,1 +1,1 @@
-Fredo's local service: HTTP API for callers and WebSocket for robots (virtual or board).
+Fredo's local service: HTTP API for callers and WebSocket for robots (virtual or board). Experimental: `POST /view`, and saved modules as JSON files in `~/.fredo/modules` (`GET/POST /modules`, `DELETE /modules/:id`; `FREDO_HOME` moves the folder).

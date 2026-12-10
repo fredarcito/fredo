@@ -49,6 +49,18 @@ Resultado: `docs/firmware-reuse.md`. Se aprobó copiar de XiaoZhi el audio, la i
 
 **No** escribas drivers, audio ni red desde cero. Si algo no se puede reusar, documentá por qué y preguntá.
 
+### Experimento — Vistas y módulos (antes de la Fase 2) ✓
+Acotado: no es la Fase 2. Un agente arma una vista con un catálogo, la guarda como módulo y el módulo queda como app en un dial.
+
+1. `packages/ui`: catálogo mínimo sobre json-render (esquemas zod). Layouts `stack`, `center`, `ring` y `list`; componentes `title`, `label`, `text`, `number`, `delta`, `sparkline`, `tag`, `buttons`, `icon` y `monogram`. Sin imágenes. Íconos de Lucide por nombre (`"cloud-rain"`).
+2. Contrato: `view` (caller → robot) y `modules` (hub → robot), marcados como experimentales. Una vista queda fija hasta el próximo mensaje, un `clear` o mantener apretado, y se encola detrás de un `ask`.
+3. Hub: módulos como JSON en `~/.fredo/modules` (`GET/POST /modules`, `DELETE /modules/:id`). Sin recetas: los datos van fijos en la vista.
+4. Robot virtual: renderer de vistas dentro de la zona segura circular y dial (deslizar hacia arriba; los ojos se achican al centro; girar arrastrando; tocar abre desde los ojos; mantener apretado vuelve a la cara). Estilos **provisorios** tomados de `face.json` (`packages/virtual/src/ui/tokens.ts`).
+5. MCP: `fredo_view` (si la vista es inválida devuelve qué corregir), `fredo_save_module` y el catálogo como recursos (`fredo://catalog`, `fredo://catalog/schema.json`).
+6. Demo: `npm run virtual` y, en otra terminal, `npm run demo:apps`.
+
+Fuera de alcance: recetas, fuentes de datos, permisos, firmware y diseño final. Los botones de una vista solo reaccionan; no avisan al agente.
+
 ## Fase 1 — Llega la placa
 
 1. Grabar el firmware de ejemplo de Waveshare o de XiaoZhi para comprobar que la pantalla, el táctil, el micrófono y el parlante funcionan.
