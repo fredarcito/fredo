@@ -12,6 +12,7 @@ export interface DemoStrings {
   language: string;
   eyes: Record<EyeStyle, string>;
   shine: { on: string; off: string };
+  head: { on: string; off: string };
   brows: Record<BrowStyle, string>;
   mouth: Record<MouthMode, string>;
   emotions: Record<Emotion, string>;
@@ -33,6 +34,7 @@ export const strings: Record<Locale, DemoStrings> = {
     language: 'Idioma',
     eyes: { neon: 'Neón', glow: 'Ojos luminosos', white: 'Blanco + pupila', iris: 'Blanco + iris' },
     shine: { on: 'Con brillo', off: 'Sin brillo' },
+    head: { on: 'Con cabeza', off: 'Sin cabeza' },
     brows: { none: 'Sin cejas', straight: 'Cejas rectas', arch: 'Cejas en arco' },
     mouth: { never: 'Sin boca', some: 'Boca a veces', always: 'Boca siempre' },
     emotions: {
@@ -88,6 +90,7 @@ export const strings: Record<Locale, DemoStrings> = {
     language: 'Language',
     eyes: { neon: 'Neon', glow: 'Glowing eyes', white: 'White + pupil', iris: 'White + iris' },
     shine: { on: 'Shine', off: 'No shine' },
+    head: { on: 'Head', off: 'No head' },
     brows: { none: 'No brows', straight: 'Straight brows', arch: 'Arched brows' },
     mouth: { never: 'No mouth', some: 'Mouth sometimes', always: 'Mouth always' },
     emotions: {

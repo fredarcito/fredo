@@ -114,7 +114,7 @@ describe('Shell gestures (experimental)', () => {
     shell.openDial();
     shell.openApp(0);
     expect(calls).toEqual([['show', 'starry'], ['gaze', 0, TOKENS.view.gazeY]]);
-    expect(host.style.transform).toMatch(/translateY\(-\d+(\.\d)?px\) scale\(0\.3\)/);
+    expect(host.style.transform).toMatch(/translateY\(-\d+(\.\d)?px\) scale\(0\.5\)/);
     expect(host.style.opacity).toBe('1');
     shell.close();
     expect(calls.slice(2)).toEqual([['gaze', null], ['show', 'neutral']]);

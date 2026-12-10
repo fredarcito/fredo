@@ -65,6 +65,8 @@ function installEyesOnlyStyle(): void {
   style.id = EYES_ONLY;
   style.textContent =
     `.${EYES_ONLY} [data-part="head"] { opacity: 0 !important; }\n` +
+    // The circle has its own fill; the face's round screen goes see-through.
+    `.${EYES_ONLY} .fredo-face [role="img"] { background: transparent !important; }\n` +
     `[data-fredo-pod] { opacity: 0; transition: opacity ${T.motion.closeMs}ms ${T.motion.ease}; }\n` +
     `.${EYES_ONLY} > [data-fredo-pod] { opacity: 1; }`;
   document.head.append(style);
@@ -173,7 +175,12 @@ export class Shell {
     if (this.screen !== 'face' || this.apps.length === 0) return false;
     if (this.opts.canOpenDial && !this.opts.canOpenDial()) return false;
     this.go('dial');
-    css(this.faceHost, { transform: `scale(${T.dial.faceScale})`, opacity: '1', pointerEvents: 'none', zIndex: '' });
+    // The eyes (not the face's center) land in the middle of the dial.
+    const k = this.opts.size / T.canvas;
+    const eyes = C + (T.pod.eyesY - C) * T.dial.faceScale;
+    css(this.faceHost, {
+      transform: `translateY(${((C - eyes) * k).toFixed(1)}px) scale(${T.dial.faceScale})`, opacity: '1', pointerEvents: 'none', zIndex: '',
+    });
     this.faceHost.classList.add(EYES_ONLY);
     css(this.dialLayer, { opacity: '1', pointerEvents: 'auto' });
     this.layoutDial();
@@ -258,16 +265,20 @@ export class Shell {
     });
   }
 
-  /** The face's transform above a view: a circle of eyes centered at TOKENS.view.podY. */
+  /** The face's transform above a view: the eyes centered at TOKENS.view.podY. */
   private miniFace(): string {
     const k = this.opts.size / T.canvas;
-    return `translateY(${((T.view.podY - C) * k).toFixed(1)}px) scale(${T.view.faceScale})`;
+    const s = T.view.faceScale;
+    const eyes = C + (T.pod.eyesY - C) * s; // where the eyes land after scaling around the center
+    return `translateY(${((T.view.podY - eyes) * k).toFixed(1)}px) scale(${s})`;
   }
 
-  /** The circle's border and progress arc, drawn over the face's round screen
-   *  so they scale with it. Shown only while the face is small. */
+  /** The circle around the eyes (fill, border and progress arc), drawn behind
+   *  the face so it scales with it. Shown only while the face is small. */
   private buildPod(k: number): SVGCircleElement {
-    const unit = 1 / (k * T.view.faceScale); // canvas units per screen px once small
+    const s = T.view.faceScale;
+    const unit = 1 / (k * s); // face units per screen px once small
+    const R = T.pod.radius / s; // the circle's radius in face units
     const svg = document.createElementNS(SVG, 'svg');
     svg.dataset.fredoPod = '';
     svg.setAttribute('viewBox', `0 0 ${T.canvas} ${T.canvas}`);
@@ -275,23 +286,24 @@ export class Shell {
     css(svg, {
       position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible',
     });
-    const circle = (color: string, px: number) => {
+    const cy = T.pod.eyesY;
+    const circle = (color: string, px: number, fill = 'none') => {
       const c = document.createElementNS(SVG, 'circle');
       const w = px * unit;
       for (const [a, v] of Object.entries({
-        cx: C, cy: C, r: C - w / 2, fill: 'none', stroke: color, 'stroke-width': w.toFixed(2),
+        cx: C, cy, r: R - w / 2, fill, stroke: color, 'stroke-width': w.toFixed(2),
       })) c.setAttribute(a, String(v));
       svg.append(c);
       return c;
     };
-    circle(T.pod.border, T.pod.borderPx);
+    circle(T.pod.border, T.pod.borderPx, T.pod.fill);
     const arc = circle(T.pod.arc, T.pod.arcPx);
     arc.setAttribute('pathLength', '100');
     arc.setAttribute('stroke-linecap', 'round');
-    arc.setAttribute('transform', `rotate(-90 ${C} ${C})`); // from the top, clockwise
+    arc.setAttribute('transform', `rotate(-90 ${C} ${cy})`); // from the top, clockwise
     arc.setAttribute('stroke-dasharray', '0 100');
     css(arc, { opacity: '0', transition: `stroke-dasharray ${T.pod.arcMs}ms ${T.motion.ease}, opacity ${T.pod.arcMs}ms ${T.motion.ease}` });
-    this.faceHost.append(svg);
+    this.faceHost.prepend(svg); // behind the eyes
     return arc;
   }
 

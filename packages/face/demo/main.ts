@@ -53,6 +53,7 @@ function renderControls(): void {
   document.getElementById('note')!.textContent = s.notes[selected];
   buttons('eyes', EYE_STYLES, v => s.eyes[v], v => st.eyes === v, v => face.setStyle({ eyes: v }));
   buttons('shine', [true, false] as const, v => (v ? s.shine.on : s.shine.off), v => st.shine === v, v => face.setStyle({ shine: v }));
+  buttons('head', [true, false] as const, v => (v ? s.head.on : s.head.off), v => st.head === v, v => face.setStyle({ head: v }));
   buttons('brows', BROW_STYLES, v => s.brows[v], v => st.brows === v, v => face.setStyle({ brows: v }));
   buttons('mouth', MOUTH_MODES, v => s.mouth[v], v => st.mouth === v, v => face.setStyle({ mouth: v }));
   buttons('emotions', EMOTIONS, v => s.emotions[v], v => face.mode === v, v => show(v));

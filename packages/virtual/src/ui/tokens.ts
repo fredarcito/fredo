@@ -73,12 +73,12 @@ export const TOKENS = {
   },
   view: {
     /** Fredo stays above a view as a circle of eyes: the face shrinks to this
-     *  scale (its round screen becomes the circle, radius 202 × 0.3 ≈ 61)… */
-    faceScale: 0.3,
-    /** …centered at this height, so the whole circle is on screen. */
-    podY: 82,
-    /** Content stays below this line: under the circle of eyes (82 + 61 + 10). */
-    contentTop: 153,
+     *  scale, so the eyes fill most of the circle (design/referencia-apps-ojos.png)… */
+    faceScale: 0.5,
+    /** …and the circle, centered on the eyes at this height, so it is all on screen. */
+    podY: 84,
+    /** Content stays below this line: under the circle of eyes (84 + 64 + 10). */
+    contentTop: 158,
     /** The content's center moves down by this much to make room. */
     contentShift: 52,
     /** A ring leaves this much free on each side of the top (degrees), where
@@ -88,8 +88,8 @@ export const TOKENS = {
     gazeY: 0.6,
   },
   dial: {
-    /** The face shrinks to this scale in the middle of the dial. */
-    faceScale: 0.3,
+    /** The face shrinks to this scale in the middle of the dial (same as above a view). */
+    faceScale: 0.5,
     radius: 138,
     item: 60,
     iconSize: 28,
@@ -101,7 +101,12 @@ export const TOKENS = {
   /** The circle of eyes (small face above a view and in the dial's center).
    *  Flat: a thin border and a progress arc, no glow. Widths are screen px. */
   pod: {
-    border: 'rgba(166, 242, 250, 0.28)', // neon eye ink, faded
+    /** Radius of the circle around the eyes, canvas px on screen. */
+    radius: 64,
+    /** Where the eyes are centered in the face (neutral: y 136 + 98 / 2). */
+    eyesY: spec.emotions.neutral.eyes[0].y + spec.emotions.neutral.eyes[0].h / 2,
+    fill: '#081216', // dark, a hint of the eye color
+    border: 'rgba(166, 242, 250, 0.32)', // neon eye ink, faded
     borderPx: 1.5,
     arc: '#7EE8F5', // neon shine
     arcPx: 3,
