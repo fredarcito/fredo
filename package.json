@@ -5,6 +5,7 @@
   "workspaces": [
     "packages/face",
     "packages/protocol",
+    "packages/ui",
     "packages/hub",
     "packages/virtual",
     "packages/sdk",
