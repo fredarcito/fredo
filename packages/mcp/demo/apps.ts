@@ -1,7 +1,9 @@
 #!/usr/bin/env -S node --experimental-strip-types --no-warnings
 // EXPERIMENTAL demo: plays an agent talking to Fredo's MCP server over stdio.
 // It composes a bitcoin price view (fixing an invalid first try), shows it,
-// saves it as a module and saves three more, so the dial has four apps.
+// saves it as a module and saves five more, one per kind of app: Clima, Agenda
+// (rows), Mensajes (rows with unread dots), Resumen (panel) and Música (icon
+// buttons), so the dial has six apps.
 //
 //   npm run virtual      # hub + virtual robot (other terminal)
 //   npm run demo:apps    # FREDO_URL overrides the hub URL
@@ -32,7 +34,7 @@ const bitcoin = (icon: string) => ({
     name: { type: 'label', props: { text: 'Bitcoin' } },
     price: { type: 'number', props: { value: 97250.4, prefix: '$', decimals: 0 } },
     change: { type: 'delta', props: { value: 2.4 } },
-    chart: { type: 'sparkline', props: { points: [94100, 95200, 94800, 96100, 95800, 97250] } },
+    chart: { type: 'sparkline', props: { points: [94100, 95200, 94800, 96100, 95800, 97250], fill: true, dot: true } },
   },
 });
 
@@ -52,7 +54,7 @@ await pause(2500);
 say('fredo_save_module: Bitcoin');
 await call('fredo_save_module', { name: 'Bitcoin', icon: 'bitcoin', view: bitcoin('bitcoin') });
 
-say('fredo_save_module: three more apps');
+say('fredo_save_module: five more apps, one per kind');
 await call('fredo_save_module', {
   name: 'Clima', icon: 'cloud-rain',
   view: {
@@ -71,32 +73,52 @@ await call('fredo_save_module', {
   view: {
     root: 'm',
     elements: {
-      m: { type: 'stack', children: ['l', 'li'] },
+      m: { type: 'stack', props: { gap: 'sm' }, children: ['l', 'li'] },
       l: { type: 'label', props: { text: 'Hoy' } },
       li: { type: 'list', children: ['a', 'b', 'c'] },
-      a: { type: 'text', props: { text: '10:00 Daily' } },
-      b: { type: 'text', props: { text: '12:30 Almuerzo con el equipo de producto' } },
-      c: { type: 'text', props: { text: '16:00 Revisión de diseño' } },
+      a: { type: 'row', props: { title: 'Daily', subtitle: 'Meet · 15 min', icon: 'video', trailing: '10:00' } },
+      b: { type: 'row', props: { title: 'Almuerzo con producto', subtitle: 'Cocina', icon: 'utensils', trailing: '12:30' } },
+      c: { type: 'row', props: { title: 'Revisión de diseño', subtitle: 'Sala 2', icon: 'pen-tool', trailing: '16:00' } },
     },
   },
 });
 await call('fredo_save_module', {
-  name: 'Deploys', monogram: 'DP',
+  name: 'Mensajes', icon: 'message-circle', mood: 'curious',
   view: {
-    root: 'r',
+    root: 'm',
     elements: {
-      r: { type: 'ring', props: { hub: true }, children: ['c', 'a', 'b', 'd', 'e'] },
-      c: { type: 'center', children: ['n', 'x'] },
-      n: { type: 'number', props: { value: 3, size: 'md' } },
-      x: { type: 'label', props: { text: 'en curso' } },
-      a: { type: 'tag', props: { text: 'web', tone: 'good' } },
-      b: { type: 'tag', props: { text: 'api', tone: 'good' } },
-      d: { type: 'tag', props: { text: 'jobs', tone: 'bad' } },
-      e: { type: 'tag', props: { text: 'docs' } },
+      m: { type: 'stack', props: { gap: 'sm' }, children: ['l', 'li'] },
+      l: { type: 'label', props: { text: '2 sin leer' } },
+      li: { type: 'list', children: ['a', 'b', 'c'] },
+      a: { type: 'row', props: { title: 'Ana', subtitle: '¿Revisás mi PR?', monogram: 'AN', trailing: '9:41', unread: true } },
+      b: { type: 'row', props: { title: 'Equipo web', subtitle: 'Deploy listo', monogram: 'EW', trailing: '9:12', unread: true } },
+      c: { type: 'row', props: { title: 'Leo', subtitle: 'Gracias!', monogram: 'LE', trailing: 'ayer' } },
+    },
+  },
+});
+await call('fredo_save_module', {
+  name: 'Resumen', icon: 'sparkles',
+  view: {
+    root: 'p',
+    elements: {
+      p: { type: 'panel', props: { title: 'Resumen', icon: 'sparkles', items: ['3 PRs para revisar', 'Deploy de web en verde', 'Daily en 20 minutos'] } },
+    },
+  },
+});
+await call('fredo_save_module', {
+  name: 'Música', icon: 'music', mood: 'content',
+  view: {
+    root: 'm',
+    elements: {
+      m: { type: 'center', children: ['i', 't', 's', 'b'] },
+      i: { type: 'icon', props: { name: 'headphones', tone: 'info' } },
+      t: { type: 'title', props: { text: 'Lo-fi para programar' } },
+      s: { type: 'text', props: { text: 'Playlist · 42 min' } },
+      b: { type: 'buttons', props: { items: [{ icon: 'skip-back' }, { icon: 'play', tone: 'info' }, { icon: 'skip-forward' }] } },
     },
   },
 });
 
 await call('fredo_clear', {});
-say('Done. On the virtual robot: swipe up from the face (or press ↑) for the dial; drag around to turn it, tap an app to open it; hold or swipe down to go back.');
+say('Done. On the virtual robot: swipe up from the face (or press ↑) for the dial; drag around to turn it, tap an app to open it; swipe sideways (or ← →) for the next app; hold or swipe down to go back.');
 await client.close();

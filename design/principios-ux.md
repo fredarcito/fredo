@@ -72,6 +72,20 @@ resalten los ojos y para aprovechar el OLED:
 - Cabeza: grafito casi negro (`#0E141B` → `#0B1016`), no azulada.
 - Borde de la cabeza: muy sutil (`#17232D` al 60 %), solo para insinuar la forma.
 
-Pendiente de decidir: puntos de página y deslizamiento lateral entre apps;
-estados del asistente en la cabeza chica (escuchando, pensando, aviso); el
-tamaño final del círculo y de las letras, probado en la placa.
+## Tipos de apps (provisorio)
+
+Una app es una sola pantalla con un dato principal. Los tipos que ya hay:
+
+- **Valor:** ícono, etiqueta, número grande, cambio y gráfico con área (Bitcoin, Clima).
+- **Filas:** hasta 3 filas con ícono o monograma, título y subtítulo, un valor o
+  un cambio a la derecha y un punto cian de "no leído" (Agenda, Mensajes, Mercados).
+- **Panel:** un título y hasta 3 viñetas de una línea (Resumen, avisos).
+- **Controles:** título, detalle y hasta 3 botones redondos de ícono (Música).
+
+Las superficies son negras con el borde tenue de la cabeza. Con una app
+abierta, deslizar de costado pasa a la app vecina; los puntos de página abajo
+dicen dónde estás.
+
+Pendiente de decidir: estados del asistente en la cabeza chica (escuchando,
+pensando, aviso); el tamaño final de la cabeza y de las letras, probado en la
+placa.
