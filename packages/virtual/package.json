@@ -1,0 +1,17 @@
+{
+  "name": "@fredo/virtual",
+  "version": "0.1.0",
+  "description": "Fredo's virtual robot: the face in a browser tab, driven by the hub.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@fredo/face": "0.1.0",
+    "@fredo/protocol": "0.1.0",
+    "partysocket": "^1.3.0"
+  }
+}

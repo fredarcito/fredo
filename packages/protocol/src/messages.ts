@@ -116,22 +116,20 @@ export type Message<T extends MessageType> = z.output<(typeof MESSAGES)[T]>;
 
 // ── Hub → robot ───────────────────────────────────────────────────────────────
 
-const command = <T extends MessageType>(type: T) =>
-  (MESSAGES[type] as (typeof MESSAGES)[T]).extend({
-    type: z.literal(type),
-    id: text.describe('Message id. For ask and cancel, the ask id.'),
-  });
+const envelope = {
+  id: text.describe('Message id. For ask and cancel, the ask id.'),
+};
 
 export const RobotCommand = z.discriminatedUnion('type', [
-  command('show'),
-  command('ask'),
-  command('ring'),
-  command('list'),
-  command('record'),
-  command('focus'),
-  command('face'),
-  command('clear'),
-  command('cancel'),
+  ShowMessage.extend({ type: z.literal('show'), ...envelope }),
+  AskMessage.extend({ type: z.literal('ask'), ...envelope }),
+  RingMessage.extend({ type: z.literal('ring'), ...envelope }),
+  ListMessage.extend({ type: z.literal('list'), ...envelope }),
+  RecordMessage.extend({ type: z.literal('record'), ...envelope }),
+  FocusMessage.extend({ type: z.literal('focus'), ...envelope }),
+  FaceMessage.extend({ type: z.literal('face'), ...envelope }),
+  ClearMessage.extend({ type: z.literal('clear'), ...envelope }),
+  CancelMessage.extend({ type: z.literal('cancel'), ...envelope }),
 ]);
 export type RobotCommand = z.output<typeof RobotCommand>;
 export type RobotCommandOf<T extends MessageType> = Extract<RobotCommand, { type: T }>;

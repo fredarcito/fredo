@@ -1,1 +1,1 @@
-# @fredo/virtual — the virtual robot in the browser: the face connected to the hub, behaving like the board. Step 2.
+Fredo's virtual robot: the face in a browser tab, driven by the hub over WebSocket. Behaves like the board.

@@ -1,0 +1,154 @@
+// The virtual robot's behavior: turns hub commands into Face calls, runs the
+// robot-side timers (show duration, recording clock, focus countdown) and sends
+// answers back. Same rules as the board: CLAUDE.md, "Comportamiento del contrato".
+
+import type { Face } from '@fredo/face';
+import type { RobotCommand, RobotEvent } from '@fredo/protocol';
+
+/** The part of Face the robot drives (a fake in tests). */
+export type FaceLike = Pick<Face, 'show' | 'update' | 'react' | 'setConnected'>;
+
+const TICK_MS = 1000;
+
+export class VirtualRobot {
+  private readonly face: FaceLike;
+  private readonly send: (event: RobotEvent) => void;
+  private current: { type: RobotCommand['type']; id: string } | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private ticker: ReturnType<typeof setInterval> | undefined;
+  private readonly reactionMs: number;
+  private hold: ReturnType<typeof setTimeout> | undefined;
+  private held: RobotCommand[] = [];
+
+  /**
+   * @param reactionMs How long the answer reaction lasts (squash + react hold
+   *   from face.json). Commands that arrive meanwhile wait, so the reaction is seen.
+   */
+  constructor(face: FaceLike, send: (event: RobotEvent) => void, reactionMs = 0) {
+    this.face = face;
+    this.send = send;
+    this.reactionMs = reactionMs;
+  }
+
+  /** What is on screen (type and id of the last command), or null when resting. */
+  get showing(): { type: RobotCommand['type']; id: string } | null {
+    return this.current;
+  }
+
+  handle(cmd: RobotCommand): void {
+    if (this.hold !== undefined) {
+      this.held.push(cmd);
+      return;
+    }
+    if (cmd.type === 'cancel') {
+      // The ask was answered elsewhere, timed out or withdrawn: close it without reacting.
+      if (this.current?.type === 'ask' && this.current.id === cmd.id) this.rest();
+      return;
+    }
+    const same = this.current?.type === cmd.type;
+    this.stopTimers();
+    this.current = { type: cmd.type, id: cmd.id };
+
+    switch (cmd.type) {
+      case 'show':
+        this.face.show('card', { title: cmd.title, ...(cmd.subtitle !== undefined && { subtitle: cmd.subtitle }) });
+        if (cmd.duration !== null) this.timer = setTimeout(() => this.rest(), cmd.duration);
+        return;
+      case 'ask':
+        this.face.show('ask', {
+          title: cmd.title,
+          ...(cmd.label !== undefined && { label: cmd.label }),
+          ...(cmd.detail !== undefined && { detail: cmd.detail }),
+        });
+        return;
+      case 'ring': {
+        const props = { value: cmd.value, ...(cmd.label !== undefined && { label: cmd.label }) };
+        if (same) this.face.update('ring', props);
+        else this.face.show('ring', props);
+        return;
+      }
+      case 'list': {
+        const items = cmd.items.map(({ time, label, dim }) => ({ time, label, ...(dim !== undefined && { dim }) }));
+        const props = { title: cmd.title, items };
+        if (same) this.face.update('list', props);
+        else this.face.show('list', props);
+        return;
+      }
+      case 'record': {
+        if (cmd.action === 'stop') return this.rest();
+        let elapsed = 0;
+        this.face.show('rec', { elapsed });
+        this.ticker = setInterval(() => this.face.update('rec', { elapsed: ++elapsed }), TICK_MS);
+        return;
+      }
+      case 'focus': {
+        let remaining = cmd.seconds;
+        const props = { remaining, ...(cmd.label !== undefined && { label: cmd.label }) };
+        if (same) this.face.update('focus', props);
+        else this.face.show('focus', props);
+        this.ticker = setInterval(() => {
+          remaining = Math.max(0, remaining - 1);
+          this.face.update('focus', { remaining });
+          if (remaining === 0) clearInterval(this.ticker);
+        }, TICK_MS);
+        return;
+      }
+      case 'face':
+        if (cmd.back !== undefined) this.face.react(cmd.emotion, cmd.back, ...(cmd.ms !== undefined ? [cmd.ms] : []));
+        else this.face.show(cmd.emotion);
+        return;
+      case 'clear':
+        return this.rest();
+    }
+  }
+
+  /** A tap on the screen closes a `show` card. */
+  tap(): void {
+    if (this.current?.type === 'show') this.rest();
+  }
+
+  /** The Face's ask buttons were pressed (the Face reacts by itself). */
+  answer(approved: boolean): void {
+    if (this.current?.type !== 'ask') return;
+    this.send({ type: 'answer', id: this.current.id, approved });
+    this.current = null;
+    if (this.reactionMs > 0) {
+      this.hold = setTimeout(() => {
+        this.hold = undefined;
+        for (const cmd of this.held.splice(0)) this.handle(cmd);
+      }, this.reactionMs);
+    }
+  }
+
+  /** Link to the hub lost or recovered. */
+  setConnected(connected: boolean): void {
+    this.releaseHold();
+    this.stopTimers();
+    this.current = null;
+    this.face.setConnected(connected);
+  }
+
+  destroy(): void {
+    this.releaseHold();
+    this.stopTimers();
+  }
+
+  private releaseHold(): void {
+    clearTimeout(this.hold);
+    this.hold = undefined;
+    this.held = [];
+  }
+
+  private rest(): void {
+    this.stopTimers();
+    this.current = null;
+    this.face.show('neutral');
+  }
+
+  private stopTimers(): void {
+    clearTimeout(this.timer);
+    clearInterval(this.ticker);
+    this.timer = undefined;
+    this.ticker = undefined;
+  }
+}

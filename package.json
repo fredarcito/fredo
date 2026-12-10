@@ -5,14 +5,20 @@
   "workspaces": [
     "packages/face",
     "packages/protocol",
-    "packages/hub"
+    "packages/hub",
+    "packages/virtual"
   ],
   "scripts": {
     "demo": "npm run demo -w @fredo/face",
+    "virtual": "concurrently -k -n hub,virtual -c cyan,magenta \"npm start -w @fredo/hub\" \"npm run dev -w @fredo/virtual\"",
+    "hub": "npm start -w @fredo/hub",
     "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "engines": {
     "node": ">=22.6"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
   }
 }

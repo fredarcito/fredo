@@ -11,7 +11,7 @@ progress, lists, recording and focus mode.
 | --- | --- |
 | `packages/face` | Face spec (`spec/face.json`) + TypeScript engine (compute, DOM renderer, `Face`, demo) |
 | `packages/protocol` | Message contract: zod schemas, TypeScript types and JSON Schema (`schema/protocol.json`) |
-| `packages/virtual` | Virtual robot in the browser (planned) |
+| `packages/virtual` | Virtual robot: the face in a browser tab, driven by the hub |
 | `packages/hub` | Local Node service: HTTP API for callers, WebSocket for robots |
 | `packages/sdk` | `@fredo/sdk` TypeScript client (planned) |
 | `packages/mcp` | MCP server (planned) |
@@ -31,6 +31,31 @@ people is localized: English (`en`) and Spanish (`es`).
 ```sh
 npm install
 npm run demo         # face demo with the prototype's controls
+npm run virtual      # hub (http://127.0.0.1:7777) + virtual robot (http://localhost:5174)
+npm run hub          # hub only
 npm test             # unit tests (vitest)
 npm run typecheck
 ```
+
+## Try the virtual robot
+
+Run `npm run virtual`; a browser tab opens with Fredo (sleepy and dimmed until it
+connects). Then, from another terminal:
+
+```sh
+H='content-type: application/json'
+curl -X POST localhost:7777/show  -H "$H" -d '{"title":"Build listo","subtitle":"main · hace 2 min"}'
+curl -X POST localhost:7777/ask   -H "$H" -d '{"label":"CLAUDE CODE","title":"¿Aprobar?","detail":"npm run deploy"}'
+# → waits for a tap: {"id":"…","approved":true}  (or approved: null, reason: "timeout" after 120 s)
+curl -X POST localhost:7777/ring  -H "$H" -d '{"value":0.68,"label":"tokens de hoy"}'
+curl -X POST localhost:7777/list  -H "$H" -d '{"title":"Hoy","items":[{"time":"10:00","label":"Daily"},{"time":"12:30","label":"Almuerzo","dim":true}]}'
+curl -X POST localhost:7777/record -H "$H" -d '{"action":"start"}'
+curl -X POST localhost:7777/focus -H "$H" -d '{"seconds":1500,"label":"Deep work"}'
+curl -X POST localhost:7777/face  -H "$H" -d '{"emotion":"happy","back":"neutral"}'
+curl -X POST localhost:7777/clear -H "$H" -d '{}'
+curl -X POST localhost:7777/cancel -H "$H" -d '{"id":"<ask id>"}'
+```
+
+The hub only listens on 127.0.0.1 and has no authentication yet. Message shapes:
+`packages/protocol` (`schema/protocol.json`). Behavior rules: `CLAUDE.md`,
+"Comportamiento del contrato". Open the robot with `?lang=en|es` or `?hub=ws://…/ws`.
