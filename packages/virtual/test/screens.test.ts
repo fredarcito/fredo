@@ -1,4 +1,4 @@
-import { MESSAGES, RobotCommand, type MessageInput, type MessageType, type RobotEvent } from '@fredo/protocol';
+import { MESSAGES, RobotCommand, type InboxItem, type MessageInput, type MessageType, type RobotEvent } from '@fredo/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VirtualRobot, type FaceLike, type ScreensLike } from '../src/robot.ts';
 import type { AppLike, Screen } from '../src/ui/shell.ts';
@@ -33,12 +33,34 @@ class FakeScreens implements ScreensLike {
   setStatus(state: string) {
     if (this.statuses.at(-1) !== state) this.statuses.push(state);
   }
+  badge: [number, boolean] = [0, false];
+  setInbox(count: number, urgent: boolean) {
+    this.badge = [count, urgent];
+  }
+  lists: string[][] = [];
+  showInbox(items: InboxItem[]) {
+    this.lists.push(items.map(i => i.id));
+    this.current = 'inbox';
+  }
+  app = -1;
+  appOnScreen() {
+    return this.current === 'app' ? this.app : -1;
+  }
+  reopened: number[] = [];
+  reopenApp(i: number) {
+    this.reopened.push(i);
+    this.current = 'app';
+  }
 }
 
 let n = 0;
 const cmd = <T extends MessageType>(type: T, body: MessageInput<T>) =>
   RobotCommand.parse({ ...MESSAGES[type].parse(body), type, id: `m${++n}` });
 const view = { root: 't', elements: { t: { type: 'title', props: { text: 'BTC' } } } };
+const item = (id: string, kind: 'show' | 'ask' = 'show', over: Partial<InboxItem> = {}): InboxItem => ({
+  id, kind, title: kind === 'ask' ? '¿Aprobar?' : 'Build listo', source: 'claude-code:s1', at: '2026-12-10T20:00:00.000Z', priority: false, ...over,
+});
+const mailbox = (...items: InboxItem[]) => RobotCommand.parse({ type: 'inbox', id: `i${++n}`, items });
 const now = new Date().toISOString();
 const modules = RobotCommand.parse({ type: 'modules', id: 'mods', modules: [{ id: 'btc', name: 'Bitcoin', view, createdAt: now, updatedAt: now }] });
 
@@ -69,7 +91,9 @@ describe('VirtualRobot screens (experimental)', () => {
   });
 
   it('applies modules even while an answer reaction holds the screen', () => {
-    robot.handle(cmd('ask', { title: '¿Ok?' }));
+    robot.handle(mailbox(item('q1', 'ask')));
+    robot.tap();
+    robot.openItem('q1');
     robot.answer(true);
     expect(robot.resting).toBe(false);
     robot.handle(modules);
@@ -83,9 +107,9 @@ describe('VirtualRobot screens (experimental)', () => {
     expect(robot.resting).toBe(false);
     vi.advanceTimersByTime(600_000);
     expect(screens.current).toBe('view');
-    robot.handle(cmd('show', { title: 'Build listo' }));
+    robot.handle(cmd('ring', { value: 0.5 }));
     expect(screens.current).toBe('face');
-    expect(face.calls.at(-1)).toEqual(['show', 'card', { title: 'Build listo' }]);
+    expect(face.calls.at(-1)).toEqual(['show', 'ring', { value: 0.5 }]);
   });
 
   it("shows the view's mood: the agent's, or one read from its deltas", () => {
@@ -134,7 +158,7 @@ describe('VirtualRobot screens (experimental)', () => {
     robot.handle(cmd('face', { emotion: 'happy' }));
     expect(screens.current).toBe('face');
     screens.current = 'app';
-    robot.handle(cmd('ask', { title: '¿Ok?' }));
+    robot.handle(cmd('ring', { value: 0.2 }));
     expect(screens.current).toBe('face');
   });
 
@@ -152,9 +176,9 @@ describe('VirtualRobot status (experimental)', () => {
   it('draws the status on the head, hides it behind a component and brings it back', () => {
     robot.handle(status('thinking'));
     expect(screens.statuses.at(-1)).toBe('thinking');
-    robot.handle(cmd('show', { title: 'Build listo' }));
+    robot.handle(cmd('ring', { value: 0.5 }));
     expect(screens.statuses.at(-1)).toBe('idle');
-    robot.tap(); // closes the card
+    robot.handle(cmd('clear', {}));
     expect(screens.statuses.at(-1)).toBe('thinking');
     robot.handle(cmd('view', { view }));
     expect(screens.statuses.at(-1)).toBe('thinking'); // a view leaves the head in sight
@@ -165,7 +189,7 @@ describe('VirtualRobot status (experimental)', () => {
     robot.handle(status('answering'));
     expect(face.calls.at(-1)).toEqual(['react', 'happy', 'neutral']);
     expect(screens.statuses.at(-1)).toBe('idle');
-    robot.handle(cmd('ask', { title: '¿Aprobar?' }));
+    robot.handle(cmd('ring', { value: 0.5 }));
     const before = face.calls.length;
     robot.handle(status('answering'));
     expect(face.calls.length).toBe(before);
@@ -184,5 +208,113 @@ describe('VirtualRobot status (experimental)', () => {
     robot.handle(status('listening'));
     robot.setConnected(false);
     expect(screens.statuses.at(-1)).toBe('idle');
+  });
+});
+
+describe('VirtualRobot mailbox', () => {
+  const reacts = () => face.calls.filter(c => c[0] === 'react');
+
+  it('never puts a card on screen by itself: a badge, and a puppy reaction when it arrives', () => {
+    robot.handle(mailbox(item('c1')));
+    expect(screens.badge).toEqual([1, false]);
+    expect(robot.showing).toBeNull();
+    expect(screens.current).toBe('face');
+    expect(reacts()).toEqual([['react', 'starry', 'neutral']]);
+    robot.handle(mailbox(item('c1'))); // nothing new: no reaction
+    expect(reacts()).toHaveLength(1);
+  });
+
+  it('opens the mailbox with a tap, a card from it, and drops the card once read', () => {
+    robot.handle(mailbox(item('c1'), item('c2')));
+    robot.tap();
+    expect(screens.lists).toEqual([['c1', 'c2']]);
+    expect(robot.reading).toBe(true);
+    robot.openItem('c1');
+    expect(face.calls.at(-1)).toEqual(['show', 'card', { title: 'Build listo' }]);
+    robot.tap();
+    expect(sent).toEqual([{ type: 'dismiss', id: 'c1' }]);
+    expect(screens.lists.at(-1)).toEqual(['c2']); // back to the rest of the mailbox
+    robot.openItem('c2');
+    robot.tap();
+    expect(robot.reading).toBe(false);
+    expect(screens.current).toBe('face');
+    expect(face.calls.at(-1)).toEqual(['show', 'neutral']);
+  });
+
+  it('answers a question from the mailbox and lets the reaction play before what waited', () => {
+    robot.handle(mailbox(item('q1', 'ask', { label: 'CLAUDE CODE', detail: 'npm test' })));
+    robot.tap();
+    robot.openItem('q1');
+    expect(face.calls.at(-1)).toEqual(['show', 'ask', { title: '¿Aprobar?', label: 'CLAUDE CODE', detail: 'npm test' }]);
+    robot.handle(cmd('ring', { value: 0.6 })); // waits: the mailbox is open
+    robot.answer(true);
+    expect(sent).toEqual([{ type: 'answer', id: 'q1', approved: true }]);
+    robot.answer(false);
+    expect(sent).toHaveLength(1);
+    vi.advanceTimersByTime(1539);
+    expect(face.calls.some(c => c[1] === 'ring')).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(face.calls.slice(-2)).toEqual([['show', 'neutral'], ['show', 'ring', { value: 0.6 }]]);
+  });
+
+  it('brings back the view that was on screen when the mailbox closes', () => {
+    robot.handle(cmd('view', { view, mood: 'playful' }));
+    robot.handle(mailbox(item('c1')));
+    robot.headTap();
+    expect(screens.current).toBe('inbox');
+    robot.closeInbox();
+    expect(screens.views).toEqual([view, view]);
+    expect(face.calls.at(-1)).toEqual(['show', 'playful']);
+    expect(robot.showing?.type).toBe('view');
+  });
+
+  it('brings back the app that was open', () => {
+    robot.handle(mailbox(item('c1')));
+    screens.current = 'app';
+    screens.app = 2;
+    robot.headTap();
+    robot.closeInbox();
+    expect(screens.reopened).toEqual([2]);
+  });
+
+  it('closes a question answered elsewhere without reacting', () => {
+    robot.handle(mailbox(item('q1', 'ask'), item('c1')));
+    robot.tap();
+    robot.openItem('q1');
+    const before = reacts().length;
+    robot.handle(mailbox(item('c1')));
+    expect(robot.showing).toBeNull();
+    expect(screens.lists.at(-1)).toEqual(['c1']);
+    expect(reacts()).toHaveLength(before);
+  });
+
+  it('keeps calling while a question waits; cards calm down after a few reminders', () => {
+    robot.handle(mailbox(item('c1')));
+    vi.advanceTimersByTime(20_000 * 6);
+    expect(reacts().map(c => c[1])).toEqual(['starry', 'happy', 'happy', 'happy']);
+    robot.handle(mailbox(item('q1', 'ask'), item('c1')));
+    face.calls = [];
+    vi.advanceTimersByTime(12_000 * 5);
+    expect(reacts().map(c => c[1])).toEqual(['surprised', 'surprised', 'surprised', 'surprised', 'surprised']);
+    expect(screens.badge).toEqual([2, true]);
+  });
+
+  it('does not call for attention behind a component or while reading', () => {
+    robot.handle(cmd('focus', { seconds: 600 }));
+    robot.handle(mailbox(item('q1', 'ask')));
+    vi.advanceTimersByTime(60_000);
+    expect(reacts()).toEqual([]);
+  });
+
+  it('marks a source "always first"', () => {
+    robot.handle(mailbox(item('c1', 'show', { source: 'deploy-bot' })));
+    robot.togglePriority('c1');
+    expect(sent).toEqual([{ type: 'priority', source: 'deploy-bot', on: true }]);
+  });
+
+  it('empties the badge while offline', () => {
+    robot.handle(mailbox(item('c1')));
+    robot.setConnected(false);
+    expect(screens.badge).toEqual([0, false]);
   });
 });

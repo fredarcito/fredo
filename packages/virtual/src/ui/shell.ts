@@ -7,16 +7,22 @@
 //     └──── swipe down (from an app or a view) ──┘
 //   app ── swipe left / right ──▶ the next / previous app (page dots below)
 //
+// The mailbox: a tap on the head (the face, or the small head above an app or
+// a view) opens it as a list, a few rows per page (swipe sideways for more).
+// A tap on a row opens the item on the face; a long press on a row marks its
+// source "always first"; swipe down or a long press elsewhere closes it.
+//
 // The face shrinks to the middle of the dial; views open from the eyes and
 // close back into them. Styles and timings: PROVISORIO (tokens.ts).
 
 import { defaultSpec, headPath, type Emotion } from '@fredo/face';
+import type { InboxItem } from '@fredo/protocol';
 import { angleAt, itemAngle, itemLook, pointAt, selectedIndex, slotDeg } from './dial-math.ts';
 import { viewMood } from './mood.ts';
 import { css, fitToCircle, iconSvg, monogram, renderView, type ViewLike } from './render.ts';
 import { TOKENS } from './tokens.ts';
 
-export type Screen = 'face' | 'dial' | 'app' | 'view';
+export type Screen = 'face' | 'dial' | 'app' | 'view' | 'inbox';
 
 /** A saved module, as the dial needs it. */
 export interface AppLike {
@@ -69,6 +75,14 @@ export interface ShellOptions {
   onScreen?: (screen: Screen) => void;
   /** The face, to set its mood for an app and point its eyes at the content. */
   face?: FaceHooks;
+  /** A tap on the small head above an app or a view (opens the mailbox). */
+  onHeadTap?: () => void;
+  /** A tap on a mailbox row. */
+  onOpenItem?: (id: string) => void;
+  /** A long press on a mailbox row. */
+  onTogglePriority?: (id: string) => void;
+  /** The person left the mailbox (swipe down, long press, Escape). */
+  onCloseInbox?: () => void;
 }
 
 const T = TOKENS;
@@ -100,6 +114,10 @@ function statusRules(k: number): string {
     `.${EYES_ONLY} [data-fredo-status] [data-state="thinking"] path { stroke-width: ${(S.thinking.px / small).toFixed(2)}px; }`,
     `.${EYES_ONLY} [data-fredo-status] [data-boost] { transform: scale(${S.smallBoost}); }`,
     `[data-fredo-status] [data-boost] { transform-box: fill-box; transform-origin: center; transition: transform ${T.motion.openMs}ms ${T.motion.spring}; }`,
+    // The mailbox badge: the count where the alert dot goes; it blinks while a question waits.
+    `[data-fredo-badge] { opacity: 0; transition: opacity ${S.fadeMs}ms ${T.motion.ease}; }`,
+    `[data-fredo-badge][data-on] { opacity: 1; }`,
+    `[data-fredo-badge][data-urgent] circle { animation: fredo-status-blink ${S.alert.ms}ms ease-in-out infinite; }`,
     `@media (prefers-reduced-motion: reduce) { [data-fredo-status] * { animation: none !important; } }`,
   ].join('\n');
 }
@@ -132,6 +150,10 @@ export class Shell {
   private readonly podArc: SVGPathElement;
   private readonly dots: HTMLElement;
   private readonly statusLayer: SVGSVGElement;
+  private readonly badge: SVGGElement;
+  private readonly badgeText: SVGTextElement;
+  private inboxItems: InboxItem[] = [];
+  private inboxPage = 0;
   private appIndex = -1;
   private screen: Screen = 'face';
   private apps: AppLike[] = [];
@@ -140,6 +162,8 @@ export class Shell {
   private snapFrame: number | null = null;
   private press: {
     id: number; x: number; y: number; moved: boolean; angle: number; startRotation: number; timer: ReturnType<typeof setTimeout>;
+    /** The mailbox row under the finger, if any. */
+    row: string | null;
   } | null = null;
   private closeTimer: ReturnType<typeof setTimeout> | undefined;
   private readTimers: ReturnType<typeof setTimeout>[] = [];
@@ -165,6 +189,7 @@ export class Shell {
     });
     this.podArc = this.buildPod(k);
     this.statusLayer = this.buildStatus();
+    [this.badge, this.badgeText] = this.buildBadge();
 
     const layer = (z: number) => {
       const e = document.createElement('div');
@@ -278,8 +303,10 @@ export class Shell {
 
   private showDots(): void {
     const D = T.view.dots;
-    const n = Math.min(this.apps.length, D.max);
-    if (this.screen !== 'app' || n < 2) {
+    const inbox = this.screen === 'inbox';
+    const n = Math.min(inbox ? this.inboxPages() : this.apps.length, D.max);
+    const at = inbox ? this.inboxPage : this.appIndex;
+    if ((this.screen !== 'app' && !inbox) || n < 2) {
       css(this.dots, { opacity: '0' });
       this.dots.replaceChildren();
       return;
@@ -291,7 +318,7 @@ export class Shell {
     });
     for (let k = 0; k < n; k++) {
       const dot = document.createElement('div');
-      const on = k === Math.min(this.appIndex, n - 1);
+      const on = k === Math.min(at, n - 1);
       if (on) dot.dataset.on = '';
       css(dot, { width: `${D.d}px`, height: `${D.d}px`, borderRadius: '50%', background: on ? D.on : D.off });
       row.append(dot);
@@ -306,6 +333,110 @@ export class Shell {
     this.go('view');
     this.showContent(view);
     this.setProgress(progress ?? null);
+  }
+
+  /** The app open now (its index in the dial), or -1. */
+  appOnScreen(): number {
+    return this.screen === 'app' ? this.appIndex : -1;
+  }
+
+  /** Open an app again from any screen (after the mailbox). */
+  reopenApp(i: number): boolean {
+    const app = this.apps[i];
+    if (!app) {
+      this.close();
+      return false;
+    }
+    this.rotation = i;
+    this.layoutDial();
+    this.go('app');
+    this.appIndex = i;
+    this.opts.face?.show(viewMood(app.view, app.mood));
+    this.showContent(app.view);
+    this.setProgress(null);
+    this.showDots();
+    return true;
+  }
+
+  // ── Mailbox ─────────────────────────────────────────────────────────────────
+
+  /** The badge on the head: how many items wait; it blinks while a question waits. */
+  setInbox(count: number, urgent: boolean): void {
+    if (count > 0) this.badge.dataset.on = '';
+    else delete this.badge.dataset.on;
+    if (urgent) this.badge.dataset.urgent = '';
+    else delete this.badge.dataset.urgent;
+    this.badgeText.textContent = count > 99 ? '99+' : String(count);
+  }
+
+  get inboxCount(): number {
+    return this.badge.dataset.on === undefined ? 0 : Number(this.badgeText.textContent?.replace('+', '') ?? 0);
+  }
+
+  /** The mailbox as a list, a page at a time; refreshes in place if it is already open. */
+  showInbox(items: InboxItem[]): void {
+    const already = this.screen === 'inbox';
+    this.inboxItems = items;
+    const pages = this.inboxPages();
+    this.inboxPage = already ? Math.min(this.inboxPage, pages - 1) : 0;
+    this.go('inbox');
+    this.appIndex = -1;
+    this.setProgress(null);
+    if (already && this.viewLayer.firstElementChild) this.replaceContent(this.inboxView());
+    else this.showContent(this.inboxView());
+    this.showDots();
+  }
+
+  private inboxPages(): number {
+    return Math.max(1, Math.ceil(this.inboxItems.length / T.inbox.pageRows));
+  }
+
+  private pageInbox(dir: 1 | -1): boolean {
+    const next = this.inboxPage + dir;
+    if (this.screen !== 'inbox' || next < 0 || next >= this.inboxPages()) return false;
+    this.inboxPage = next;
+    this.showContent(this.inboxView(), dir);
+    this.showDots();
+    return true;
+  }
+
+  /** The items on the page on screen. */
+  private pageItems(): InboxItem[] {
+    const n = T.inbox.pageRows;
+    return this.inboxItems.slice(this.inboxPage * n, this.inboxPage * n + n);
+  }
+
+  /** The page as a view: a small title and one row per item. */
+  private inboxView(): ViewLike {
+    const es = (this.opts.locale ?? 'en').toLowerCase().startsWith('es');
+    const elements: ViewLike['elements'] = {};
+    const rows = this.pageItems().map((item, i) => {
+      const key = `row${i}`;
+      elements[key] = {
+        type: 'row',
+        props: {
+          icon: item.priority ? 'star' : item.kind === 'ask' ? 'circle-help' : 'bell',
+          title: item.title,
+          subtitle: [sourceName(item.source), timeAgo(item.at, es)].filter(Boolean).join(' · '),
+          unread: item.kind === 'ask',
+        },
+      };
+      return key;
+    });
+    const total = this.inboxItems.length;
+    elements.head = { type: 'label', props: { text: `${es ? 'Buzón' : 'Mailbox'} · ${total}` } };
+    elements.rows = { type: 'list', children: rows };
+    elements.main = { type: 'stack', props: { gap: 'sm' }, children: ['head', 'rows'] };
+    return { root: 'main', elements };
+  }
+
+  /** The id of the mailbox row under a point, if any. */
+  private rowAt(target: EventTarget | null): string | null {
+    if (this.screen !== 'inbox') return null;
+    const row = (target as HTMLElement | null)?.closest?.('[data-fredo-type="row"]');
+    if (!row) return null;
+    const rows = [...this.viewLayer.querySelectorAll('[data-fredo-type="row"]')];
+    return this.pageItems()[rows.indexOf(row)]?.id ?? null;
   }
 
   /** The assistant's status on the head (EXPERIMENTAL): idle draws nothing. */
@@ -331,7 +462,7 @@ export class Shell {
     if (was === 'face') return;
     this.go('face');
     this.stopReading();
-    if (was === 'app' || was === 'view') this.opts.face?.gaze(null);
+    if (was === 'app' || was === 'view' || was === 'inbox') this.opts.face?.gaze(null);
     // An app's mood is the shell's; a view's mood is the robot's to undo.
     if (was === 'app') this.opts.face?.show('neutral');
     clearTimeout(this.closeTimer);
@@ -427,6 +558,13 @@ export class Shell {
     });
   }
 
+  /** New content in place, without opening it again from the eyes (a mailbox refresh). */
+  private replaceContent(view: ViewLike): void {
+    const el = renderView(view, this.opts.locale !== undefined ? { locale: this.opts.locale } : {});
+    this.viewLayer.replaceChildren(el);
+    requestAnimationFrame(() => fitToCircle(el));
+  }
+
   /** The face's transform above a view: the eyes centered at TOKENS.view.podY. */
   private miniFace(): string {
     const k = this.opts.size / T.canvas;
@@ -490,6 +628,28 @@ export class Shell {
     svg.append(thinking, listening, alert);
     this.faceHost.append(svg); // over the head, under nothing: it never takes a touch
     return svg;
+  }
+
+  /** The mailbox badge where the alert dot goes, in face units so it follows the head. */
+  private buildBadge(): [SVGGElement, SVGTextElement] {
+    const B = T.inbox.badge;
+    const g = document.createElementNS(SVG, 'g');
+    g.dataset.fredoBadge = '';
+    const boost = document.createElementNS(SVG, 'g');
+    boost.dataset.boost = '';
+    const cx = HEAD.cx + HEAD.w / 2 - B.inset;
+    const cy = HEAD.cy - HEAD.h / 2 + B.inset;
+    const circle = document.createElementNS(SVG, 'circle');
+    for (const [a, v] of Object.entries({ cx, cy, r: B.r, fill: T.status.color })) circle.setAttribute(a, String(v));
+    const text = document.createElementNS(SVG, 'text');
+    for (const [a, v] of Object.entries({
+      x: cx, y: cy, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: B.ink,
+      'font-family': T.font.body, 'font-size': B.font, 'font-weight': 700,
+    })) text.setAttribute(a, String(v));
+    boost.append(circle, text);
+    g.append(boost);
+    this.statusLayer.append(g); // over the alert dot
+    return [g, text];
   }
 
   private buildPod(k: number): SVGPathElement {
@@ -599,6 +759,7 @@ export class Shell {
     this.press = {
       id: e.pointerId, x, y, moved: false, angle: angleAt(x, y, C, C), startRotation: this.rotation,
       timer: setTimeout(() => this.onLongPress(), T.motion.longPressMs),
+      row: this.rowAt(e.target),
     };
   };
 
@@ -635,11 +796,19 @@ export class Shell {
       if (dy < -SWIPE_PX && Math.abs(dy) > Math.abs(dx) && this.openDial()) e.stopPropagation();
       return;
     }
-    if (this.screen === 'app' || this.screen === 'view') {
+    if (this.screen === 'app' || this.screen === 'view' || this.screen === 'inbox') {
       const dx = x - p.x;
       const dy = y - p.y;
       if (dy > SWIPE_PX && dy > Math.abs(dx)) this.back();
-      else if (this.screen === 'app' && Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) this.pageApp(dx < 0 ? 1 : -1);
+      else if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
+        if (this.screen === 'app') this.pageApp(dx < 0 ? 1 : -1);
+        else if (this.screen === 'inbox') this.pageInbox(dx < 0 ? 1 : -1);
+      } else if (!p.moved && this.screen === 'inbox') {
+        if (p.row) this.opts.onOpenItem?.(p.row);
+      } else if (!p.moved && p.y < T.view.contentTop) {
+        // The small head above the content.
+        this.opts.onHeadTap?.();
+      }
       return;
     }
     if (this.screen !== 'dial') return;
@@ -659,14 +828,18 @@ export class Shell {
   };
 
   private onLongPress(): void {
+    const row = this.press?.row ?? null;
     this.press = null;
-    this.back();
+    if (row) this.opts.onTogglePriority?.(row);
+    else this.back();
   }
 
   /** The user goes back to the face (long press, swipe down, Escape). */
   private back(): void {
     const was = this.screen;
     if (was === 'face') return;
+    // The robot brings back what was under the mailbox.
+    if (was === 'inbox' && this.opts.onCloseInbox) return this.opts.onCloseInbox();
     this.close();
     if (was === 'view') this.opts.onDismissView?.();
   }
@@ -680,9 +853,17 @@ export class Shell {
   private onKey = (e: KeyboardEvent): void => {
     const keys: Record<string, () => void> = {
       ArrowUp: () => this.openDial(),
-      ArrowRight: () => (this.screen === 'app' ? this.pageApp(1) : this.screen === 'dial' && this.rotateTo(Math.round(this.rotation) + 1)),
-      ArrowLeft: () => (this.screen === 'app' ? this.pageApp(-1) : this.screen === 'dial' && this.rotateTo(Math.round(this.rotation) - 1)),
-      Enter: () => this.screen === 'dial' && this.openApp(),
+      ArrowRight: () =>
+        this.screen === 'app' ? this.pageApp(1) : this.screen === 'inbox' ? this.pageInbox(1) : this.screen === 'dial' && this.rotateTo(Math.round(this.rotation) + 1),
+      ArrowLeft: () =>
+        this.screen === 'app' ? this.pageApp(-1) : this.screen === 'inbox' ? this.pageInbox(-1) : this.screen === 'dial' && this.rotateTo(Math.round(this.rotation) - 1),
+      Enter: () => {
+        if (this.screen === 'dial') this.openApp();
+        const first = this.pageItems()[0];
+        if (this.screen === 'inbox' && first) this.opts.onOpenItem?.(first.id);
+      },
+      // The mailbox, from the keyboard.
+      i: () => this.screen !== 'inbox' && this.screen !== 'dial' && this.opts.onHeadTap?.(),
       Escape: () => this.back(),
     };
     const run = keys[e.key];
@@ -702,4 +883,21 @@ export function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   if (words.length >= 2) return (words[0]![0]! + words[1]![0]!).toUpperCase();
   return (words[0] ?? '?').slice(0, 2).toUpperCase();
+}
+
+/** "claude-code:sess-1" → "claude-code". */
+export function sourceName(source: string | undefined): string {
+  return (source ?? '').split(':')[0] ?? '';
+}
+
+/** How long ago, short: "ahora", "hace 5 min", "hace 2 h" (or English). */
+export function timeAgo(at: string, es: boolean, now = Date.now()): string {
+  const min = Math.max(0, Math.round((now - Date.parse(at)) / 60_000));
+  if (!Number.isFinite(min)) return '';
+  if (min < 1) return es ? 'ahora' : 'now';
+  if (min < 60) return es ? `hace ${min} min` : `${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return es ? `hace ${h} h` : `${h} h ago`;
+  const d = Math.round(h / 24);
+  return es ? `hace ${d} d` : `${d} d ago`;
 }

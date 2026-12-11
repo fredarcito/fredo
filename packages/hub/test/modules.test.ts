@@ -49,13 +49,14 @@ describe('views (experimental)', () => {
     expect(body.issues[0]).toMatchObject({ path: ['view', 'elements', 'm', 'type'], message: expect.stringMatching(/Unknown type/) });
   });
 
-  it('queues a view behind a pending ask', async () => {
+  it('shows a view at once even with a question waiting in the mailbox', async () => {
     const robot = await connect();
-    void post('/ask', { title: '¿Ok?' });
-    const ask = await robot.next();
-    expect((await (await post('/view', { view })).json())).toMatchObject({ status: 'queued' });
-    robot.answer(ask.id, true);
+    const pending = post('/ask', { id: 'q', title: '¿Ok?' });
+    await robot.waitInbox(items => items.length === 1);
+    expect((await (await post('/view', { view })).json())).toMatchObject({ status: 'shown' });
     expect(await robot.next()).toMatchObject({ type: 'view' });
+    robot.answer('q', true);
+    await pending;
   });
 });
 

@@ -1,7 +1,7 @@
 // Test helpers shared by the packages that talk to the hub (sdk, mcp, hooks):
 // a robot over a real WebSocket that records the commands it receives.
 
-import { PROTOCOL_VERSION, type Module, type RobotCommand, type ScreenCommand, type StatusState } from '@fredo/protocol';
+import { PROTOCOL_VERSION, type InboxItem, type Module, type RobotCommand, type ScreenCommand, type StatusState } from '@fredo/protocol';
 import type { Hub } from './server.ts';
 
 export interface FakeRobot {
@@ -11,11 +11,21 @@ export interface FakeRobot {
   readonly modules: Module[][];
   /** Every combined status received, in order (one on connect, one per change). */
   readonly statuses: StatusState[];
+  /** Every mailbox received, in order (one on connect, one per change). */
+  readonly inboxes: InboxItem[][];
+  /** The latest mailbox. */
+  readonly inbox: InboxItem[];
+  /** Wait until the latest mailbox passes the check. */
+  waitInbox(check: (items: InboxItem[]) => boolean): Promise<InboxItem[]>;
+  /** Read a card: it leaves the mailbox. */
+  dismiss(id: string): void;
+  /** Mark a source "always first" (or not). */
+  priority(source: string, on: boolean): void;
   /** Tap the head while it shows an alert. */
   seen(): void;
   /** The next command received, in order (waits if none yet). */
   next(): Promise<ScreenCommand>;
-  /** Press ✓ or ✗ on an ask. */
+  /** Press ✓ or ✗ on a question from the mailbox. */
   answer(id: string, approved: boolean): void;
   close(): Promise<void>;
 }
@@ -36,32 +46,49 @@ export async function connectFakeRobot(hub: Hub, name = 'test'): Promise<FakeRob
   const received: ScreenCommand[] = [];
   const modules: Module[][] = [];
   const statuses: StatusState[] = [];
+  const inboxes: InboxItem[][] = [];
   const waiters: Array<() => void> = [];
   ws.addEventListener('message', e => {
     const cmd = JSON.parse(String(e.data)) as RobotCommand;
     if (cmd.type === 'modules') modules.push(cmd.modules);
     else if (cmd.type === 'status') statuses.push(cmd.state);
+    else if (cmd.type === 'inbox') inboxes.push(cmd.items);
     else received.push(cmd);
     waiters.splice(0).forEach(w => w());
   });
   await new Promise(r => ws.addEventListener('open', r, { once: true }));
   ws.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, robot: { kind: 'virtual', name } }));
   await waitFor(() => hub.dispatcher.robotCount > before);
-  await waitFor(() => modules.length > 0);
+  await waitFor(() => modules.length > 0 && inboxes.length > 0);
+  const send = (event: unknown) => ws.send(JSON.stringify(event));
   let cursor = 0;
   return {
     received,
     modules,
     statuses,
+    inboxes,
+    get inbox() {
+      return inboxes[inboxes.length - 1] ?? [];
+    },
+    async waitInbox(check) {
+      await waitFor(() => check(inboxes[inboxes.length - 1] ?? []));
+      return inboxes[inboxes.length - 1]!;
+    },
+    dismiss(id) {
+      send({ type: 'dismiss', id });
+    },
+    priority(source, on) {
+      send({ type: 'priority', source, on });
+    },
     seen() {
-      ws.send(JSON.stringify({ type: 'seen' }));
+      send({ type: 'seen' });
     },
     async next() {
       while (received.length <= cursor) await new Promise<void>(r => waiters.push(r));
       return received[cursor++]!;
     },
     answer(id, approved) {
-      ws.send(JSON.stringify({ type: 'answer', id, approved }));
+      send({ type: 'answer', id, approved });
     },
     close() {
       if (ws.readyState === WebSocket.CLOSED) return Promise.resolve();

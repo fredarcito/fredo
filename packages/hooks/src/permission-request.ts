@@ -3,8 +3,12 @@
 // Prints nothing (so Claude Code asks in the terminal as usual) on timeout, no
 // answer, hub down, no robot or any error. Never approves or denies by itself.
 //
+// The question waits at the top of Fredo's mailbox with no time limit (you may
+// be away for a while): it leaves when you answer on Fredo or in the terminal,
+// or when the turn or session ends. Claude Code's own hook timeout must be long
+// for that (settings: "timeout" in seconds).
 // Env: FREDO_URL (hub), FREDO_LANG (en|es; default from LANG),
-//      FREDO_ASK_TIMEOUT_MS (default 120000, the contract default).
+//      FREDO_ASK_TIMEOUT_MS (optional limit; default none).
 
 import { createFredo, FredoError } from '@fredo/sdk';
 import { addPending, removePending } from './pending.ts';

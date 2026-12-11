@@ -134,4 +134,22 @@ export const TOKENS = {
     alert: { r: 9, inset: 30, ms: 1300, low: 0.35 },
     smallBoost: 1.8,
   },
+  /** The mailbox. PROVISORIO: none of this is in design/ yet. */
+  inbox: {
+    /** The badge on the head where the alert dot goes: the count, black on cyan.
+     *  It blinks like the alert (status.alert.ms) while a question waits. */
+    badge: { r: 14, inset: 30, font: 18, ink: '#000000' },
+    /** Rows per page (the catalog's limit for a list). */
+    pageRows: 3,
+    /** Fredo calls for attention like a puppy: a reaction from face.json's
+     *  emotions (squash + react, its own timings) when something arrives, then a
+     *  reminder now and then; cards calm down after `calmAfter` reminders,
+     *  questions keep asking. Only while the head is in sight. */
+    arrive: 'starry',
+    remind: 'happy',
+    askRemind: 'surprised',
+    remindMs: 20_000,
+    askRemindMs: 12_000,
+    calmAfter: 3,
+  },
 } as const;

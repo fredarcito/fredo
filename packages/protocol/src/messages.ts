@@ -9,12 +9,12 @@ import { z } from 'zod';
 export const PROTOCOL_VERSION = 1;
 
 export const DEFAULTS = {
-  /** How long a `show` card stays before going back to neutral. */
-  showDurationMs: 8000,
-  /** How long an `ask` waits for an answer before resolving with `approved: null`. */
-  askTimeoutMs: 120_000,
   /** A thinking or listening status that nobody updates turns itself off after this (EXPERIMENTAL). */
   statusTimeoutMs: 600_000,
+  /** The mailbox keeps at most this many cards (questions do not count; they wait until answered). */
+  inboxMax: 50,
+  /** A card older than this leaves the mailbox by itself. */
+  inboxMaxAgeMs: 86_400_000,
 } as const;
 
 const text = z.string().min(1);
@@ -23,7 +23,7 @@ const source = z
   .min(1)
   .max(64)
   .optional()
-  .describe('Who sends the message (e.g. "claude-code"). Queued messages of the same type and source keep only the last one.');
+  .describe('Who sends the message (e.g. "claude-code"). In the mailbox, a card with the same source and title replaces the older one; the person can mark a source as "always first".');
 const emotion = z.enum(EMOTIONS);
 
 // ── Messages (what callers send) ──────────────────────────────────────────────
@@ -37,9 +37,9 @@ export const ShowMessage = z.object({
     .int()
     .positive()
     .nullable()
-    .default(DEFAULTS.showDurationMs)
-    .describe('ms before going back to neutral; null keeps it until the next message. A tap closes it.'),
-});
+    .optional()
+    .describe('Ignored since the mailbox: a card waits there until the person opens it, and a tap closes it. Kept so older callers still validate.'),
+}).describe('A card. It goes to the mailbox: it never covers the screen; Fredo calls for attention and the person opens it when they want.');
 
 export const AskMessage = z.object({
   source,
@@ -51,9 +51,9 @@ export const AskMessage = z.object({
     .number()
     .int()
     .positive()
-    .default(DEFAULTS.askTimeoutMs)
-    .describe('ms from reception until the ask resolves with approved: null, reason: "timeout".'),
-});
+    .optional()
+    .describe('Optional. ms from reception until the ask resolves with approved: null, reason: "timeout". Default: no limit, it waits in the mailbox until answered or cancelled.'),
+}).describe('A question. It goes to the top of the mailbox and waits there until the person answers on the robot or the caller cancels it.');
 
 export const RingMessage = z.object({
   source,
@@ -180,7 +180,7 @@ export const StatusMessage = z
 
 export const CancelMessage = z.object({
   source,
-  id: text.describe('Id of the ask to withdraw (pending or queued).'),
+  id: text.describe('Id of the ask to withdraw from the mailbox.'),
 });
 
 export const MESSAGES = {
@@ -210,16 +210,34 @@ const envelope = {
   id: text.describe('Message id. For ask and cancel, the ask id.'),
 };
 
+// ── Mailbox ───────────────────────────────────────────────────────────────────
+// Cards (show) and questions (ask) wait in the hub's mailbox; the robot gets the
+// whole mailbox, in order, and opens an item when the person taps it.
+
+export const InboxItem = z.object({
+  id: text,
+  kind: z.enum(['show', 'ask']),
+  source: z.string().optional(),
+  title: text,
+  /** show */
+  subtitle: z.string().optional(),
+  /** ask */
+  label: z.string().optional(),
+  detail: z.string().optional(),
+  /** When it arrived (ISO). */
+  at: z.string(),
+  /** Its source is marked "always first". */
+  priority: z.boolean(),
+});
+export type InboxItem = z.output<typeof InboxItem>;
+
 export const RobotCommand = z.discriminatedUnion('type', [
-  ShowMessage.extend({ type: z.literal('show'), ...envelope }),
-  AskMessage.extend({ type: z.literal('ask'), ...envelope }),
   RingMessage.extend({ type: z.literal('ring'), ...envelope }),
   ListMessage.extend({ type: z.literal('list'), ...envelope }),
   RecordMessage.extend({ type: z.literal('record'), ...envelope }),
   FocusMessage.extend({ type: z.literal('focus'), ...envelope }),
   FaceMessage.extend({ type: z.literal('face'), ...envelope }),
   ClearMessage.extend({ type: z.literal('clear'), ...envelope }),
-  CancelMessage.extend({ type: z.literal('cancel'), ...envelope }),
   ViewMessage.extend({ type: z.literal('view'), ...envelope }),
   z
     .object({ type: z.literal('status'), ...envelope, state: z.enum(STATUS_STATES) })
@@ -227,11 +245,14 @@ export const RobotCommand = z.discriminatedUnion('type', [
   z
     .object({ type: z.literal('modules'), ...envelope, modules: z.array(Module) })
     .describe('EXPERIMENTAL. Every saved module, sent on connect and whenever they change. Not a screen message.'),
+  z
+    .object({ type: z.literal('inbox'), ...envelope, items: z.array(InboxItem) })
+    .describe('The mailbox, in order (questions first, then "always first" sources, then the newest), sent on connect and whenever it changes. Not a screen message.'),
 ]);
 export type RobotCommand = z.output<typeof RobotCommand>;
 export type RobotCommandOf<T extends MessageType> = Extract<RobotCommand, { type: T }>;
-/** Commands that change the screen (everything but the `modules` and `status` syncs). */
-export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' }>;
+/** Commands that change the screen (everything but the `modules`, `status` and `inbox` syncs). */
+export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' }>;
 
 // ── Robot → hub ───────────────────────────────────────────────────────────────
 
@@ -253,7 +274,13 @@ export const AnswerEvent = z.object({
 /** EXPERIMENTAL. The person tapped Fredo's head while it showed an alert. */
 export const SeenEvent = z.object({ type: z.literal('seen') });
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent]);
+/** The person read a card from the mailbox: it leaves the mailbox. */
+export const DismissEvent = z.object({ type: z.literal('dismiss'), id: text });
+
+/** The person marked (or unmarked) a source as "always first" in the mailbox. */
+export const PriorityEvent = z.object({ type: z.literal('priority'), source: z.string(), on: z.boolean() });
+
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────
@@ -267,12 +294,15 @@ export type AskResult = z.output<typeof AskResult>;
 
 export const Delivery = z.object({
   id: text,
-  status: z.enum(['shown', 'queued']).describe('queued: an ask is pending; shown once it is answered.'),
+  status: z.enum(['shown', 'inbox']).describe('inbox: a card waiting in the mailbox. shown: on screen now.'),
 });
 export type Delivery = z.output<typeof Delivery>;
 
 export const CancelResult = z.object({ id: text, cancelled: z.literal(true) });
 export type CancelResult = z.output<typeof CancelResult>;
+
+export const InboxList = z.object({ items: z.array(InboxItem) });
+export type InboxList = z.output<typeof InboxList>;
 
 export const ModuleList = z.object({ modules: z.array(Module) });
 export type ModuleList = z.output<typeof ModuleList>;

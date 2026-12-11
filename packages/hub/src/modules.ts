@@ -15,8 +15,11 @@ export interface ModuleStore {
   remove(id: string): Promise<boolean>;
 }
 
+/** ~/.fredo, or $FREDO_HOME. */
+export const fredoHome = (): string => process.env.FREDO_HOME ?? join(homedir(), '.fredo');
+
 /** ~/.fredo/modules, or $FREDO_HOME/modules. */
-export const defaultModulesDir = (): string => join(process.env.FREDO_HOME ?? join(homedir(), '.fredo'), 'modules');
+export const defaultModulesDir = (): string => join(fredoHome(), 'modules');
 
 const byAge = (a: Module, b: Module) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 

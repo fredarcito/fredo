@@ -44,19 +44,19 @@ describe('@fredo/mcp', () => {
   it('shows a card with the MCP client as source', async () => {
     const r = await connect();
     const res = await client.callTool({ name: 'fredo_show', arguments: { title: 'Build listo' } });
-    expect(textOf(res)).toMatch(/^Shown on Fredo/);
-    expect(await r.next()).toMatchObject({ type: 'show', title: 'Build listo', source: 'claude-code', duration: 8000 });
+    expect(textOf(res)).toMatch(/^In Fredo's mailbox/);
+    expect((await r.waitInbox(items => items.length === 1))[0]).toMatchObject({ kind: 'show', title: 'Build listo', source: 'claude-code' });
   });
 
   it('fredo_ask blocks until the answer and returns it structured, waiting 110 s by default', async () => {
     const r = await connect();
     const pending = client.callTool({ name: 'fredo_ask', arguments: { title: '¿Aprobar?', detail: 'npm run deploy' } });
-    const cmd = await r.next();
-    expect(cmd).toMatchObject({ type: 'ask', timeoutMs: MCP_ASK_TIMEOUT_MS });
+    const [item] = await r.waitInbox(items => items.length === 1);
+    expect(item).toMatchObject({ kind: 'ask', title: '¿Aprobar?' });
     expect(MCP_ASK_TIMEOUT_MS).toBe(110_000);
-    r.answer(cmd.id, true);
+    r.answer(item!.id, true);
     const res = await pending;
-    expect(res.structuredContent).toEqual({ id: cmd.id, approved: true });
+    expect(res.structuredContent).toEqual({ id: item!.id, approved: true });
     expect(textOf(res)).toBe('The user approved on Fredo.');
   });
 
@@ -71,11 +71,10 @@ describe('@fredo/mcp', () => {
     const r = await connect();
     const controller = new AbortController();
     const pending = client.callTool({ name: 'fredo_ask', arguments: { title: 'x' } }, undefined, { signal: controller.signal });
-    await r.next();
+    await r.waitInbox(items => items.length === 1);
     controller.abort();
     await expect(pending).rejects.toThrow();
-    await waitFor(() => hub.dispatcher.pendingAsk === null);
-    expect(await r.next()).toMatchObject({ type: 'cancel' });
+    await r.waitInbox(items => items.length === 0);
   });
 
   it('returns a tool error when no robot is connected or the hub is down', async () => {

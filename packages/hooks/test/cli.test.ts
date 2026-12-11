@@ -58,12 +58,22 @@ const postToolUse = (over: Record<string, unknown> = {}) => ({
   tool_name: INPUT.tool_name, tool_input: INPUT.tool_input, tool_response: { stdout: '' }, tool_use_id: 'toolu_1', ...over,
 });
 
+/** The question at the top of the mailbox (waits for one). */
+const nextAsk = async () => (await robot!.waitInbox(items => items.some(i => i.kind === 'ask'))).find(i => i.kind === 'ask')!;
+
+/** Wait until the question left the mailbox (after having been there). */
+const gone = (id: string) =>
+  waitFor(() => {
+    const from = robot!.inboxes.findIndex(list => list.some(i => i.id === id));
+    return from >= 0 && robot!.inboxes.slice(from).some(list => !list.some(i => i.id === id));
+  });
+
 describe('fredo-permission (process)', () => {
   it('asks on Fredo and prints allow when approved', async () => {
     robot = await connectFakeRobot(hub);
     const { done } = runHook();
-    const cmd = await robot.next();
-    expect(cmd).toMatchObject({ type: 'ask', label: 'CLAUDE CODE', title: '¿Ejecutar?', detail: 'rm -rf node_modules', source: 'claude-code:sess-1', timeoutMs: 120_000 });
+    const cmd = await nextAsk();
+    expect(cmd).toMatchObject({ kind: 'ask', label: 'CLAUDE CODE', title: '¿Ejecutar?', detail: 'rm -rf node_modules', source: 'claude-code:sess-1' });
     robot.answer(cmd.id, true);
     const { code, stdout } = await done;
     expect(code).toBe(0);
@@ -73,7 +83,7 @@ describe('fredo-permission (process)', () => {
   it('prints deny with a message when denied', async () => {
     robot = await connectFakeRobot(hub);
     const { done } = runHook({ FREDO_LANG: 'en' });
-    const cmd = await robot.next();
+    const cmd = await nextAsk();
     expect(cmd).toMatchObject({ title: 'Run?' });
     robot.answer(cmd.id, false);
     expect(JSON.parse((await done).stdout).hookSpecificOutput.decision).toEqual({ behavior: 'deny', message: 'Denied on Fredo.' });
@@ -97,17 +107,16 @@ describe('fredo-permission (process)', () => {
   it('withdraws the question when Claude Code kills the hook', async () => {
     robot = await connectFakeRobot(hub);
     const { child, done }: { child: ChildProcess; done: Promise<{ code: number | null; stdout: string }> } = runHook();
-    const cmd = await robot.next();
+    const cmd = await nextAsk();
     child.kill('SIGTERM');
     expect((await done).stdout).toBe('');
-    expect(await robot.next()).toEqual({ type: 'cancel', id: cmd.id });
-    await waitFor(() => hub.dispatcher.pendingAsk === null);
+    await gone(cmd.id);
   });
 
   it('uses an id derived from the session, tool and input', async () => {
     robot = await connectFakeRobot(hub);
     const { done } = runHook();
-    const cmd = await robot.next();
+    const cmd = await nextAsk();
     expect(cmd.id).toBe(askIdFor(INPUT));
     robot.answer(cmd.id, true);
     await done;
@@ -118,9 +127,9 @@ describe('fredo-withdraw (answered in the terminal)', () => {
   it('withdraws the question once the approved tool ran, and the hook exits with no decision', async () => {
     robot = await connectFakeRobot(hub);
     const { done } = runHook();
-    const cmd = await robot.next();
+    const cmd = await nextAsk();
     expect(await runWithdraw(postToolUse())).toEqual({ code: 0, stdout: '' });
-    expect(await robot.next()).toEqual({ type: 'cancel', id: cmd.id });
+    await gone(cmd.id);
     expect(await done).toEqual({ code: 0, stdout: '' });
     expect(readdirSync(join(stateDir, 'fredo-claude-code', 'sess-1'))).toEqual([]);
   });
@@ -128,19 +137,19 @@ describe('fredo-withdraw (answered in the terminal)', () => {
   it('also on PostToolUseFailure', async () => {
     robot = await connectFakeRobot(hub);
     const { done } = runHook();
-    const cmd = await robot.next();
+    const cmd = await nextAsk();
     await runWithdraw(postToolUse({ hook_event_name: 'PostToolUseFailure', error: 'exit 1' }));
-    expect(await robot.next()).toEqual({ type: 'cancel', id: cmd.id });
+    await gone(cmd.id);
     expect((await done).stdout).toBe('');
   });
 
   it('leaves the question if another tool ran (parallel calls)', async () => {
     robot = await connectFakeRobot(hub);
     const { done } = runHook();
-    const cmd = await robot.next();
+    const cmd = await nextAsk();
     await runWithdraw(postToolUse({ tool_name: 'Read', tool_input: { file_path: '/repo/a.ts' } }));
     await runWithdraw(postToolUse({ session_id: 'other-session' }));
-    expect(hub.dispatcher.pendingAsk).toBe(cmd.id);
+    expect(hub.inbox.list().map(i => i.id)).toEqual([cmd.id]);
     robot.answer(cmd.id, true);
     expect(JSON.parse((await done).stdout).hookSpecificOutput.decision).toEqual({ behavior: 'allow' });
   });
@@ -148,9 +157,9 @@ describe('fredo-withdraw (answered in the terminal)', () => {
   it('withdraws everything open in the session when the turn ends (denied in the terminal)', async () => {
     robot = await connectFakeRobot(hub);
     const { done } = runHook();
-    const cmd = await robot.next();
+    const cmd = await nextAsk();
     await runWithdraw({ session_id: 'sess-1', hook_event_name: 'Stop', stop_hook_active: false });
-    expect(await robot.next()).toEqual({ type: 'cancel', id: cmd.id });
+    await gone(cmd.id);
     expect((await done).stdout).toBe('');
   });
 
@@ -164,12 +173,13 @@ describe('fredo-withdraw (answered in the terminal)', () => {
   it('replaces a stale question for the same request', async () => {
     robot = await connectFakeRobot(hub);
     const first = runHook();
-    const cmd = await robot.next();
+    const cmd = await nextAsk();
     const second = runHook();
-    expect(await robot.next()).toEqual({ type: 'cancel', id: cmd.id });
+    await gone(cmd.id);
     expect((await first.done).stdout).toBe('');
-    const again = await robot.next();
-    expect(again).toMatchObject({ type: 'ask', id: cmd.id });
+    await waitFor(() => robot!.inbox.some(i => i.id === cmd.id));
+    const again = await nextAsk();
+    expect(again).toMatchObject({ kind: 'ask', id: cmd.id });
     robot.answer(again.id, false);
     expect(JSON.parse((await second.done).stdout).hookSpecificOutput.decision.behavior).toBe('deny');
   });

@@ -49,7 +49,7 @@ function failure(err: unknown, what?: string): CallToolResult {
 }
 
 const delivered = (d: Delivery) =>
-  text(d.status === 'shown' ? `Shown on Fredo (id ${d.id}).` : `Queued on Fredo behind a pending question (id ${d.id}).`);
+  text(d.status === 'shown' ? `Shown on Fredo (id ${d.id}).` : `In Fredo's mailbox (id ${d.id}): Fredo calls the user's attention and they open it when they want.`);
 
 export function createFredoMcpServer(options: FredoMcpOptions = {}): McpServer {
   const fredo = options.fredo ?? createFredo(options.url !== undefined ? { url: options.url } : {});
@@ -69,7 +69,7 @@ export function createFredoMcpServer(options: FredoMcpOptions = {}): McpServer {
     {
       title: 'Show a card on Fredo',
       description:
-        "Show a short notification card on the user's desk robot (Fredo). It stays 8 s by default, or until tapped; pass duration: null to keep it. Use for brief status updates (build done, task finished).",
+        "Leave a short notification card in the mailbox of the user's desk robot (Fredo). It never covers the screen: Fredo calls for attention and the user opens it when they want; it waits even if the robot is off. Use for brief status updates (build done, task finished).",
       inputSchema: MESSAGES.show.omit({ source: true }),
     },
     async args => deliver(() => fredo.show({ ...args, source: source() })),
@@ -80,7 +80,7 @@ export function createFredoMcpServer(options: FredoMcpOptions = {}): McpServer {
     {
       title: 'Ask the user on Fredo',
       description:
-        "Ask the user a yes/no question on their desk robot (Fredo) and wait for them to tap approve or deny. Returns approved: true, false, or null (no answer in time, or withdrawn). Treat null as no decision: never as approval.",
+        "Ask the user a yes/no question on their desk robot (Fredo) and wait for them to tap approve or deny. It goes to the top of Fredo's mailbox and Fredo calls for attention. Returns approved: true, false, or null (no answer in time, or withdrawn). Treat null as no decision: never as approval.",
       inputSchema: MESSAGES.ask.omit({ source: true, id: true }).extend({
         timeoutMs: z.number().int().positive().default(MCP_ASK_TIMEOUT_MS).describe('ms to wait for an answer.'),
       }),

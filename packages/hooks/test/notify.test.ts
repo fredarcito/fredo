@@ -86,14 +86,15 @@ describe('fredo-notify (process)', () => {
     await sleep(50);
     expect(robot.statuses.slice(-2)).toEqual(['thinking', 'answering']);
     expect(robot.received).toEqual([]);
+    expect(robot.inbox).toEqual([]);
   });
 
   it('shows "Claude terminó" when a turn ends', async () => {
     robot = await connectFakeRobot(hub);
     await notify(prompt);
     expect(await notify(stop())).toEqual({ code: 0, stdout: '' });
-    expect(await robot.next()).toMatchObject({
-      type: 'show', title: 'Claude terminó', subtitle: 'fredo · Listo. Moví el cliente a sdk.', source: 'claude-code:sess-1', duration: 8000,
+    expect((await robot.waitInbox(items => items.length > 0))[0]).toMatchObject({
+      kind: 'show', title: 'Claude terminó', subtitle: 'fredo · Listo. Moví el cliente a sdk.', source: 'claude-code:sess-1',
     });
   });
 
@@ -106,12 +107,13 @@ describe('fredo-notify (process)', () => {
     await notify(stop({ stop_hook_active: true }));
     await sleep(100);
     expect(robot.received).toEqual([]);
+    expect(robot.inbox).toEqual([]);
   });
 
   it('shows "Claude te pregunta algo" when Claude asks you something', async () => {
     robot = await connectFakeRobot(hub);
     await notify(notification('elicitation_dialog'));
-    expect(await robot.next()).toMatchObject({ type: 'show', title: 'Claude te pregunta algo', subtitle: 'fredo · ¿Qué base de datos uso?' });
+    expect((await robot.waitInbox(items => items.length > 0))[0]).toMatchObject({ kind: 'show', title: 'Claude te pregunta algo', subtitle: 'fredo · ¿Qué base de datos uso?' });
   });
 
   it('ignores permission prompts and the idle reminder', async () => {
@@ -120,6 +122,7 @@ describe('fredo-notify (process)', () => {
     await notify(notification('idle_prompt'));
     await sleep(100);
     expect(robot.received).toEqual([]);
+    expect(robot.inbox).toEqual([]);
   });
 
   it('is silent and exits 0 without a robot, with the hub down or with bad input', async () => {

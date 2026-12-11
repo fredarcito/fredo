@@ -258,3 +258,83 @@ describe('status marks on the head (experimental)', () => {
     s.destroy();
   });
 });
+
+describe('mailbox (screen)', () => {
+  const item = (id: string, kind: 'show' | 'ask' = 'show', over: Record<string, unknown> = {}) => ({
+    id, kind, title: `Aviso ${id}`, source: 'claude-code:s1', at: new Date(Date.now() - 5 * 60_000).toISOString(), priority: false, ...over,
+  });
+  const events: string[] = [];
+  let box: Shell;
+
+  beforeEach(() => {
+    events.length = 0;
+    shell.destroy();
+    document.body.innerHTML = '<div id="face"></div>';
+    box = new Shell({
+      faceHost: document.getElementById('face')!,
+      size: 404,
+      locale: 'es',
+      onOpenItem: id => events.push(`open ${id}`),
+      onTogglePriority: id => events.push(`first ${id}`),
+      onCloseInbox: () => events.push('close'),
+      onHeadTap: () => events.push('head'),
+    });
+    shell = box;
+  });
+  const rows = () => [...document.querySelectorAll('[data-fredo-type="row"]')] as HTMLElement[];
+
+  it('lists a page of items with the source and how long ago, and pages sideways', () => {
+    box.showInbox([item('a', 'ask'), item('b'), item('c', 'show', { priority: true }), item('d')]);
+    expect(box.current).toBe('inbox');
+    expect(rows().map(r => r.textContent)).toEqual([
+      'Aviso aclaude-code · hace 5 min', 'Aviso bclaude-code · hace 5 min', 'Aviso cclaude-code · hace 5 min',
+    ]);
+    expect(rows()[0]!.querySelector('[data-fredo-unread]')).not.toBeNull(); // a question waits
+    expect(document.querySelectorAll('[data-fredo-dots] > div')).toHaveLength(2);
+    box.stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(rows().at(-1)!.textContent).toContain('Aviso d');
+  });
+
+  it('opens an item with a tap, marks its source with a long press, and closes with a swipe down', async () => {
+    box.showInbox([item('a'), item('b')]);
+    const second = rows()[1]!;
+    fire('pointerdown', 202, 250, second);
+    fire('pointerup', 202, 250, second);
+    expect(events).toEqual(['open b']);
+    fire('pointerdown', 202, 250, rows()[0]!);
+    await wait(TOKENS.motion.longPressMs + 50);
+    expect(events).toEqual(['open b', 'first a']);
+    fire('pointerdown', 202, 150);
+    fire('pointermove', 202, 220);
+    fire('pointerup', 202, 260);
+    expect(events.at(-1)).toBe('close');
+  });
+
+  it('opens from the small head above a view, and from the keyboard', () => {
+    box.showView(view);
+    fire('pointerdown', 202, 60);
+    fire('pointerup', 202, 60);
+    expect(events).toEqual(['head']);
+    box.stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', bubbles: true }));
+    expect(events).toEqual(['head', 'head']);
+  });
+
+  it('shows the count on the head, blinking while a question waits', () => {
+    const badge = document.querySelector('[data-fredo-badge]') as SVGGElement;
+    expect(badge.dataset.on).toBeUndefined();
+    box.setInbox(3, true);
+    expect(badge.dataset.on).toBe('');
+    expect(badge.dataset.urgent).toBe('');
+    expect(badge.textContent).toBe('3');
+    box.setInbox(0, false);
+    expect(badge.dataset.on).toBeUndefined();
+  });
+
+  it('opens an app again after the mailbox', () => {
+    box.setModules(apps);
+    box.showInbox([item('a')]);
+    expect(box.reopenApp(1)).toBe(true);
+    expect(box.current).toBe('app');
+    expect(box.appOnScreen()).toBe(1);
+  });
+});

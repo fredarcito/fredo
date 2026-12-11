@@ -25,10 +25,11 @@ describe('messages', () => {
   });
 
   it('applies the contract defaults', () => {
-    expect(MESSAGES.show.parse({ title: 'x' }).duration).toBe(DEFAULTS.showDurationMs);
+    // A question waits until answered; a card's duration is ignored (it waits in the mailbox).
+    expect(MESSAGES.ask.parse({ title: 'x' }).timeoutMs).toBeUndefined();
+    expect(MESSAGES.ask.parse({ title: 'x', timeoutMs: 5000 }).timeoutMs).toBe(5000);
     expect(MESSAGES.show.parse({ title: 'x', duration: null }).duration).toBeNull();
-    expect(MESSAGES.ask.parse({ title: 'x' }).timeoutMs).toBe(DEFAULTS.askTimeoutMs);
-    expect(DEFAULTS).toEqual({ showDurationMs: 8000, askTimeoutMs: 120_000, statusTimeoutMs: 600_000 });
+    expect(DEFAULTS).toEqual({ statusTimeoutMs: 600_000, inboxMax: 50, inboxMaxAgeMs: 86_400_000 });
   });
 
   it('rejects invalid bodies', () => {
@@ -41,8 +42,8 @@ describe('messages', () => {
     expect(MESSAGES.status.safeParse({ state: 'sleeping' }).success).toBe(false);
   });
 
-  it('wraps every message as a robot command', () => {
-    for (const type of MESSAGE_TYPES) {
+  it('wraps every screen message as a robot command (cards and questions go to the mailbox)', () => {
+    for (const type of MESSAGE_TYPES.filter(t => !['show', 'ask', 'cancel'].includes(t))) {
       const cmd = RobotCommand.parse({ ...MESSAGES[type].parse(EXAMPLES[type]), type, id: 'm1' });
       expect(cmd.type).toBe(type);
     }
@@ -53,6 +54,14 @@ describe('messages', () => {
     expect(RobotEvent.parse({ type: 'hello', protocol: 1, robot: { kind: 'virtual' } }).type).toBe('hello');
     expect(RobotEvent.safeParse({ type: 'answer', id: 'a', approved: null }).success).toBe(false);
     expect(RobotEvent.parse({ type: 'seen' }).type).toBe('seen');
+    expect(RobotEvent.parse({ type: 'dismiss', id: 'show-1' }).type).toBe('dismiss');
+    expect(RobotEvent.parse({ type: 'priority', source: 'deploy-bot', on: true }).type).toBe('priority');
+  });
+
+  it('sends the mailbox to the robot', () => {
+    const item = { id: 'a1', kind: 'ask', title: '¿Aprobar?', at: '2026-12-10T20:00:00.000Z', priority: false };
+    expect(RobotCommand.parse({ type: 'inbox', id: 'i1', items: [item] }).type).toBe('inbox');
+    expect(RobotCommand.safeParse({ type: 'show', id: 's1', title: 'x' }).success).toBe(false);
   });
 
   it('allows a null decision only with no approval', () => {

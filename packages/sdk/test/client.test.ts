@@ -26,7 +26,8 @@ describe('@fredo/sdk', () => {
 
   it('sends every message with the default source', async () => {
     const r = await connect();
-    await fredo.show({ title: 'Build listo' });
+    expect(await fredo.show({ title: 'Build listo' })).toMatchObject({ status: 'inbox' });
+    expect((await r.waitInbox(items => items.length === 1))[0]).toMatchObject({ title: 'Build listo', source: 'sdk-test' });
     await fredo.ring({ value: 0.5 });
     await fredo.list({ title: 'Hoy', items: [{ time: '10:00', label: 'Daily' }] });
     await fredo.record({ action: 'start' });
@@ -34,17 +35,17 @@ describe('@fredo/sdk', () => {
     await fredo.face({ emotion: 'happy', source: 'own' });
     await fredo.clear();
     const got = [];
-    for (let i = 0; i < 7; i++) got.push(await r.next());
-    expect(got.map(c => c.type)).toEqual(['show', 'ring', 'list', 'record', 'focus', 'face', 'clear']);
-    expect(got.map(c => c.source)).toEqual(['sdk-test', 'sdk-test', 'sdk-test', 'sdk-test', 'sdk-test', 'own', 'sdk-test']);
+    for (let i = 0; i < 6; i++) got.push(await r.next());
+    expect(got.map(c => c.type)).toEqual(['ring', 'list', 'record', 'focus', 'face', 'clear']);
+    expect(got.map(c => c.source)).toEqual(['sdk-test', 'sdk-test', 'sdk-test', 'sdk-test', 'own', 'sdk-test']);
   });
 
   it('asks and returns the answer', async () => {
     const r = await connect();
     const pending = fredo.ask({ title: '¿Aprobar?' });
-    const cmd = await r.next();
-    r.answer(cmd.id, false);
-    expect(await pending).toEqual({ id: cmd.id, approved: false });
+    const [item] = await r.waitInbox(items => items.length === 1);
+    r.answer(item!.id, false);
+    expect(await pending).toEqual({ id: item!.id, approved: false });
   });
 
   it('returns approved: null on timeout', async () => {
@@ -56,17 +57,16 @@ describe('@fredo/sdk', () => {
     const r = await connect();
     const controller = new AbortController();
     const pending = fredo.ask({ title: 'x' }, { signal: controller.signal });
-    await r.next();
+    await r.waitInbox(items => items.length === 1);
     controller.abort();
     await expect(pending).rejects.toThrow();
-    expect(await r.next()).toMatchObject({ type: 'cancel' });
-    await waitFor(() => hub.dispatcher.pendingAsk === null);
+    await r.waitInbox(items => items.length === 0);
   });
 
   it('cancels by id', async () => {
     const r = await connect();
     const pending = fredo.ask({ id: 'mine', title: 'x' });
-    await r.next();
+    await r.waitInbox(items => items.length === 1);
     expect(await fredo.cancel('mine')).toEqual({ id: 'mine', cancelled: true });
     expect(await pending).toMatchObject({ approved: null, reason: 'cancelled' });
   });
@@ -85,7 +85,8 @@ describe('@fredo/sdk', () => {
   });
 
   it('throws typed errors', async () => {
-    await expect(fredo.show({ title: 'x' })).rejects.toMatchObject({ code: 'no_robot', status: 503 });
+    await expect(fredo.ring({ value: 0.5 })).rejects.toMatchObject({ code: 'no_robot', status: 503 });
+    await expect(fredo.ask({ title: 'x' })).rejects.toMatchObject({ code: 'no_robot', status: 503 });
     await connect();
     const invalid = await fredo.ring({ value: 2 }).catch(e => e as FredoError);
     expect(invalid).toBeInstanceOf(FredoError);

@@ -36,59 +36,10 @@ afterEach(() => {
 });
 
 describe('VirtualRobot', () => {
-  it('shows a card for 8 s by default, then goes back to neutral', () => {
-    robot.handle(cmd('show', { title: 'Build listo', subtitle: 'main' }));
-    expect(face.last).toEqual(['show', 'card', { title: 'Build listo', subtitle: 'main' }]);
-    vi.advanceTimersByTime(7999);
-    expect(face.calls).toHaveLength(1);
-    vi.advanceTimersByTime(1);
-    expect(face.last).toEqual(['show', 'neutral']);
-    expect(robot.showing).toBeNull();
-  });
-
-  it('does not time a card out while its full text is open, then restarts the duration', () => {
-    robot.handle(cmd('show', { title: 'Un título larguísimo' }));
-    vi.advanceTimersByTime(5000);
-    robot.expanded(true);
-    vi.advanceTimersByTime(60_000);
-    expect(robot.showing?.type).toBe('show');
-    robot.expanded(false);
-    vi.advanceTimersByTime(7999);
-    expect(robot.showing?.type).toBe('show');
-    vi.advanceTimersByTime(1);
-    expect(face.last).toEqual(['show', 'neutral']);
-  });
-
-  it('keeps a card with duration: null and closes it with a tap', () => {
-    robot.handle(cmd('show', { title: 'x', duration: null }));
-    vi.advanceTimersByTime(60_000);
-    expect(face.calls).toHaveLength(1);
-    robot.tap();
-    expect(face.last).toEqual(['show', 'neutral']);
-  });
-
   it('ignores taps on anything but a card', () => {
     robot.handle(cmd('ring', { value: 0.4 }));
     robot.tap();
     expect(face.last?.[1]).toBe('ring');
-  });
-
-  it('shows an ask and sends the answer with its id', () => {
-    robot.handle(cmd('ask', { title: '¿Aprobar?', label: 'CLAUDE CODE', detail: 'npm run deploy' }, 'a1'));
-    expect(face.last).toEqual(['show', 'ask', { title: '¿Aprobar?', label: 'CLAUDE CODE', detail: 'npm run deploy' }]);
-    robot.answer(true);
-    expect(sent).toEqual([{ type: 'answer', id: 'a1', approved: true }]);
-    robot.answer(false);
-    expect(sent).toHaveLength(1);
-  });
-
-  it('closes the ask without reaction on cancel, and only for its id', () => {
-    robot.handle(cmd('ask', { title: 'x' }, 'a1'));
-    robot.handle(cmd('cancel', { id: 'other' }, 'other'));
-    expect(face.calls).toHaveLength(1);
-    robot.handle(cmd('cancel', { id: 'a1' }, 'a1'));
-    expect(face.last).toEqual(['show', 'neutral']);
-    expect(face.calls.some(c => c[0] === 'react')).toBe(false);
   });
 
   it('keeps ring, list, record and focus until the next message', () => {
@@ -140,7 +91,7 @@ describe('VirtualRobot', () => {
   });
 
   it('clears to neutral and stops timers', () => {
-    robot.handle(cmd('show', { title: 'x' }));
+    robot.handle(cmd('record', { action: 'start' }));
     robot.handle(cmd('clear', {}));
     expect(face.last).toEqual(['show', 'neutral']);
     vi.advanceTimersByTime(10_000);
@@ -148,32 +99,18 @@ describe('VirtualRobot', () => {
   });
 
   it('a new message cancels the previous timers', () => {
-    robot.handle(cmd('show', { title: 'x' }));
+    robot.handle(cmd('focus', { seconds: 30 }));
     robot.handle(cmd('ring', { value: 0.3 }));
     vi.advanceTimersByTime(10_000);
     expect(face.last?.[1]).toBe('ring');
   });
 
   it('forgets what is on screen when the link drops', () => {
-    robot.handle(cmd('ask', { title: 'x' }, 'a1'));
+    robot.handle(cmd('ring', { value: 0.3 }));
     robot.setConnected(false);
     expect(face.last).toEqual(['setConnected', false]);
-    robot.answer(true);
-    expect(sent).toEqual([]);
+    expect(robot.showing).toBeNull();
     robot.setConnected(true);
     expect(face.last).toEqual(['setConnected', true]);
-  });
-  it('lets the answer reaction play before showing what came next', () => {
-    const held = new VirtualRobot(face, e => sent.push(e), 1520);
-    held.handle(cmd('ask', { title: 'x' }, 'a1'));
-    held.answer(true);
-    held.handle(cmd('ring', { value: 0.6 }));
-    held.handle(cmd('show', { title: 'después' }));
-    expect(face.last).toEqual(['show', 'ask', { title: 'x' }]);
-    vi.advanceTimersByTime(1519);
-    expect(face.calls).toHaveLength(1);
-    vi.advanceTimersByTime(1);
-    expect(face.calls.slice(1).map(c => c[1])).toEqual(['ring', 'card']);
-    held.destroy();
   });
 });

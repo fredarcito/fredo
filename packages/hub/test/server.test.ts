@@ -36,7 +36,7 @@ describe('hub HTTP + WebSocket', () => {
   });
 
   it('answers 503 without robots, 415 without JSON and 400 on invalid bodies', async () => {
-    expect((await post('/show', { title: 'x' })).status).toBe(503);
+    expect((await post('/ring', { value: 0.5 })).status).toBe(503);
     expect((await post('/ask', { title: 'x' })).status).toBe(503);
     const plain = await fetch(`${hub.url}/show`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' });
     expect(plain.status).toBe(415);
@@ -46,57 +46,92 @@ describe('hub HTTP + WebSocket', () => {
     expect(await bad.json()).toMatchObject({ error: 'invalid' });
   });
 
-  it('delivers a show to the robot and lists it', async () => {
+  it('shows a ring on the robot and lists the robot', async () => {
     const robot = await connectRobot();
-    const res = await post('/show', { title: 'Build listo' });
+    const res = await post('/ring', { value: 0.4 });
     expect(res.status).toBe(202);
     expect(await res.json()).toMatchObject({ status: 'shown' });
-    expect(await robot.next()).toMatchObject({ type: 'show', title: 'Build listo', duration: 8000 });
+    expect(await robot.next()).toMatchObject({ type: 'ring', value: 0.4 });
     const { robots } = (await (await fetch(`${hub.url}/robots`)).json()) as { robots: unknown[] };
     expect(robots).toEqual([expect.objectContaining({ kind: 'virtual', name: 'test' })]);
   });
+});
 
-  it('blocks POST /ask until the robot answers', async () => {
+describe('mailbox', () => {
+  it('keeps a card with no robot, sends the mailbox on connect, and drops the card once read', async () => {
+    const res = await post('/show', { title: 'Build listo', source: 'ci' });
+    expect(res.status).toBe(202);
+    const { id } = (await res.json()) as { id: string };
+    expect(id).toMatch(/^show-/);
     const robot = await connectRobot();
-    const pending = post('/ask', { title: '¿Aprobar?', detail: 'npm run deploy' });
-    const cmd = await robot.next();
-    expect(cmd).toMatchObject({ type: 'ask', title: '¿Aprobar?', timeoutMs: 120_000 });
-    robot.answer(cmd.id, true);
-    const res = await pending;
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ id: cmd.id, approved: true });
+    expect(robot.inbox).toEqual([expect.objectContaining({ id, kind: 'show', title: 'Build listo', source: 'ci', priority: false })]);
+    expect(robot.received).toEqual([]); // a card never takes the screen by itself
+    robot.dismiss(id);
+    await robot.waitInbox(items => items.length === 0);
+    expect(await (await fetch(`${hub.url}/inbox`)).json()).toEqual({ items: [] });
   });
 
-  it('returns approved: null on timeout', async () => {
+  it('puts a question in the mailbox and blocks POST /ask until it is answered', async () => {
+    const robot = await connectRobot();
+    const pending = post('/ask', { title: '¿Aprobar?', detail: 'npm run deploy' });
+    const [item] = await robot.waitInbox(items => items.length === 1);
+    expect(item).toMatchObject({ kind: 'ask', title: '¿Aprobar?', detail: 'npm run deploy' });
+    robot.answer(item!.id, true);
+    const res = await pending;
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: item!.id, approved: true });
+    await robot.waitInbox(items => items.length === 0);
+  });
+
+  it('keeps the answer flowing past a long wait (heartbeat)', async () => {
+    const robot = await connectRobot();
+    const res = await post('/ask', { title: 'x' });
+    // Headers come at once, before any answer.
+    expect(res.status).toBe(200);
+    const [item] = await robot.waitInbox(items => items.length === 1);
+    robot.answer(item!.id, false);
+    expect(JSON.parse(await res.text())).toEqual({ id: item!.id, approved: false });
+  });
+
+  it('returns approved: null on a timeout the caller set', async () => {
     const robot = await connectRobot();
     const res = await post('/ask', { title: 'x', timeoutMs: 50 });
     expect(await res.json()).toMatchObject({ approved: null, reason: 'timeout' });
-    expect(robot.received.map(c => c.type)).toEqual(['ask', 'cancel']);
+    await robot.waitInbox(items => items.length === 0);
   });
 
-  it('cancels by id, and withdraws the ask when the caller hangs up', async () => {
+  it('cancels by id, and withdraws the question when the caller hangs up', async () => {
     const robot = await connectRobot();
     const pending = post('/ask', { id: 'mine', title: 'x' });
-    await robot.next();
+    await robot.waitInbox(items => items.length === 1);
     expect(await (await post('/cancel', { id: 'mine' })).json()).toEqual({ id: 'mine', cancelled: true });
     expect(await (await pending).json()).toMatchObject({ approved: null, reason: 'cancelled' });
     expect((await post('/cancel', { id: 'mine' })).status).toBe(404);
 
     const controller = new AbortController();
     const hungUp = post('/ask', { id: 'gone', title: 'y' }, { signal: controller.signal }).catch(() => null);
-    expect(await robot.next()).toEqual({ type: 'cancel', id: 'mine' });
-    expect(await robot.next()).toMatchObject({ type: 'ask', id: 'gone' });
+    await robot.waitInbox(items => items.some(i => i.id === 'gone'));
     controller.abort();
     await hungUp;
-    await until(() => hub.dispatcher.pendingAsk === null);
-    expect(await robot.next()).toEqual({ type: 'cancel', id: 'gone' });
+    await robot.waitInbox(items => items.length === 0);
   });
 
-  it('rejects a duplicate ask id with 409', async () => {
+  it('rejects a duplicate question id with 409', async () => {
     const robot = await connectRobot();
     void post('/ask', { id: 'dup', title: 'x' }).catch(() => null);
-    await robot.next();
+    await robot.waitInbox(items => items.length === 1);
     expect((await post('/ask', { id: 'dup', title: 'x' })).status).toBe(409);
+  });
+
+  it('marks a source "always first" from the robot', async () => {
+    const robot = await connectRobot();
+    await post('/show', { title: 'Build listo', source: 'ci' });
+    await post('/show', { title: 'Deploy falló', source: 'deploy-bot' });
+    await robot.waitInbox(items => items.length === 2);
+    expect(robot.inbox.map(i => i.title)).toEqual(['Deploy falló', 'Build listo']);
+    robot.priority('ci', true);
+    const items = await robot.waitInbox(list => list[0]?.priority === true);
+    expect(items.map(i => i.title)).toEqual(['Build listo', 'Deploy falló']);
   });
 });
 

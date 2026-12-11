@@ -3,6 +3,7 @@
 // EXPERIMENTAL: swipe up from the resting face for the dial of saved apps
 // Hold, or swipe down from an app, to go back to the face.
 // (keys: ↑ opens it, ← → turn it, Enter opens an app, Esc goes back).
+// The mailbox: a tap on the head opens it (key: i).
 
 import { Face } from '@fredo/face';
 import { PROTOCOL_VERSION, RobotCommand } from '@fredo/protocol';
@@ -22,7 +23,6 @@ const face = new Face(host, {
   size: SIZE,
   locale,
   onAnswer: approved => robot?.answer(approved),
-  onExpand: open => robot?.expanded(open),
 });
 
 const socket = new ReconnectingWebSocket(hubUrl);
@@ -34,6 +34,10 @@ const shell = new Shell({
   face,
   canOpenDial: () => robot?.resting ?? false,
   onDismissView: () => robot?.dismissView(),
+  onHeadTap: () => robot?.headTap(),
+  onOpenItem: id => robot?.openItem(id),
+  onTogglePriority: id => robot?.togglePriority(id),
+  onCloseInbox: () => robot?.closeInbox(),
 });
 robot = new VirtualRobot(face, event => socket.send(JSON.stringify(event)), reactionMs, shell);
 shell.stage.focus();

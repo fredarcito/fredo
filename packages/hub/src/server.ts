@@ -4,18 +4,25 @@
 import { serve, type ServerType } from '@hono/node-server';
 import { createNodeWebSocket } from '@hono/node-ws';
 import {
-  MESSAGES, ModuleInput, PROTOCOL_VERSION, RobotEvent, type ErrorResult, type RobotCommand, type StatusState,
+  MESSAGES, ModuleInput, PROTOCOL_VERSION, RobotEvent, type ErrorResult, type InboxItem, type RobotCommand, type StatusState,
 } from '@fredo/protocol';
 import { Hono, type Context } from 'hono';
-import { ConflictError, Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './dispatcher.ts';
+import { Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './dispatcher.ts';
+import { ConflictError, Inbox } from './inbox.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
 import { StatusBoard } from './status.ts';
 
 export const DEFAULT_PORT = 7777;
 export const DEFAULT_HOST = '127.0.0.1';
 
-const DELIVER_TYPES: DeliverType[] = ['show', 'ring', 'list', 'record', 'focus', 'face', 'clear', 'view'];
+const DELIVER_TYPES: DeliverType[] = ['ring', 'list', 'record', 'focus', 'face', 'clear', 'view'];
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+/**
+ * A question can wait for hours. While it does, the hub sends a space every so
+ * often (JSON allows leading whitespace): clients such as Node's fetch give up
+ * on a response that sends nothing for 5 minutes.
+ */
+export const ASK_HEARTBEAT_MS = 30_000;
 
 export interface HubOptions {
   port?: number;
@@ -24,6 +31,8 @@ export interface HubOptions {
   modules?: ModuleStore;
   /** How long thinking or listening lasts without news (EXPERIMENTAL). Default DEFAULTS.statusTimeoutMs. */
   statusTimeoutMs?: number;
+  /** Where the mailbox's cards and "always first" marks are kept. Default: in memory. */
+  inboxFile?: string;
 }
 
 export interface RobotInfo {
@@ -38,6 +47,7 @@ export interface Hub {
   readonly dispatcher: Dispatcher;
   readonly modules: ModuleStore;
   readonly status: StatusBoard;
+  readonly inbox: Inbox;
   close(): Promise<void>;
 }
 
@@ -66,6 +76,7 @@ export function createApp(
   dispatcher: Dispatcher,
   modules: ModuleStore = new MemoryModuleStore(),
   status: StatusBoard = new StatusBoard(() => {}),
+  inbox: Inbox = new Inbox(items => dispatcher.sync(inboxCommand(items))),
 ) {
   const app = new Hono();
   const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
@@ -96,20 +107,55 @@ export function createApp(
     });
   }
 
+  // ── Mailbox: cards and questions wait there ────────────────────────────────
+  // A card needs no robot: it waits until one connects.
+  app.post('/show', async c => {
+    const parsed = MESSAGES.show.safeParse(await readJson(c));
+    if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
+    const item = inbox.addCard(parsed.data);
+    return c.json({ id: item.id, status: 'inbox' as const }, 202);
+  });
+
+  app.get('/inbox', c => c.json({ items: inbox.list() }));
+
   app.post('/ask', async c => {
     const parsed = MESSAGES.ask.safeParse(await readJson(c));
     if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
     let pending;
     try {
-      pending = dispatcher.ask(parsed.data);
+      // With no robot, nobody could answer: the caller decides another way.
+      dispatcher.requireRobot();
+      pending = inbox.ask(parsed.data);
     } catch (err) {
       if (err instanceof NoRobotError) return fail(c, 503, { error: 'no_robot' });
       if (err instanceof ConflictError) return fail(c, 409, { error: 'conflict' });
       throw err;
     }
+    const { id, result } = pending;
     // A caller that hangs up withdraws its question.
-    c.req.raw.signal.addEventListener('abort', () => dispatcher.cancel(pending.id), { once: true });
-    return c.json(await pending.result);
+    c.req.raw.signal.addEventListener('abort', () => inbox.cancel(id), { once: true });
+    const enc = new TextEncoder();
+    let beat: ReturnType<typeof setInterval> | undefined;
+    let open = true;
+    const body = new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        ctrl.enqueue(enc.encode(' ')); // headers go out now
+        beat = setInterval(() => open && ctrl.enqueue(enc.encode(' ')), ASK_HEARTBEAT_MS);
+        void result.then(r => {
+          clearInterval(beat);
+          if (!open) return; // the caller already hung up
+          open = false;
+          ctrl.enqueue(enc.encode(JSON.stringify(r)));
+          ctrl.close();
+        });
+      },
+      cancel() {
+        open = false;
+        clearInterval(beat);
+        inbox.cancel(id);
+      },
+    });
+    return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
   });
 
   // ── Modules (EXPERIMENTAL) ──────────────────────────────────────────────────
@@ -150,7 +196,7 @@ export function createApp(
   app.post('/cancel', async c => {
     const parsed = MESSAGES.cancel.safeParse(await readJson(c));
     if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
-    if (!dispatcher.cancel(parsed.data.id)) return fail(c, 404, { error: 'not_found' });
+    if (!inbox.cancel(parsed.data.id)) return fail(c, 404, { error: 'not_found' });
     return c.json({ id: parsed.data.id, cancelled: true as const });
   });
 
@@ -191,10 +237,15 @@ export function createApp(
               if (link === self) self.send(cmd);
             });
             self.send(statusCommand(status.state));
+            self.send(inboxCommand(inbox.list()));
           } else if (link && msg.type === 'seen') {
             status.seen();
           } else if (link && msg.type === 'answer') {
-            dispatcher.answer(msg.id, msg.approved, link);
+            inbox.answer(msg.id, msg.approved);
+          } else if (link && msg.type === 'dismiss') {
+            inbox.dismiss(msg.id);
+          } else if (link && msg.type === 'priority') {
+            inbox.setPriority(msg.source, msg.on);
           }
         },
         onClose(_event, ws) {
@@ -217,6 +268,13 @@ export function createApp(
   return { app, injectWebSocket, closeSockets };
 }
 
+let inboxSeq = 0;
+const inboxCommand = (items: InboxItem[]): RobotCommand => ({
+  type: 'inbox',
+  id: `inbox-${Date.now().toString(36)}-${++inboxSeq}`,
+  items,
+});
+
 let statusSeq = 0;
 const statusCommand = (state: StatusState): RobotCommand => ({
   type: 'status',
@@ -228,7 +286,10 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const dispatcher = new Dispatcher();
   const modules = opts.modules ?? new MemoryModuleStore();
   const status = new StatusBoard(state => dispatcher.sync(statusCommand(state)), opts.statusTimeoutMs);
-  const { app, injectWebSocket, closeSockets } = createApp(dispatcher, modules, status);
+  const inbox = new Inbox(items => dispatcher.sync(inboxCommand(items)), {
+    ...(opts.inboxFile !== undefined && { file: opts.inboxFile }),
+  });
+  const { app, injectWebSocket, closeSockets } = createApp(dispatcher, modules, status, inbox);
   const host = opts.host ?? DEFAULT_HOST;
   return new Promise(resolve => {
     let server: ServerType;
@@ -240,9 +301,10 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
         dispatcher,
         modules,
         status,
+        inbox,
         close: () =>
           new Promise<void>(done => {
-            dispatcher.close();
+            inbox.close();
             status.close();
             closeSockets();
             if ('closeAllConnections' in server) server.closeAllConnections();

@@ -47,8 +47,12 @@ export interface Health {
 type Body<T extends MessageType> = MessageInput<T>;
 
 export interface Fredo {
+  /** A card: it waits in Fredo's mailbox (status 'inbox'), even with no robot connected. */
   show(msg: Body<'show'>, opts?: RequestOptions): Promise<Delivery>;
-  /** Blocks until the robot answers; approved: null means no decision. */
+  /**
+   * A question: it waits at the top of Fredo's mailbox until the person answers
+   * (no time limit unless timeoutMs). approved: null means no decision.
+   */
   ask(msg: Body<'ask'>, opts?: RequestOptions): Promise<AskResult>;
   ring(msg: Body<'ring'>, opts?: RequestOptions): Promise<Delivery>;
   list(msg: Body<'list'>, opts?: RequestOptions): Promise<Delivery>;
@@ -56,7 +60,7 @@ export interface Fredo {
   focus(msg: Body<'focus'>, opts?: RequestOptions): Promise<Delivery>;
   face(msg: Body<'face'>, opts?: RequestOptions): Promise<Delivery>;
   clear(msg?: Body<'clear'>, opts?: RequestOptions): Promise<Delivery>;
-  /** Withdraw an ask by id (pending or queued). */
+  /** Withdraw a question from the mailbox by id. */
   cancel(id: string, opts?: RequestOptions): Promise<CancelResult>;
   health(opts?: RequestOptions): Promise<Health>;
   /** EXPERIMENTAL. Show a view composed from @fredo/ui's catalog. */
@@ -90,7 +94,16 @@ export function createFredo(options: FredoOptions = {}): Fredo {
       if (opts.signal?.aborted) throw err;
       throw new FredoError('unreachable', `Fredo hub not reachable at ${base}`);
     }
-    const data = (await res.json().catch(() => undefined)) as unknown;
+    // A question's answer can take hours: the hub keeps the response alive with
+    // spaces before the JSON, so read the whole body and parse it.
+    let data: unknown;
+    try {
+      const text = await res.text();
+      data = text.trim() ? JSON.parse(text) : undefined;
+    } catch (err) {
+      if (opts.signal?.aborted) throw err;
+      if (res.ok) throw new FredoError('unreachable', `Fredo hub at ${base} closed the connection before answering`);
+    }
     if (res.ok) return data as R;
     const error = data as Partial<ErrorResult> | undefined;
     throw new FredoError(error?.error ?? 'http', `Fredo hub answered ${res.status}${error?.error ? ` (${error.error})` : ''}`, res.status, error?.issues);
