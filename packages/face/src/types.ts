@@ -111,6 +111,20 @@ export interface MotionSpec {
   beat: { holdMs: number };
   react: { holdMs: number };
   idle: { everyMs: number; mode: Emotion; back: Emotion };
+  /**
+   * Calling for attention (the mailbox's "puppy"), PROVISIONAL: the same move
+   * every time, without changing the emotion. `hops` little jumps that squash
+   * on landing (motion.squash), a look at the badge (`look`, gaze -1..1) with
+   * the head tilted toward it, then `blinks` quick blinks back at the person.
+   * `badge` is the pulse the host draws on the mailbox badge.
+   */
+  attention: {
+    provisional?: boolean;
+    hops: number; hopPx: number; hopMs: number;
+    look: Pair; lookMs: number; tiltDeg: number;
+    blinks: number; blinkMs: number; blinkGapMs: number;
+    badge: { keyframes: KeyframeName; ms: number; easing: EasingName };
+  };
   gaze: { pupilX: number; pupilY: number; browFactor: number };
   hiddenEyeScale: number;
   transitions: Record<

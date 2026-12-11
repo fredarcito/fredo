@@ -41,6 +41,7 @@ export class Face {
   private beatTimer: ReturnType<typeof setTimeout> | undefined;
   private squashTimer: ReturnType<typeof setTimeout> | undefined;
   private idleTimer: ReturnType<typeof setInterval> | undefined;
+  private lookTimers: ReturnType<typeof setTimeout>[] = [];
   private frame: number | null = null;
   private tracking: boolean;
   private connected = true;
@@ -149,6 +150,27 @@ export class Face {
     this.set({ locale: l });
   }
 
+  /**
+   * Call for attention (motion.attention, PROVISIONAL): little hops, a look at
+   * the badge with the head tilted toward it, quick blinks back. The emotion
+   * stays; the gaze returns to what it was. Nothing while offline, and nothing
+   * with reduced motion.
+   */
+  attention(): void {
+    if (!this.connected) return;
+    if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const a = this.spec.motion.attention;
+    this.renderer.attention(a, this.spec.motion.squash.scale);
+    for (const t of this.lookTimers) clearTimeout(t);
+    const before = this.state.gaze;
+    const lookAt = a.hops * a.hopMs;
+    this.lookTimers = [
+      setTimeout(() => this.set({ gaze: a.look }), lookAt),
+      // Back to where it looked, unless something else moved the eyes meanwhile.
+      setTimeout(() => { if (this.state.gaze === a.look) this.set({ gaze: before }); }, lookAt + a.lookMs),
+    ];
+  }
+
   /** Point the eyes at (x, y) in -1..1 (screen-relative); null to stop following. */
   gaze(x: number | Pair | null, y?: number): void {
     if (x === null) return this.set({ gaze: null });
@@ -203,6 +225,7 @@ export class Face {
   destroy(): void {
     this.clearTimers();
     clearInterval(this.idleTimer);
+    for (const t of this.lookTimers) clearTimeout(t);
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.renderer.destroy();
   }

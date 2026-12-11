@@ -16,7 +16,7 @@ import { viewMood } from './ui/mood.ts';
 import { TOKENS } from './ui/tokens.ts';
 
 /** The part of Face the robot drives (a fake in tests). */
-export type FaceLike = Pick<Face, 'show' | 'update' | 'react' | 'setConnected' | 'mode'>;
+export type FaceLike = Pick<Face, 'show' | 'update' | 'react' | 'attention' | 'setConnected' | 'mode'>;
 
 /** The screens around the face (EXPERIMENTAL): dial, views and the mailbox. A fake in tests. */
 export interface ScreensLike {
@@ -30,6 +30,8 @@ export interface ScreensLike {
   setStatus?(state: 'thinking' | 'listening' | 'alert' | 'idle'): void;
   /** The mailbox badge on the head: how many items, and whether a question waits. */
   setInbox?(count: number, urgent: boolean): void;
+  /** The badge's pulse, part of calling for attention. */
+  pulseBadge?(): void;
   /** The mailbox as a list. */
   showInbox?(items: InboxItem[]): void;
   /** The app open now (its index in the dial), or -1. */
@@ -66,7 +68,7 @@ export class VirtualRobot {
   private under: { view: ViewCommand } | { app: number } | null = null;
   /** The view on screen, to bring it back after the mailbox. */
   private view: ViewCommand | null = null;
-  private reminder: ReturnType<typeof setInterval> | undefined;
+  private reminder: ReturnType<typeof setTimeout> | undefined;
   private reminded = 0;
 
   /**
@@ -215,7 +217,7 @@ export class VirtualRobot {
       }
     } else if (arrived) {
       this.reminded = 0;
-      if (this.headInSight) this.wiggle(I.arrive);
+      this.attend();
     }
     this.restartReminders();
   }
@@ -308,24 +310,29 @@ export class VirtualRobot {
     this.face.react(mode as Emotion, back);
   }
 
+  /** Fredo's own attention move plus the badge's pulse; only with the head in sight. */
+  private attend(): void {
+    if (this.browsing || !this.headInSight) return;
+    this.face.attention();
+    this.screens?.pulseBadge?.();
+  }
+
+  /** The next reminder: a waiting question keeps its pace; cards slow down but never stop. */
   private restartReminders(): void {
     this.stopReminders();
     if (this.inbox.length === 0 || this.browsing) return;
     const urgent = this.inbox.some(i => i.kind === 'ask');
-    this.reminder = setInterval(() => this.remind(), urgent ? I.askRemindMs : I.remindMs);
-  }
-
-  private remind(): void {
-    const urgent = this.inbox.some(i => i.kind === 'ask');
-    if (!urgent && this.reminded >= I.calmAfter) return this.stopReminders();
-    // Only with the head in sight and nothing else on the face.
-    if (this.browsing || !this.headInSight) return;
-    this.reminded += 1;
-    this.wiggle(urgent ? I.askRemind : I.remind);
+    const steps = I.remindMs;
+    const ms = urgent ? I.askRemindMs : steps[Math.min(this.reminded, steps.length - 1)]!;
+    this.reminder = setTimeout(() => {
+      this.reminded += 1;
+      this.attend();
+      this.restartReminders();
+    }, ms);
   }
 
   private stopReminders(): void {
-    clearInterval(this.reminder);
+    clearTimeout(this.reminder);
     this.reminder = undefined;
   }
 

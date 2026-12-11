@@ -34,6 +34,13 @@
     "beat": { "holdMs": 700 },
     "react": { "holdMs": 1400 },
     "idle": { "everyMs": 15000, "mode": "playful", "back": "neutral" },
+    "attention": {
+      "provisional": true,
+      "hops": 2, "hopPx": 14, "hopMs": 240,
+      "look": [0.9,-0.9], "lookMs": 520, "tiltDeg": 5,
+      "blinks": 2, "blinkMs": 150, "blinkGapMs": 60,
+      "badge": { "keyframes": "ripple", "ms": 800, "easing": "easeOut" }
+    },
     "gaze": { "pupilX": 14, "pupilY": 16, "browFactor": 0.4 },
     "hiddenEyeScale": 0.6,
     "transitions": {

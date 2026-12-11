@@ -9,6 +9,7 @@ class FakeFace implements FaceLike {
   show = ((...args: unknown[]) => void this.calls.push(['show', ...args])) as FaceLike['show'];
   update = ((...args: unknown[]) => void this.calls.push(['update', ...args])) as FaceLike['update'];
   react = ((...args: unknown[]) => void this.calls.push(['react', ...args])) as FaceLike['react'];
+  attention = () => void this.calls.push(['attention']);
   setConnected = (c: boolean) => void this.calls.push(['setConnected', c]);
   mode: FaceLike['mode'] = 'neutral';
   get last() {

@@ -5,7 +5,7 @@
 import { animation, easing, fontStack, gradient, keyframesCss, textStyle, visualToStyles, type StyleObject } from './css.ts';
 import { headPath } from './compute.ts';
 import { t } from './i18n.ts';
-import type { ButtonElement, ComponentKind, ExpandSpec, FaceSpec, FaceVisual, Locale, Pair, StrokeDraw } from './types.ts';
+import type { ButtonElement, ComponentKind, ExpandSpec, FaceSpec, FaceVisual, Locale, MotionSpec, Pair, StrokeDraw } from './types.ts';
 import { COMPONENTS } from './types.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -142,6 +142,43 @@ export class DomRenderer {
 
     this.setLocale(this.locale);
     this.layout(container);
+  }
+
+  /**
+   * The attention move (motion.attention), added on top of whatever the face is
+   * doing (composite add), so it never changes the emotion. The look itself
+   * (gaze) is the engine's.
+   */
+  attention(a: MotionSpec['attention'], squash: Pair): void {
+    const face = this.styled.get('face');
+    if (!face || typeof face.animate !== 'function') return;
+    const add = { composite: 'add' as CompositeOperation, easing: 'ease-in-out' };
+    for (let i = 0; i < a.hops; i++) {
+      face.animate([
+        { transform: 'translateY(0px)' },
+        { transform: `translateY(${-a.hopPx}px)`, offset: 0.45 },
+        { transform: `translateY(0px) scale(${squash[0]}, ${squash[1]})`, offset: 0.8 },
+        { transform: 'translateY(0px)' },
+      ], { ...add, duration: a.hopMs, delay: i * a.hopMs });
+    }
+    const lookAt = a.hops * a.hopMs;
+    face.animate([
+      { transform: 'rotate(0deg)' },
+      { transform: `rotate(${a.tiltDeg}deg)`, offset: 0.3 },
+      { transform: `rotate(${a.tiltDeg}deg)`, offset: 0.7 },
+      { transform: 'rotate(0deg)' },
+    ], { ...add, duration: a.lookMs, delay: lookAt });
+    const blinkAt = lookAt + a.lookMs;
+    for (const side of ['L', 'R']) {
+      const lid = this.styled.get(`lid${side}`);
+      if (!lid) continue;
+      for (let i = 0; i < a.blinks; i++) {
+        // Only the closed frame: open before and after is whatever the emotion has.
+        lid.animate([{ top: '0%', offset: 0.5 }], {
+          duration: a.blinkMs, delay: blinkAt + i * (a.blinkMs + a.blinkGapMs), easing: 'ease-in-out',
+        });
+      }
+    }
   }
 
   private track<T extends HTMLElement | SVGElement>(id: string, el: T): T {

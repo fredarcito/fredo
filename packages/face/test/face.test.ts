@@ -22,6 +22,37 @@ describe('Face', () => {
     vi.useRealTimers();
   });
 
+  it('calls for attention without changing the emotion: hops, a look at the badge, blinks', () => {
+    const animated: string[] = [];
+    const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+    const original = proto.animate;
+    proto.animate = function (this: HTMLElement) { animated.push(this.dataset.part ?? ''); return {} as Animation; };
+    try {
+      face.attention();
+      // 2 hops + 1 tilt on the face, 2 blinks per lid.
+      expect(animated.filter(p => p === 'face')).toHaveLength(3);
+      expect(animated.filter(p => p === 'lidL')).toHaveLength(2);
+      const gaze = () => (face as unknown as { state: { gaze: unknown } }).state.gaze;
+      vi.advanceTimersByTime(480);
+      expect(gaze()).toEqual([0.9, -0.9]);
+      vi.advanceTimersByTime(520);
+      expect(gaze()).toBeNull();
+      expect(face.mode).toBe('neutral');
+      expect(modes).toEqual([]);
+    } finally {
+      proto.animate = original;
+    }
+  });
+
+  it('does not call for attention while offline', () => {
+    face.setConnected(false);
+    vi.advanceTimersByTime(2000);
+    const gaze = () => (face as unknown as { state: { gaze: unknown } }).state.gaze;
+    face.attention();
+    vi.advanceTimersByTime(480);
+    expect(gaze()).toBeNull();
+  });
+
   it('plays the emotion beat before a component (squash 120 ms → beat 700 ms → component)', () => {
     face.show('card', { title: 'Build ready', subtitle: 'main' });
     vi.advanceTimersByTime(119);

@@ -141,15 +141,12 @@ export const TOKENS = {
     badge: { r: 14, inset: 30, font: 18, ink: '#000000' },
     /** Rows per page (the catalog's limit for a list). */
     pageRows: 3,
-    /** Fredo calls for attention like a puppy: a reaction from face.json's
-     *  emotions (squash + react, its own timings) when something arrives, then a
-     *  reminder now and then; cards calm down after `calmAfter` reminders,
-     *  questions keep asking. Only while the head is in sight. */
-    arrive: 'starry',
-    remind: 'happy',
-    askRemind: 'surprised',
-    remindMs: 20_000,
+    /** Fredo calls for attention like a puppy with its own move (face.json
+     *  motion.attention) when something arrives, then again now and then: every
+     *  `askRemindMs` while a question waits; for cards after each step of
+     *  `remindMs`, staying at the last one (they slow down, never stop).
+     *  Only while the head is in sight. */
+    remindMs: [20_000, 40_000, 60_000],
     askRemindMs: 12_000,
-    calmAfter: 3,
   },
 } as const;

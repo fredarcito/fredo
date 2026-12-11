@@ -107,9 +107,14 @@ y Fredo te avisa como un perrito.
 
 - **Cuántos hay:** un círculo cian con el número, donde va el punto de aviso; late
   mientras espera una pregunta. Solo se ve con la cabeza a la vista.
-- **Llamar la atención:** al llegar algo, una reacción de `starry`; después, cada
-  20 s un `happy` (tarjetas, hasta 3 veces) o cada 12 s un `surprised` (preguntas,
-  sin parar). Nunca detrás de un componente ni con el buzón abierto.
+- **Llamar la atención:** una animación propia, siempre igual y sin cambiar la
+  emoción (`motion.attention` en `face.json`): dos saltitos que se aplastan al
+  caer, mira el número con la cabeza inclinada hacia él, vuelve a mirarte con un
+  doble parpadeo, y el número late con la onda `ripple`. Dura unos 1,5 s. Se
+  repite cada 12 s mientras espera una pregunta; con tarjetas, a los 20 s, 40 s y
+  después cada 60 s (se espacia, nunca se apaga). Nunca detrás de un componente,
+  con el buzón abierto ni desconectado; con "reducir movimiento" solo late el
+  número. Los valores son provisorios.
 - **El buzón:** una lista de 3 filas por página (deslizar de costado para más),
   con un ícono (pregunta, campana, o estrella si el origen va "siempre primero"),
   el título, el origen y hace cuánto. Las preguntas llevan el punto de no leído.

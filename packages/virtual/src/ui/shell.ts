@@ -152,6 +152,7 @@ export class Shell {
   private readonly statusLayer: SVGSVGElement;
   private readonly badge: SVGGElement;
   private readonly badgeText: SVGTextElement;
+  private readonly badgeRing: SVGCircleElement;
   private inboxItems: InboxItem[] = [];
   private inboxPage = 0;
   private appIndex = -1;
@@ -189,7 +190,7 @@ export class Shell {
     });
     this.podArc = this.buildPod(k);
     this.statusLayer = this.buildStatus();
-    [this.badge, this.badgeText] = this.buildBadge();
+    [this.badge, this.badgeText, this.badgeRing] = this.buildBadge();
 
     const layer = (z: number) => {
       const e = document.createElement('div');
@@ -631,7 +632,7 @@ export class Shell {
   }
 
   /** The mailbox badge where the alert dot goes, in face units so it follows the head. */
-  private buildBadge(): [SVGGElement, SVGTextElement] {
+  private buildBadge(): [SVGGElement, SVGTextElement, SVGCircleElement] {
     const B = T.inbox.badge;
     const g = document.createElementNS(SVG, 'g');
     g.dataset.fredoBadge = '';
@@ -646,10 +647,33 @@ export class Shell {
       x: cx, y: cy, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: B.ink,
       'font-family': T.font.body, 'font-size': B.font, 'font-weight': 700,
     })) text.setAttribute(a, String(v));
-    boost.append(circle, text);
+    // The pulse when Fredo calls for attention: face.json's ripple, as a ring.
+    const ring = document.createElementNS(SVG, 'circle');
+    for (const [a, v] of Object.entries({ cx, cy, r: B.r, fill: 'none', stroke: T.status.color, 'stroke-width': 3, opacity: 0 })) {
+      ring.setAttribute(a, String(v));
+    }
+    ring.style.transformBox = 'fill-box';
+    ring.style.transformOrigin = 'center';
+    boost.append(ring, circle, text);
     g.append(boost);
     this.statusLayer.append(g); // over the alert dot
-    return [g, text];
+    return [g, text, ring];
+  }
+
+  /** The badge's pulse (face.json motion.attention.badge → its keyframes). */
+  pulseBadge(): void {
+    if (this.badge.dataset.on === undefined || typeof this.badgeRing.animate !== 'function') return;
+    const P = defaultSpec.motion.attention.badge;
+    const frames = defaultSpec.motion.keyframes[P.keyframes] ?? [];
+    const [x1, y1, x2, y2] = defaultSpec.motion.easings[P.easing];
+    this.badgeRing.animate(
+      frames.flatMap(f => f.at.map(at => ({
+        offset: at / 100,
+        transform: `scale(${f.scale ?? 1})`,
+        opacity: f.opacity ?? 1,
+      }))).sort((a, b) => a.offset - b.offset),
+      { duration: P.ms, easing: `cubic-bezier(${x1}, ${y1}, ${x2}, ${y2})` },
+    );
   }
 
   private buildPod(k: number): SVGPathElement {

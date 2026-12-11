@@ -9,6 +9,7 @@ class FakeFace implements FaceLike {
   show = ((...a: unknown[]) => void this.calls.push(['show', ...a])) as FaceLike['show'];
   update = ((...a: unknown[]) => void this.calls.push(['update', ...a])) as FaceLike['update'];
   react = ((...a: unknown[]) => void this.calls.push(['react', ...a])) as FaceLike['react'];
+  attention = () => void this.calls.push(['attention']);
   setConnected = (c: boolean) => void this.calls.push(['setConnected', c]);
   mode: FaceLike['mode'] = 'neutral';
 }
@@ -36,6 +37,10 @@ class FakeScreens implements ScreensLike {
   badge: [number, boolean] = [0, false];
   setInbox(count: number, urgent: boolean) {
     this.badge = [count, urgent];
+  }
+  pulses = 0;
+  pulseBadge() {
+    this.pulses += 1;
   }
   lists: string[][] = [];
   showInbox(items: InboxItem[]) {
@@ -212,15 +217,18 @@ describe('VirtualRobot status (experimental)', () => {
 });
 
 describe('VirtualRobot mailbox', () => {
-  const reacts = () => face.calls.filter(c => c[0] === 'react');
+  const reacts = () => face.calls.filter(c => c[0] === 'attention');
 
-  it('never puts a card on screen by itself: a badge, and a puppy reaction when it arrives', () => {
+  it('never puts a card on screen by itself: a badge, and its own attention move when it arrives', () => {
     robot.handle(mailbox(item('c1')));
     expect(screens.badge).toEqual([1, false]);
     expect(robot.showing).toBeNull();
     expect(screens.current).toBe('face');
-    expect(reacts()).toEqual([['react', 'starry', 'neutral']]);
-    robot.handle(mailbox(item('c1'))); // nothing new: no reaction
+    expect(reacts()).toHaveLength(1);
+    expect(screens.pulses).toBe(1);
+    // It never changes the emotion to call.
+    expect(face.calls.filter(c => c[0] === 'react')).toEqual([]);
+    robot.handle(mailbox(item('c1'))); // nothing new: no call
     expect(reacts()).toHaveLength(1);
   });
 
@@ -288,14 +296,19 @@ describe('VirtualRobot mailbox', () => {
     expect(reacts()).toHaveLength(before);
   });
 
-  it('keeps calling while a question waits; cards calm down after a few reminders', () => {
+  it('keeps calling while a question waits; for cards it slows down but never stops', () => {
     robot.handle(mailbox(item('c1')));
-    vi.advanceTimersByTime(20_000 * 6);
-    expect(reacts().map(c => c[1])).toEqual(['starry', 'happy', 'happy', 'happy']);
+    face.calls = [];
+    vi.advanceTimersByTime(20_000);
+    expect(reacts()).toHaveLength(1);
+    vi.advanceTimersByTime(40_000);
+    expect(reacts()).toHaveLength(2);
+    vi.advanceTimersByTime(60_000 * 3);
+    expect(reacts()).toHaveLength(5);
     robot.handle(mailbox(item('q1', 'ask'), item('c1')));
     face.calls = [];
     vi.advanceTimersByTime(12_000 * 5);
-    expect(reacts().map(c => c[1])).toEqual(['surprised', 'surprised', 'surprised', 'surprised', 'surprised']);
+    expect(reacts()).toHaveLength(5);
     expect(screens.badge).toEqual([2, true]);
   });
 
