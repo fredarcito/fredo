@@ -86,6 +86,19 @@ Las superficies son negras con el borde tenue de la cabeza. Con una app
 abierta, deslizar de costado pasa a la app vecina; los puntos de página abajo
 dicen dónde estás.
 
-Pendiente de decidir: estados del asistente en la cabeza chica (escuchando,
-pensando, aviso); el tamaño final de la cabeza y de las letras, probado en la
-placa.
+## Estados del asistente (provisorio)
+
+La cabeza muestra en qué anda el agente, sin tapar la pantalla: igual en
+reposo, arriba de una app y en el dial. Detrás de un componente (pregunta,
+tarjeta) el estado espera y vuelve cuando el componente se va.
+
+- **Pensando:** un trozo del borde de la cabeza da vueltas (el giro de los engranajes, 3 s).
+- **Escuchando:** tres barritas a cada lado, que suben y bajan (las barras de `record`).
+- **Respondiendo:** ojos ^^ un momento y vuelta al reposo (`happy`, como una reacción).
+- **Aviso:** un punto cian arriba a la derecha que late (`recBlink`). Un toque lo borra.
+
+Todo en cian, sin brillo. Con varios agentes se ve uno solo: aviso, después
+escuchando, después pensando.
+
+Pendiente de decidir: el tamaño final de la cabeza, de las letras y de las
+marcas de estado, probado en la placa.

@@ -59,6 +59,8 @@ Acotado: no es la Fase 2. Un agente arma una vista con un catálogo, la guarda c
 5. MCP: `fredo_view` (si la vista es inválida devuelve qué corregir), `fredo_save_module` y el catálogo como recursos (`fredo://catalog`, `fredo://catalog/schema.json`).
 6. Demo: `npm run virtual` y, en otra terminal, `npm run demo:apps` (6 apps, una por tipo: Bitcoin, Clima, Agenda, Mensajes, Resumen y Música).
 
+7. Estados del asistente (experimental): mensaje `status` (`thinking`, `listening`, `answering`, `alert`, `idle`). El hub junta a todos los agentes (aviso > escuchando > pensando; pensando y escuchando se apagan solos a los 10 min sin novedades) y el robot solo dibuja la marca sobre la cabeza; un toque borra el aviso (`seen`). `fredo.status()`, la tool `fredo_status` y el hook de Claude Code (pensando al mandar un prompt, respondiendo al terminar, aviso cuando pregunta). Demo: `npm run demo:status`.
+
 Fuera de alcance: recetas, fuentes de datos, permisos, firmware y diseño final. Los botones de una vista solo reaccionan; no avisan al agente.
 
 ## Fase 1 — Llega la placa
