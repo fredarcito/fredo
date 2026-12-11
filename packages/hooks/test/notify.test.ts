@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { startHub, type Hub } from '@fredo/hub';
 import { connectFakeRobot, type FakeRobot } from '@fredo/hub/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { describeNotification, describeStop, plainText } from '../src/index.ts';
+import { describeNotification, describeStop, plainText, statusFor } from '../src/index.ts';
 
 const NOTIFY = fileURLToPath(new URL('../src/notify.ts', import.meta.url));
 
@@ -65,7 +65,29 @@ function notify(input: unknown, env: Record<string, string> = {}, raw = false) {
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
+describe('status on the head (experimental)', () => {
+  it('thinks from the prompt, answers at the end of the turn and alerts on a question', () => {
+    expect(statusFor(prompt)).toBe('thinking');
+    expect(statusFor(stop())).toBe('answering');
+    expect(statusFor(stop({ stop_hook_active: true }))).toBeNull();
+    expect(statusFor(notification('elicitation_dialog'))).toBe('alert');
+    expect(statusFor(notification('permission_prompt'))).toBeNull();
+    expect(statusFor({ hook_event_name: 'PreToolUse' })).toBeNull();
+  });
+});
+
 describe('fredo-notify (process)', () => {
+  it('sends the status: thinking on the prompt, answering when the turn ends', async () => {
+    robot = await connectFakeRobot(hub);
+    await notify(prompt);
+    await sleep(50);
+    expect(robot.statuses.at(-1)).toBe('thinking');
+    await notify(stop(), { FREDO_NOTIFY_MIN_MS: '30000' }); // a short turn: no card, but the status ends
+    await sleep(50);
+    expect(robot.statuses.slice(-2)).toEqual(['thinking', 'answering']);
+    expect(robot.received).toEqual([]);
+  });
+
   it('shows "Claude terminó" when a turn ends', async () => {
     robot = await connectFakeRobot(hub);
     await notify(prompt);

@@ -1,16 +1,19 @@
 #!/usr/bin/env -S node --experimental-strip-types --no-warnings
 // Claude Code hook for UserPromptSubmit, Stop and Notification: tells you on
 // Fredo when Claude finishes a turn or needs you.
-//   UserPromptSubmit: remembers when the turn started.
-//   Stop: a "Claude is done" card, only if the turn took MIN_TURN_MS or more.
-//   Notification (elicitation_dialog, agent_needs_input): a "Claude has a question" card.
+//   UserPromptSubmit: remembers when the turn started; Fredo's head shows "thinking".
+//   Stop: a moment of happy eyes ("answering"), and a "Claude is done" card only
+//     if the turn took MIN_TURN_MS or more.
+//   Notification (elicitation_dialog, agent_needs_input): an alert on the head
+//     and a "Claude has a question" card.
+// The status on the head is EXPERIMENTAL.
 // Always silent and exit 0: it never affects Claude Code.
 // Env: FREDO_URL (hub), FREDO_LANG (en|es; default from LANG),
 //      FREDO_NOTIFY_MIN_MS (shortest turn that gets a card; default 30000).
 
 import { createFredo } from '@fredo/sdk';
 import type { MessageInput } from '@fredo/protocol';
-import { MIN_TURN_MS, describeNotification, describeStop, type NotifyInput } from './notify-text.ts';
+import { MIN_TURN_MS, describeNotification, describeStop, statusFor, type NotifyInput } from './notify-text.ts';
 import { localeFrom, sourceFor } from './permission.ts';
 import { markTurnStart, takeTurnStart } from './turns.ts';
 
@@ -46,10 +49,14 @@ function cardFor(input: NotifyInput): MessageInput<'show'> | null {
 
 async function main(): Promise<void> {
   const input = JSON.parse(await readStdin()) as NotifyInput;
+  const status = statusFor(input);
   const card = cardFor(input);
-  if (!card) return;
+  if (!status && !card) return;
   const fredo = createFredo({ ...(process.env.FREDO_URL && { url: process.env.FREDO_URL }) });
-  await fredo.show({ ...card, source: sourceFor({ hook_event_name: '', tool_name: '', ...input }) });
+  const source = sourceFor({ hook_event_name: '', tool_name: '', ...input });
+  // The status first (it works with no robot), then the card; one failing does not stop the other.
+  if (status) await fredo.status({ state: status, source }).catch(() => undefined);
+  if (card) await fredo.show({ ...card, source });
 }
 
 main().catch((err: unknown) => {

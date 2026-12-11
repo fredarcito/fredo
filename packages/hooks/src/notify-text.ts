@@ -58,6 +58,24 @@ export function describeStop(input: NotifyInput, locale: Locale): MessageInput<'
 }
 
 /** The card for a notification, or null if Fredo ignores that type. */
+/**
+ * EXPERIMENTAL. Fredo's head while Claude works: thinking from the prompt to the
+ * end of the turn, a moment of happy eyes when it ends, an alert when it asks
+ * you something. null: leave the status as it is.
+ */
+export function statusFor(input: NotifyInput): 'thinking' | 'answering' | 'alert' | null {
+  switch (input.hook_event_name) {
+    case 'UserPromptSubmit':
+      return 'thinking';
+    case 'Stop':
+      return input.stop_hook_active ? null : 'answering';
+    case 'Notification':
+      return input.notification_type && NOTIFY_TYPES.has(input.notification_type) ? 'alert' : null;
+    default:
+      return null;
+  }
+}
+
 export function describeNotification(input: NotifyInput, locale: Locale): MessageInput<'show'> | null {
   if (!input.notification_type || !NOTIFY_TYPES.has(input.notification_type)) return null;
   const sub = subtitle(input.cwd, input.message);
