@@ -58,10 +58,14 @@ export class Inbox {
   list(): InboxItem[] {
     this.prune();
     const rank = (i: InboxItem) => (i.kind === 'ask' ? 0 : 2) + (i.priority ? 0 : 1);
-    return [...this.items.values()].sort((a, b) => {
+    // Arrival order breaks ties (two items in the same millisecond): the map keeps it.
+    const all = [...this.items.values()];
+    const arrival = new Map(all.map((item, n) => [item.id, n]));
+    return all.sort((a, b) => {
       const r = rank(a) - rank(b);
       if (r !== 0) return r;
-      return a.kind === 'ask' ? a.at.localeCompare(b.at) : b.at.localeCompare(a.at);
+      const older = a.at.localeCompare(b.at) || arrival.get(a.id)! - arrival.get(b.id)!;
+      return a.kind === 'ask' ? older : -older;
     });
   }
 
