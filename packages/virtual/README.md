@@ -1,1 +1,1 @@
-Fredo's virtual robot: the face in a browser tab, driven by the hub over WebSocket. Behaves like the board. Experimental: views and the dial of saved apps (`src/ui/`, provisional styles).
+Fredo's virtual robot: the face in a browser tab, driven by the hub over WebSocket. Behaves like the board. Experimental: views and the dial of saved apps (`src/ui/`, provisional styles). The mailbox: a count on the head, puppy reactions to call your attention, and a list opened by tapping the head (`i` on the keyboard).

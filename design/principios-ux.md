@@ -100,5 +100,24 @@ tarjeta) el estado espera y vuelve cuando el componente se va.
 Todo en cian, sin brillo. Con varios agentes se ve uno solo: aviso, después
 escuchando, después pensando.
 
+## Buzón (provisorio)
+
+Nada tapa lo que estás mirando: las tarjetas y las preguntas esperan en un buzón
+y Fredo te avisa como un perrito.
+
+- **Cuántos hay:** un círculo cian con el número, donde va el punto de aviso; late
+  mientras espera una pregunta. Solo se ve con la cabeza a la vista.
+- **Llamar la atención:** al llegar algo, una reacción de `starry`; después, cada
+  20 s un `happy` (tarjetas, hasta 3 veces) o cada 12 s un `surprised` (preguntas,
+  sin parar). Nunca detrás de un componente ni con el buzón abierto.
+- **El buzón:** una lista de 3 filas por página (deslizar de costado para más),
+  con un ícono (pregunta, campana, o estrella si el origen va "siempre primero"),
+  el título, el origen y hace cuánto. Las preguntas llevan el punto de no leído.
+- **Gestos:** tocar la cabeza (o la tecla `i`) abre; tocar una fila abre el ítem;
+  mantener apretada una fila marca su origen "siempre primero"; deslizar hacia
+  abajo, mantener apretado afuera de las filas o Escape cierra.
+
+Todos estos valores son provisorios: no están en un diseño todavía.
+
 Pendiente de decidir: el tamaño final de la cabeza, de las letras y de las
 marcas de estado, probado en la placa.

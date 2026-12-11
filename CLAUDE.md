@@ -53,13 +53,14 @@ El SDK, la API HTTP y el MCP son capas finas sobre el mismo contrato. Ninguna ag
 
 ## Comportamiento del contrato
 
-- **`show`:** dura 8 s por defecto y vuelve a neutral. `duration` es opcional (`null` = fija). Se cierra con un toque.
-- **`ring`, `list`, `record` y `focus`:** quedan fijos hasta el próximo mensaje o un `clear`.
-- **Cola:** con un `ask` pendiente, los mensajes nuevos se encolan (FIFO) y se muestran al responder. Si llegan varios del mismo tipo y origen, se guarda solo el último.
-- **`cancel`:** el emisor puede retirar su `ask`.
-- **Timeout de `ask`:** 120 s por defecto, configurable. Al agotarse responde `{ approved: null, reason: "timeout" }` y vuelve a neutral sin reacción. Nunca se aprueba ni se rechaza por timeout.
-- **Hook de Claude Code:** `null` significa sin decisión, y Claude Code tiene que preguntar en la terminal como siempre.
-- **Después de responder un `ask`:** el robot espera a que termine la reacción (aplastamiento + reacción, tiempos de `face.json`) antes de mostrar lo que estaba en la cola, para que se vea la respuesta.
+- **Buzón:** `show` (tarjetas) y `ask` (preguntas) nunca toman la pantalla solos: esperan en el buzón del hub, que el robot recibe entero (`inbox`). La cabeza muestra cuántos hay y Fredo llama la atención como un perrito (una reacción al llegar algo y recordatorios; las tarjetas se calman después de unos pocos, las preguntas siguen). Tocar la cabeza abre el buzón; tocar un ítem lo abre en la cara; al cerrar el buzón vuelve lo que había (una vista, una app).
+- **Orden del buzón:** primero las preguntas (las más viejas arriba), después las tarjetas (las más nuevas arriba). Un origen marcado "siempre primero" (mantener apretado un ítem) va arriba en cada grupo. La marca la pone la persona, nunca el agente.
+- **`show`:** queda en el buzón hasta que se lee (un toque la cierra y la saca). Una tarjeta del mismo origen y título reemplaza a la anterior. Como máximo 50 tarjetas y 24 h; se guardan en `~/.fredo/inbox.json`. `duration` se ignora.
+- **`ask`:** espera arriba del buzón sin límite de tiempo, hasta que se responde en el robot o el emisor la retira. `timeoutMs` es opcional; al agotarse responde `{ approved: null, reason: "timeout" }`. Nunca se aprueba ni se rechaza por timeout. Sin robot conectado, el hub responde `no_robot` y el emisor decide por otro lado. Mientras espera, el hub manda espacios cada 30 s para que la conexión no se corte.
+- **`cancel`:** el emisor puede retirar su `ask`; también cuando corta la conexión.
+- **`ring`, `list`, `record`, `focus` y `view`:** se muestran al llegar y quedan fijos hasta el próximo mensaje o un `clear`. Mientras la persona lee el buzón, esperan y se muestran al cerrarlo.
+- **Hook de Claude Code:** `null` significa sin decisión, y Claude Code tiene que preguntar en la terminal como siempre. El permiso se pide en los dos lados; si se responde en la terminal, sale del buzón.
+- **Después de responder un `ask`:** el robot espera a que termine la reacción (aplastamiento + reacción, tiempos de `face.json`) antes de volver al buzón, para que se vea la respuesta.
 - **Robot desconectado:** emoción sleepy con toda la cara al 50 % de opacidad, sin gaze ni travesura en reposo. Al reconectar: surprised breve y vuelta a neutral.
 
 ## Stack

@@ -44,9 +44,9 @@ connects). Then, from another terminal:
 
 ```sh
 H='content-type: application/json'
-curl -X POST localhost:7777/show  -H "$H" -d '{"title":"Build listo","subtitle":"main · hace 2 min"}'
+curl -X POST localhost:7777/show  -H "$H" -d '{"title":"Build listo","subtitle":"main · hace 2 min"}'  # to the mailbox
 curl -X POST localhost:7777/ask   -H "$H" -d '{"label":"CLAUDE CODE","title":"¿Aprobar?","detail":"npm run deploy"}'
-# → waits for a tap: {"id":"…","approved":true}  (or approved: null, reason: "timeout" after 120 s)
+# → waits in Fredo's mailbox until you answer: {"id":"…","approved":true}
 curl -X POST localhost:7777/ring  -H "$H" -d '{"value":0.68,"label":"tokens de hoy"}'
 curl -X POST localhost:7777/list  -H "$H" -d '{"title":"Hoy","items":[{"time":"10:00","label":"Daily"},{"time":"12:30","label":"Almuerzo","dim":true}]}'
 curl -X POST localhost:7777/record -H "$H" -d '{"action":"start"}'
@@ -56,16 +56,22 @@ curl -X POST localhost:7777/clear -H "$H" -d '{}'
 curl -X POST localhost:7777/cancel -H "$H" -d '{"id":"<ask id>"}'
 ```
 
+Cards and questions go to Fredo's mailbox: the head shows how many and Fredo calls
+for your attention; tap the head (or press `i`) to open it, tap an item to open it,
+hold an item to put its source "always first", swipe down to close it.
+`curl localhost:7777/inbox` lists it.
+
 The hub only listens on 127.0.0.1 and has no authentication yet. Message shapes:
 `packages/protocol` (`schema/protocol.json`). Behavior rules: `CLAUDE.md`,
 "Comportamiento del contrato". Open the robot with `?lang=en|es` or `?hub=ws://…/ws`.
 
 ## Approve Claude Code permissions on Fredo
 
-The `PermissionRequest` hook (`packages/hooks`) asks on Fredo and answers Claude
-Code with allow or deny. On timeout (120 s), no answer, hub down or no robot it
-prints nothing, so Claude Code asks in the terminal as usual: it never approves or
-denies by itself.
+The `PermissionRequest` hook (`packages/hooks`) puts the question at the top of
+Fredo's mailbox and answers Claude Code with allow or deny. It waits with no time
+limit, so you can answer when you come back. With no answer, the hub down or no
+robot it prints nothing, so Claude Code asks in the terminal as usual: it never
+approves or denies by itself.
 
 If you answer in the terminal instead, Claude Code keeps going but leaves the
 hook waiting, so a second hook (`withdraw.ts`) takes the question off Fredo: on
@@ -96,7 +102,7 @@ absolute path of your checkout:
           {
             "type": "command",
             "command": "node --experimental-strip-types --no-warnings /path/to/fredo/packages/hooks/src/permission-request.ts",
-            "timeout": 130
+            "timeout": 86400
           }
         ]
       }
@@ -116,8 +122,8 @@ absolute path of your checkout:
 }
 ```
 
-The hook timeout (130 s) is longer than the ask (120 s), so the ask always ends
-first. `FREDO_LANG=en|es` picks the language (default: `LANG`).
+The hook timeout is in seconds (86400 = a day): long enough to answer when you come
+back. `FREDO_ASK_TIMEOUT_MS` sets a limit if you want one. `FREDO_LANG=en|es` picks the language (default: `LANG`).
 
 ## MCP
 
