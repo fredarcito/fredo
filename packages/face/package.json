@@ -1,7 +1,7 @@
 {
   "name": "@fredo/face",
   "version": "0.1.0",
-  "description": "Fredo's face: data spec + TypeScript engine (compute, DOM renderer, Face class).",
+  "description": "Fredo's face as data: the spec (face.json, moves.json, palettes.json) and its types. The firmware UI draws it.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -13,15 +13,12 @@
     "src"
   ],
   "scripts": {
-    "demo": "vite --config demo/vite.config.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",
-    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
 }

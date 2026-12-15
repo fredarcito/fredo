@@ -15,9 +15,9 @@ ESP32-S3 build use the same C++ code. The web robot remains a reference and hub 
 
 | Path | What |
 | --- | --- |
-| `packages/face` | Face spec (`spec/face.json`) + TypeScript engine (compute, DOM renderer, `Face`, demo) |
+| `packages/face` | Face spec (`spec/face.json`, `moves.json`, `palettes.json`) and its types |
 | `packages/protocol` | Message contract: zod schemas, TypeScript types and JSON Schema (`schema/protocol.json`) |
-| `packages/virtual` | Virtual robot: the face in a browser tab, driven by the hub |
+| `packages/virtual` | Virtual robot: the board's UI compiled to WebAssembly, in a browser tab, driven by the hub |
 | `packages/hub` | Local Node service: HTTP API for callers, WebSocket for robots |
 | `packages/sdk` | `@fredo/sdk`: thin TypeScript client of the hub |
 | `packages/mcp` | MCP server (stdio): `fredo_show`, `fredo_ask`… Registered for this repo in `.mcp.json` |
@@ -36,7 +36,6 @@ people is localized: English (`en`) and Spanish (`es`).
 
 ```sh
 npm install
-npm run demo         # face demo with the prototype's controls
 npm run virtual      # hub (http://127.0.0.1:7777) + virtual robot (http://localhost:5174)
 npm run hub          # hub only
 npm test             # unit tests (vitest)

@@ -12,6 +12,3 @@ that runs on the board.
 
 Keys: `i` opens the mailbox, arrows move, Enter selects, Escape goes back,
 Space cycles expressions. `?hub=ws://…/ws` uses another hub.
-
-The TypeScript face and shell under `src/robot.ts` and `src/ui/` are no longer
-loaded by the page; they are retired in the next step of the plan.

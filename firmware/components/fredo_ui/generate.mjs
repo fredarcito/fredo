@@ -4,14 +4,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
-import { headPath } from '../../../packages/face/src/compute.ts';
+import { headPath } from '../../../packages/face/src/head.ts';
 import face from '../../../packages/face/spec/face.json' with { type: 'json' };
 import palettes from '../../../packages/face/spec/palettes.json' with { type: 'json' };
 import moves from '../../../packages/face/spec/moves.json' with { type: 'json' };
 import { iconNode } from '../../../packages/ui/src/icons.ts';
-import { samples } from '../../../packages/virtual/src/samples.ts';
-import { rimCubics } from '../../../packages/virtual/src/ui/rim-path.ts';
-import { appColors } from '../../../packages/virtual/src/ui/app-colors.ts';
+import { samples } from './data/samples.ts';
+import { rimCubics } from './data/rim-path.ts';
+import { appColors } from './data/app-colors.ts';
 
 const out = process.argv[2];
 const root = fileURLToPath(new URL('../../../', import.meta.url));

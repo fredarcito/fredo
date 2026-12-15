@@ -1,42 +1,20 @@
 # @fredo/face
 
-Fredo's face: a data spec (`spec/face.json`) and a TypeScript engine that renders it
-with the DOM and CSS transitions. Ported 1:1 from `design/prototipo-cara.dc.html`.
-
-```sh
-npm run demo         # http://localhost:5173 — the prototype's controls, EN/ES
-npm test             # vitest: spec shape, computeFace, Face behavior
-```
-
-## Layers
+Fredo's face as data. The face itself is drawn by the firmware UI in C++
+(`firmware/components/fredo_ui`), on the board and, compiled to WebAssembly, in
+the virtual robot (`packages/virtual`). Its generator (`generate.mjs`) turns
+these files into C++ tables at build time.
 
 | File | What |
 | --- | --- |
-| `spec/face.json` | Plain data (px on a 404×404 canvas, degrees, ms, hex, shape kinds). Also read by the firmware. |
-| `src/compute.ts` | `computeFace(spec, state, props)`: pure port of `renderVals()`. Holds the rules that are not data. |
-| `src/css.ts` | `visualToStyles(spec, visual)`: visual data → inline CSS (pure). |
-| `src/dom.ts` | `DomRenderer`: builds the tree once, applies styles; 404 canvas scaled to the container. |
-| `src/face.ts` | `Face`: `show`, `update`, `react`, `setStyle`, `setLocale`, `gaze`, idle mischief, `onAnswer`. |
-| `src/i18n.ts` | `en` / `es` strings the face shows (REC, button labels). Content comes from props. |
+| `spec/face.json` | Plain data (px on a 404×404 canvas, degrees, ms, hex, shape kinds): emotions, layers, motion (including the mailbox's `motion.attention`). |
+| `spec/moves.json` | The motion clips of each expression, as millisecond poses. |
+| `spec/palettes.json` | Head colors per expression. |
+| `src/types.ts` | `FaceSpec` and the emotion list (`EMOTIONS`, used by `@fredo/protocol`). |
+| `src/head.ts` | `headPath`: the head's outline, sampled by the firmware generator. |
 
-## Usage
-
-```ts
-import { Face } from '@fredo/face';
-
-const face = new Face(document.getElementById('robot')!, {
-  locale: 'es',
-  onAnswer: approved => console.log(approved),
-});
-face.show('ask', { label: 'Claude Code', title: '¿Aprobar?', detail: 'npm run deploy' });
-face.show('focus', { remaining: 25 * 60, label: 'modo foco' });
-face.update('focus', { remaining: 24 * 60 + 59 }); // no beat
-face.react('happy', 'neutral');
-face.setStyle({ eyes: 'white', shine: false });
+```sh
+npm test -w @fredo/face   # vitest: spec shape, moves, head outline
 ```
 
-Component props: card `{title, subtitle}`, ask `{label, title, detail}`, ring `{value, label}`,
-list `{title, items[{time, label, dim?}]}`, rec `{elapsed}`, focus `{remaining, label}`.
-Times accept a string (`"24:59"`) or seconds.
-
-Fonts (Space Grotesk, Inter, JetBrains Mono) are not bundled: load them in the page.
+The visual reference is `design/fredo-cara-prototipo.html`.

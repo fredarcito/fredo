@@ -39,9 +39,9 @@ El cuerpo es impreso en 3D, sin motores ni partes móviles. La placa es la únic
 
 Todo habla **un único contrato de mensajes**: `show`, `ask`, `ring`, `list`, `record`, `focus`, `face`.
 
-- `packages/face`: la especificación de la cara (`spec/face.json`) y el motor en TypeScript. El `face.json` es la fuente de verdad visual, también para el firmware.
+- `packages/face`: la especificación de la cara (`spec/face.json`, `moves.json`, `palettes.json`) y sus tipos. El `face.json` es la fuente de verdad visual; el firmware la convierte en tablas de C++ al compilar.
 - `packages/protocol`: el contrato como esquemas zod, tipos TypeScript y JSON Schema generado (`schema/protocol.json`).
-- `packages/virtual`: el robot virtual en el navegador. Se comporta igual que la placa.
+- `packages/virtual`: el robot virtual en el navegador: la interfaz del firmware compilada a WebAssembly, así que es la misma que la placa.
 - `packages/hub`: el servicio local en Node. Recibe mensajes y los reparte al robot virtual o a la placa; sirve la API HTTP.
 - `packages/sdk`: cliente TypeScript (`robot.show()`, `robot.ask()`…), publicado como `@fredo/sdk`.
 - `packages/mcp`: servidor MCP con las mismas acciones como tools (`fredo_show`, `fredo_ask`…). `ask` es bloqueante: el agente espera la respuesta en el robot.
@@ -65,9 +65,9 @@ El SDK, la API HTTP y el MCP son capas finas sobre el mismo contrato. Ninguna ag
 
 ## Stack
 
-- **Cara y robot virtual:** TypeScript sin framework, DOM y transiciones CSS. Vite para las demos. **Sin React**, porque la cara tiene que poder replicarse en la placa.
+- **Cara e interfaz del robot:** un solo código, en C++ con LVGL (`firmware/components/fredo_ui`). Corre en la placa y, compilado a WebAssembly con Emscripten (`firmware/web`), en el robot virtual. No hay una segunda versión en TypeScript.
 - **Hub, SDK, MCP y hooks:** Node y TypeScript.
-- **Web y configurador:** Next.js con React. Más adelante, un wrapper `@fredo/react` (`<Fredo />`) sobre el motor de la cara.
+- **Web y configurador:** Next.js con React. Más adelante, un wrapper `@fredo/react` (`<Fredo />`) que monta el mismo WebAssembly en un canvas.
 - **Firmware:** C++ con ESP-IDF 6.0.x y LVGL 9.5 (no Rust). C++ porque el código que copiamos de XiaoZhi está en C++.
 - **Palabra de activación:** "Fredo", detectada con MultiNet de ESP-SR (la palabra se escribe como texto, gratis; XiaoZhi ya lo soporta). Sin modelos pagos; si no alcanza, microWakeWord. Tocar o levantar el robot para hablar queda siempre como respaldo.
 - **General:** npm workspaces, TypeScript estricto, ESM y Vitest.
