@@ -150,7 +150,7 @@ struct Painter {
             std::fill(r.data + j * Ui::size + left, r.data + j * Ui::size + right, solid);
     }
     void text(const char *s, float x, float y, float width, Color color = white, int size = 22,
-              lv_text_align_t align = LV_TEXT_ALIGN_CENTER, int lines = 1) {
+              lv_text_align_t align = LV_TEXT_ALIGN_CENTER, int lines = 1, bool recolor = false) {
         if (!s || !*s || width < 4)
             return;
         const lv_font_t *font = size >= 68   ? &fredo68
@@ -161,7 +161,8 @@ struct Painter {
         char buf[256];
         std::snprintf(buf, sizeof buf, "%s", s);
         lv_point_t dim;
-        auto measure = [&]() { lv_text_get_size(&dim, buf, font, 0, 0, limit, LV_TEXT_FLAG_NONE); };
+        const auto flags = recolor ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE;
+        auto measure = [&]() { lv_text_get_size(&dim, buf, font, 0, 0, limit, flags); };
         measure();
         if (lines == 1 && dim.y > font->line_height && font != &fredo22) {
             font = font == &fredo68 ? &fredo48 : font == &fredo48 ? &fredo34 : &fredo22;
@@ -183,6 +184,7 @@ struct Painter {
         d.font = font;
         d.align = align;
         d.color = lv_color_hex(ink(color));
+        d.flag = flags;
         const int left = int((x - width / 2) * k), top = int(y * k) - dim.y / 2;
         lv_area_t area{left, top, left + limit - 1, top + dim.y - 1};
         lv_draw_label(&layer, &d, &area);
@@ -465,8 +467,14 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     case Title:
     case Label:
     case Text:
-        g.text(str(p, "text"), x, y, w, node.type == Title ? white : grey, node.type == Title ? 34 : 22,
-               alignment, node.type == Text ? 2 : 1);
+        if (*str(p, "more")) {
+            // A cut text ends with its "Ver más" link, in the accent color.
+            char line[300];
+            std::snprintf(line, sizeof line, "%s  #%06x %s#", str(p, "text"), unsigned(g.ink(cyan)), str(p, "more"));
+            g.text(line, x, y, w, grey, 22, alignment, node.type == Text ? 2 : 1, true);
+        } else
+            g.text(str(p, "text"), x, y, w, node.type == Title ? white : grey, node.type == Title ? 34 : 22,
+                   alignment, node.type == Text ? 2 : 1);
         break;
     case Number: {
         int dec = integer(p, "decimals", 6);
@@ -918,7 +926,8 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
                 v.held = i;
                 break;
             case Label:
-                if (!flag(*n.props, "press"))
+            case Text:
+                if (!flag(*n.props, "press") && !*str(*n.props, "more"))
                     continue;
                 v.held = i;
                 break;
@@ -1004,6 +1013,7 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
         break;
     }
     case Label: // a link such as "Ver más"
+    case Text:
         break;
     default:
         return false;

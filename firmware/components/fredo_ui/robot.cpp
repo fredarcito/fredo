@@ -2,6 +2,7 @@
 #include "raster.hpp"
 // Hub snapshots can contain every app. Keep their transient parser storage
 // separate from LVGL's fixed display heap and use small chunks for short events.
+#include <algorithm>
 #include <cstdlib>
 #define RAPIDJSON_NAMESPACE fredo_wire_json
 #define RAPIDJSON_MALLOC(size) std::malloc(size)
@@ -60,7 +61,7 @@ S first(const S &s, size_t n) {
 }
 // Compose local screens from the same primitives as fredo_view.
 struct Page {
-    S children, nodes;
+    S children, nodes, gap = "sm";
     void add(const S &key, const S &type, const S &props) {
         if (!children.empty()) children += ",";
         children += quote(key);
@@ -78,7 +79,7 @@ struct Page {
                  inner.nodes;
     }
     S build() const {
-        return R"({"root":"root","elements":{"root":{"type":"center","props":{"gap":"sm"},"children":[)" +
+        return R"({"root":"root","elements":{"root":{"type":"center","props":{"gap":)" + quote(gap) + R"(},"children":[)" +
             children + "]}" + nodes + "}}";
     }
 };
@@ -349,12 +350,9 @@ void Robot::showMail() {
         pos+=line.size();
         lines.push_back(line);
     }
-    // With a title, a cut text keeps one line so "Ver más" and the buttons still fit.
-    const size_t whole = title.empty()?3:2;
-    const bool cut = lines.size() > whole;
-    const size_t shown = cut && !title.empty() ? 1 : whole;
+    const bool cut = lines.size() > 2;
     if (cut) {
-        lines.resize(shown);
+        lines.resize(2);
         auto &last = lines.back();
         while (!last.empty() && last.back()==' ') last.pop_back();
         last += "…";
@@ -363,21 +361,25 @@ void Robot::showMail() {
     S source = item.label.empty()?item.source:item.label;
     p.text("source","label",first(source,24));
     p.text("title","title",title);
-    Page preview;
-    if (lines.size()>=2) preview.text("body","text",lines[0]+"\n"+lines[1]);
-    else if (!lines.empty()) preview.text("body","label",lines[0]);
-    if (lines.size()>=3) preview.text("extra","label",lines[2]);
-    if (cut) preview.add("more","label",R"("text":"Ver más","press":true)");
-    p.group("preview",preview);
+    S preview = lines.empty() ? S() : lines.size()==1 ? lines[0] : lines[0]+"\n"+lines[1];
+    if (cut) {
+        // LVGL colors "#rrggbb text#": the preview itself must not carry '#'.
+        preview.erase(std::remove(preview.begin(),preview.end(),'#'),preview.end());
+        p.add("body","text","\"text\":"+quote(preview)+",\"more\":\"Ver más\"");
+    } else if (lines.size()>1) p.text("body","text",preview);
+    else p.text("body","label",preview);
     full = cut ? body : "";
+    // Fewer rows so the item breathes: card actions share one row.
+    p.gap = item.ask ? "md" : "lg";
+    const bool pin = !item.source.empty();
+    const S pinLabel = item.priority ? "Desfijar" : "Priorizar";
     if (item.ask) {
         p.add("answer","buttons",R"("items":[{"label":"Rechazar","tone":"bad"},{"label":"Aprobar","tone":"good"}])");
+        if (pin) p.add("priority","buttons",R"("items":[{"label":)"+quote(pinLabel)+R"(,"tone":"neutral"}])");
+    } else if (pin) {
+        p.add("actions","buttons",R"("items":[{"label":)"+quote(pinLabel)+R"(,"tone":"neutral"},{"label":"Leído","tone":"good"}])");
     } else {
         p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"good"}])");
-    }
-    if (!item.source.empty()) {
-        p.add("priority","buttons",item.priority ? R"("items":[{"label":"Desfijar","tone":"neutral"}])"
-                                              : R"("items":[{"label":"Priorizar","tone":"neutral"}])");
     }
     if (!mail.load(p.build().c_str(),ui.now_)) { closeMail(); return; }
     // An update keeps the open panel on the same item; another item closes it.
@@ -414,6 +416,8 @@ void Robot::changed(const char *key, int index) {
     if (i<0 || waiting || ui.now_-ui.paged_<240) return;
     auto &item = inbox[i];
     S name(key);
+    if (name=="actions") name = index==0 ? "priority" : "dismiss";
+    if (name=="body" && !full.empty()) name = "more";
     if (name=="more") {
         fullId = item.id;
         mail.expand(full.c_str());
