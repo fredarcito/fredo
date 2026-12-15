@@ -123,6 +123,6 @@ for (const size of [14,22,34,48,68]) {
   const weight = size===22?'600SemiBold':'700Bold';
   const font = root+'node_modules/@expo-google-fonts/space-grotesk/'+weight+'/SpaceGrotesk_'+weight+'.ttf';
   execFileSync(root+'node_modules/.bin/lv_font_conv',['--font',font,'--size',String(size),'--bpp','4','--no-compress',
-    '--format','lvgl','--lv-include','lvgl.h','-r',size===14?'0x2b,0x30-0x39':size===68?'0x20-0x7e,0xb0':'0x20-0x7e,0xa1-0xff','-o',out+'/fredo'+size+'.c']);
+    '--format','lvgl','--lv-include','lvgl.h','-r',size===14?'0x2b,0x30-0x39':size===68?'0x20-0x7e,0xb0':'0x20-0x7e,0xa1-0xff,0x2026','-o',out+'/fredo'+size+'.c']);
 }
 writeFileSync(out+'/assets.hpp',lines.join('\n'));

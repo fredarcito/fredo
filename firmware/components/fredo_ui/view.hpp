@@ -1,6 +1,7 @@
 #pragma once
 #include <lvgl.h>
 #include <cstdint>
+#include <string>
 
 namespace fredo {
 struct Raster;
@@ -20,6 +21,12 @@ class View {
     void draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity);
     bool touch(Touch event, float x, float y, uint32_t now);
     double value(const char *key) const;
+    // "Ver más": a panel over the view with the full text, scrolled by dragging and
+    // closed by a tap (face.json components.*.expand).
+    void expand(const char *text, bool keepScroll = false);
+    void collapse();
+    bool expanded() const { return open_; }
+    void scroll(float delta);
     using Callback = void (*)(const char *key, int index, double value, void *context);
     Callback onChange = nullptr;
     void *context = nullptr;
@@ -28,5 +35,9 @@ class View {
   private:
     struct Impl;
     Impl *impl = nullptr;
+    std::string full_;
+    bool open_ = false, panelDirty_ = false, dragged_ = false;
+    float scroll_ = 0, maxScroll_ = 0, dragY_ = 0;
+    void drawPanel(Raster &r, lv_obj_t *canvas, float opacity);
 };
 } // namespace fredo

@@ -68,12 +68,12 @@ Fuera de alcance: recetas, fuentes de datos, permisos, firmware y diseño final.
 La cara y sus pantallas existían dos veces: en TypeScript (`packages/face` y `packages/virtual`) y en C++ (`firmware/components/fredo_ui`). Quedó solo la de C++.
 
 1. Prueba: la interfaz de C++ compilada a WebAssembly con Emscripten (`firmware/web`), dibujada en un canvas y conectada al hub. 889 KB (345 KB comprimido), 1 a 3,5 ms por cuadro.
-2. El diseño del buzón de referencia es el de C++: punto sobre la cabeza, páginas con "Seguir", botones con palabras.
+2. El diseño del buzón de referencia es el de C++: círculo con la cantidad sobre la cabeza, adelanto del texto con "Ver más" (panel con scroll), botones con palabras.
 3. En C++: la animación de atención (`motion.attention`) y los recordatorios (`motion.attention.remind`), sin cambiar la emoción.
 4. `npm run virtual` carga el WebAssembly (`packages/virtual/src/wasm`, en el repo para no necesitar Emscripten).
 5. Se retiró la cara en TypeScript. `packages/face` queda con la especificación y sus tipos; los datos que lee el generador del firmware viven en `firmware/components/fredo_ui/data`.
 
-Pendiente: el "Ver más" de la tarjeta, el anillo, la lista y el foco existía solo en TypeScript; en C++ esos textos no tienen todavía el corte con "…".
+Pendiente: el panel "Ver más" ya existe en C++ (`View::expand`) y lo usa el buzón; falta conectarlo al anillo, la lista y el foco.
 
 ## Fase 1 — Llega la placa
 

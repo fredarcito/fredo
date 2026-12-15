@@ -339,6 +339,10 @@ void Ui::pointerUp(int x, int y) {
         }
 }
 void Ui::scroll(float delta) {
+    if (view_ && view_->expanded()) {
+        view_->scroll(-delta * .5f);
+        return;
+    }
     if (screen_ != Screen::Menu)
         return;
     keyboardFocus_ = false;

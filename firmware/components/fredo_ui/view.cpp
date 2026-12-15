@@ -393,7 +393,7 @@ bool View::setText(const char *key, const char *text) {
 bool View::redraw(uint32_t now) const {
     if (!impl)
         return false;
-    if (impl->dirty || now - impl->start < 480 || impl->last - impl->start < 480)
+    if (impl->dirty || panelDirty_ || now - impl->start < 480 || impl->last - impl->start < 480)
         return true;
     for (int i = 0; i < impl->used; i++) {
         auto &n = impl->nodes[i];
@@ -794,14 +794,109 @@ void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
         g.arc(202, 202, 189, a - span, a, 1.5f, track);
         g.arc(202, 202, 189, a - step * (page + 1), a - step * page, 2.5f, cyan);
     }
+    if (open_)
+        drawPanel(r, canvas, opacity);
+    panelDirty_ = false;
     v.last = now;
     v.dirty = false;
+}
+
+// face.json components.*.expand.panel, in the 404-unit design space.
+namespace panel {
+constexpr float left = 66, right = 66, top = 70, bottom = 58, padX = 18, padY = 16, radius = 14, hintGap = 12;
+constexpr Color background = 0x16181d, text = 0xc9cdd4, hint = 0x8b909c;
+} // namespace panel
+
+void View::expand(const char *text, bool keepScroll) {
+    full_ = text ? text : "";
+    open_ = !full_.empty();
+    if (!keepScroll)
+        scroll_ = 0;
+    panelDirty_ = true;
+}
+void View::collapse() {
+    open_ = false;
+    scroll_ = 0;
+    panelDirty_ = true;
+    if (impl)
+        impl->dirty = true;
+}
+void View::scroll(float delta) {
+    if (!open_)
+        return;
+    float next = std::clamp(scroll_ + delta, 0.f, maxScroll_);
+    if (next != scroll_) {
+        scroll_ = next;
+        panelDirty_ = true;
+    }
+}
+void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
+    using namespace panel;
+    const float x0 = left, x1 = Ui::size / k - right, y0 = top, y1 = Ui::size / k - bottom;
+    const Color bg = mix(0, background, opacity);
+    // Rounded rectangle: four corner circles and two filled bands.
+    for (float cx : {x0 + radius, x1 - radius})
+        for (float cy : {y0 + radius, y1 - radius})
+            r.circle(cx, cy, radius, bg);
+    const auto solid = pack(bg);
+    auto fill = [&](float a, float b, float c, float d) {
+        const int l = std::clamp(int(a * k + .5f), 0, Ui::size), rr = std::clamp(int(b * k + .5f), 0, Ui::size);
+        for (int j = std::max(0, int(c * k + .5f)); j < std::min(Ui::size, int(d * k + .5f)); ++j)
+            std::fill(r.data + j * Ui::size + l, r.data + j * Ui::size + rr, solid);
+    };
+    fill(x0 + radius, x1 - radius, y0, y1);
+    fill(x0, x1, y0 + radius, y1 - radius);
+    // The full text, then the hint, scrolled inside the padding.
+    const int width = int((x1 - x0 - 2 * padX) * k);
+    const int innerTop = int((y0 + padY) * k), innerBottom = int((y1 - padY) * k);
+    lv_point_t body, tip;
+    lv_text_get_size(&body, full_.c_str(), &fredo22, 0, 0, width, LV_TEXT_FLAG_NONE);
+    const char *back = "Tocá para volver";
+    lv_text_get_size(&tip, back, &fredo22, 0, 0, width, LV_TEXT_FLAG_NONE);
+    const float total = body.y + hintGap * k + tip.y;
+    maxScroll_ = std::max(0.f, (total - (innerBottom - innerTop)) / k);
+    scroll_ = std::clamp(scroll_, 0.f, maxScroll_);
+    lv_layer_t layer;
+    lv_canvas_init_layer(canvas, &layer);
+    lv_area_t clip{int((x0 + padX) * k), innerTop, int((x0 + padX) * k) + width, innerBottom};
+    layer._clip_area = clip;
+    const int left0 = clip.x1, top0 = innerTop - int(scroll_ * k);
+    lv_draw_label_dsc_t d;
+    lv_draw_label_dsc_init(&d);
+    d.font = &fredo22;
+    d.color = lv_color_hex(mix(0, text, opacity));
+    d.text = full_.c_str();
+    lv_area_t area{left0, top0, left0 + width, top0 + body.y};
+    lv_draw_label(&layer, &d, &area);
+    lv_draw_label_dsc_t h;
+    lv_draw_label_dsc_init(&h);
+    h.font = &fredo22;
+    h.align = LV_TEXT_ALIGN_CENTER;
+    h.color = lv_color_hex(mix(0, hint, opacity));
+    h.text = back;
+    const int hintTop = top0 + body.y + int(hintGap * k);
+    lv_area_t hintArea{left0, hintTop, left0 + width, hintTop + tip.y};
+    lv_draw_label(&layer, &h, &hintArea);
+    lv_canvas_finish_layer(canvas, &layer);
 }
 
 bool View::touch(Touch event, float x, float y, uint32_t now) {
     if (!impl)
         return false;
     auto &v = *impl;
+    if (open_) {
+        // Drag scrolls the panel; a tap closes it.
+        if (event == Touch::Down) {
+            dragY_ = y;
+            dragged_ = false;
+        } else if (event == Touch::Move) {
+            dragged_ |= std::abs(y - dragY_) > 8;
+            scroll(dragY_ - y);
+            dragY_ = y;
+        } else if (!dragged_)
+            collapse();
+        return true;
+    }
     if (event == Touch::Down) {
         v.pressX = x;
         v.pressY = y;
@@ -820,6 +915,11 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
             case Checklist:
             case Calendar:
             case Carousel:
+                v.held = i;
+                break;
+            case Label:
+                if (!flag(*n.props, "press"))
+                    continue;
                 v.held = i;
                 break;
             default:
@@ -903,6 +1003,8 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
         n.value = date;
         break;
     }
+    case Label: // a link such as "Ver más"
+        break;
     default:
         return false;
     }

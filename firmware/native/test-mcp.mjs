@@ -135,13 +135,16 @@ try {
   await expect(/ -$/);
   await input('step 18500');
   await expect(/ attend$/);
-  // A card replaced while it is being read keeps the mailbox open, and "Seguir" pages it.
+  // A card replaced while it is being read keeps the mailbox open; "Ver más" opens the
+  // whole text in a panel, a tap closes it, and back then closes the mailbox.
   await input('mail');
   await expect(/^1 \d+ 1 1/);
-  await tool('show',{title:'Recordatorio',subtitle:'Una versión nueva y bastante más larga de este aviso para que tenga varias páginas'});
+  await tool('show',{title:'Recordatorio',subtitle:'Una versión nueva y bastante más larga de este aviso, que no entra en una línea'});
   await input('step 600');
   await expect(/^1 \d+ 1 1/);
-  await input('tap 233 302');
+  await input('tap 233 258');
+  await input('step 400');
+  await input('back');
   await expect(/^1 \d+ 1 1/);
   await input('back');
   await expect(/^1 \d+ 0/);

@@ -69,6 +69,14 @@ struct Page {
     void text(const S &key, const S &type, const S &s) {
         if (!s.empty()) add(key,type,"\"text\":" + quote(s));
     }
+    // A column of elements that counts as one child of the page (a stack holds six).
+    void group(const S &key, const Page &inner) {
+        if (inner.children.empty()) return;
+        if (!children.empty()) children += ",";
+        children += quote(key);
+        nodes += "," + quote(key) + R"(:{"type":"stack","props":{"gap":"sm"},"children":[)" + inner.children + "]}" +
+                 inner.nodes;
+    }
     S build() const {
         return R"({"root":"root","elements":{"root":{"type":"center","props":{"gap":"sm"},"children":[)" +
             children + "]}" + nodes + "}}";
@@ -235,7 +243,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
         if (reading()) {
             if (current()<0 && !title.empty())
                 for (auto &item : inbox)
-                    if (!item.ask && item.source==source && item.title==title) { opened=item.id; part=0; break; }
+                    if (!item.ask && item.source==source && item.title==title) { opened=item.id; break; }
             if (current()<0) closeMail();
             else showMail();
         } else if (arrived) {
@@ -313,7 +321,6 @@ void Robot::mailbox() {
     under = ui.view_;
     origin = ui.screen_;
     opened = inbox.front().id;
-    part = 0;
     showMail();
 }
 void Robot::showMail() {
@@ -324,39 +331,46 @@ void Robot::showMail() {
     Page p;
     S heading = item.ask ? "Pregunta" : "Aviso";
     if (inbox.size()>1) heading += " " + std::to_string(i+1) + "/" + std::to_string(unread());
-    // Split long questions into readable pages. Only the final page can submit.
+    // The item shows a few lines; the rest is a tap away in the "Ver más" panel.
     S body = item.detail;
     S title = first(item.title,14);
     if (title != item.title || title.find_first_of("\r\n")!=S::npos) {
-        body = item.title + "   " + body;
+        body = item.title + (body.empty() ? "" : "\n\n" + body);
         title.clear();
     }
-    for (auto &ch:body) if ((unsigned char)ch < 32) ch=' ';
+    S flat = body;
+    for (auto &ch:flat) if ((unsigned char)ch < 32) ch=' ';
     std::vector<S> lines;
-    for (size_t pos=0; pos<body.size();) {
-        auto line = first(body.substr(pos,100),20);
+    for (size_t pos=0; pos<flat.size();) {
+        auto line = first(flat.substr(pos,100),20);
         // Break after a space, or after / - _ in paths and commands (never mid-word).
         auto word = line.find_last_of(" /-_");
-        if (word!=S::npos && word>5 && pos+line.size()<body.size()) line.resize(word+1);
+        if (word!=S::npos && word>5 && pos+line.size()<flat.size()) line.resize(word+1);
         pos+=line.size();
         lines.push_back(line);
     }
-    const int batch = title.empty()?3:2;
-    parts=std::max(1,(int(lines.size())+batch-1)/batch);
-    part=std::clamp(part,0,parts-1);
-    // The page you are on, so each "Seguir" shows progress.
-    if (parts>1) heading += " · pág. " + std::to_string(part+1) + "/" + std::to_string(parts);
+    // With a title, a cut text keeps one line so "Ver más" and the buttons still fit.
+    const size_t whole = title.empty()?3:2;
+    const bool cut = lines.size() > whole;
+    const size_t shown = cut && !title.empty() ? 1 : whole;
+    if (cut) {
+        lines.resize(shown);
+        auto &last = lines.back();
+        while (!last.empty() && last.back()==' ') last.pop_back();
+        last += "…";
+    }
     p.add("kind","tag","\"text\":"+quote(heading)+",\"tone\":\"info\"");
     S source = item.label.empty()?item.source:item.label;
     p.text("source","label",first(source,24));
     p.text("title","title",title);
-    int j=part*batch, end=std::min((part+1)*batch,int(lines.size()));
-    if (j+1<end) p.text("body","text",lines[j]+"\n"+lines[j+1]);
-    else if (j<end) p.text("body","label",lines[j]);
-    if (j+2<end) p.text("extra","label",lines[j+2]);
-    if (part+1<parts) {
-        p.add("more","buttons",R"("items":[{"label":"Seguir"}])");
-    } else if (item.ask) {
+    Page preview;
+    if (lines.size()>=2) preview.text("body","text",lines[0]+"\n"+lines[1]);
+    else if (!lines.empty()) preview.text("body","label",lines[0]);
+    if (lines.size()>=3) preview.text("extra","label",lines[2]);
+    if (cut) preview.add("more","label",R"("text":"Ver más","press":true)");
+    p.group("preview",preview);
+    full = cut ? body : "";
+    if (item.ask) {
         p.add("answer","buttons",R"("items":[{"label":"Rechazar","tone":"bad"},{"label":"Aprobar","tone":"good"}])");
     } else {
         p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"good"}])");
@@ -366,6 +380,11 @@ void Robot::showMail() {
                                               : R"("items":[{"label":"Priorizar","tone":"neutral"}])");
     }
     if (!mail.load(p.build().c_str(),ui.now_)) { closeMail(); return; }
+    // An update keeps the open panel on the same item; another item closes it.
+    if (mail.expanded()) {
+        if (cut && fullId==item.id) mail.expand(full.c_str(), true);
+        else mail.collapse();
+    }
     mail.page=i;
     mail.pages=int(inbox.size());
     ui.showView(mail);
@@ -379,6 +398,7 @@ void Robot::schedule(uint32_t now) {
 }
 void Robot::closeMail() {
     opened.clear();
+    mail.collapse();
     schedule(ui.now_);
     waiting = false;
     ui.view_ = under;
@@ -394,10 +414,14 @@ void Robot::changed(const char *key, int index) {
     if (i<0 || waiting || ui.now_-ui.paged_<240) return;
     auto &item = inbox[i];
     S name(key);
-    if (name=="more") { ++part; showMail(); return; }
+    if (name=="more") {
+        fullId = item.id;
+        mail.expand(full.c_str());
+        return;
+    }
     if (name=="priority" && !item.source.empty()) {
         send("{\"type\":\"priority\",\"source\":"+quote(item.source)+",\"on\":"+(item.priority?"false}":"true}"));
-    } else if (name=="answer" && item.ask && (index==0 || index==1) && part+1==parts) {
+    } else if (name=="answer" && item.ask && (index==0 || index==1)) {
         waiting = true;
         send("{\"type\":\"answer\",\"id\":"+quote(item.id)+",\"approved\":"+(index?"true}":"false}"));
     } else if (name=="dismiss" && !item.ask) {
@@ -408,15 +432,16 @@ void Robot::changed(const char *key, int index) {
 bool Robot::action(Action a) {
     int dir = a==Action::Next || a==Action::Down ? 1 : a==Action::Previous || a==Action::Up ? -1 : 0;
     if (reading()) {
-        if (a==Action::Back) closeMail();
-        else if (dir && !waiting) {
-            if (dir<0 && part>0) --part;
-            else if (dir>0 && part+1<parts) ++part;
-            else {
-                int n=int(unread());
-                opened=inbox[(current()+dir+n)%n].id;
-                part=0;
-            }
+        if (a==Action::Back) {
+            if (mail.expanded()) mail.collapse();
+            else closeMail();
+        }
+        else if (mail.expanded()) {
+            // The open panel takes the arrows to scroll.
+            if (a==Action::Up || a==Action::Down) mail.scroll(dir*60.f);
+        } else if (dir && !waiting) {
+            int n=int(unread());
+            opened=inbox[(current()+dir+n)%n].id;
             showMail();
         }
         return true;
