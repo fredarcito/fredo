@@ -699,13 +699,9 @@ export class Shell {
     svg.dataset.fredoStatus = '';
     css(svg, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' });
 
-    // Thinking: a piece of the rim goes around, from the top, clockwise.
+    // Thinking: no mark on the head (the user removed the arc going around the rim).
     const thinking = make('g', {});
     thinking.dataset.state = 'thinking';
-    thinking.append(make('path', {
-      d: headPath(HEAD, 96, -Math.PI / 2), fill: 'none', stroke: S.color, 'stroke-linecap': 'round', pathLength: 100,
-      'stroke-dasharray': `${S.thinking.dash} ${100 - S.thinking.dash}`,
-    }));
 
     // Listening: bars on each side of the head, out of phase like the rec bars.
     const listening = make('g', {});

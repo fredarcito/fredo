@@ -440,10 +440,6 @@ void Robot::decorate(Raster &r) {
         r.arc(202,202,198,-1.95f,-1.19f,1.5f,0x21354a);
         if (progress>0) r.arc(202,202,198,-1.95f,-1.95f+.76f*sat(progress),1.5f,0x71e2cf);
     }
-    if (status=="thinking") {
-        float a=std::fmod(t*4,2*pi);
-        r.arc(cx,cy,top||left?23:177,a,a+1.2f,1.7f,0x79deff);
-    }
     if (status=="listening") for (int side:{-1,1}) for(int j=0;j<3;j++) {
         float x=cx+side*((top?30:left?19:163)+j*(left?3:5));
         float h=(top||left?4:10)*(1+.58f*std::sin(9*t+j*1.7f));
