@@ -396,7 +396,7 @@ bool View::load(const char *json, uint32_t now) {
     doc.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag>(json);
     auto &elements = get(doc, "elements");
     if (doc.HasParseError() || !elements.IsObject() || elements.MemberCount() > 32 ||
-        candidate->add(str(doc, "root"), 1) != 0 || candidate->nodes[0].height > 289) {
+        candidate->add(str(doc, "root"), 1) != 0 || candidate->nodes[0].height > 300) {
         delete candidate;
         return false;
     }
@@ -826,7 +826,8 @@ void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
     Painter g{r, canvas, opacity, t, now};
     // The open panel stands alone: texts under it would peek out at its sides.
     if (!open_)
-        v.paint(g, 0, {202, 207 + 9 * (1 - t), 304, v.nodes[0].height});
+        // Centered, but never under the head: a tall view moves down into the free space.
+        v.paint(g, 0, {202, std::max(207.f, 66 + v.nodes[0].height / 2) + 9 * (1 - t), 304, v.nodes[0].height});
     if (pages > 1) {
         const float span = .86f;
         float a = pi / 2 + span * .5f;

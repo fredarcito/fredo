@@ -400,7 +400,7 @@ void Robot::showMail() {
     else p.text("body","label",preview);
     full = cut ? body : "";
     // The answer is the main action; "Priorizar" is optional, a small link under it.
-    p.gap = "md";
+    p.gap = "lg"; // the item fills the screen down to the bottom edge
     if (item.ask)
         p.add("answer","buttons",R"("items":[{"label":"Rechazar","tone":"bad"},{"label":"Aprobar","tone":"good"}])");
     else
