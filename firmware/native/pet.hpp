@@ -2,4 +2,4 @@
 #include "ui.hpp"
 
 int testPetPlacement();
-int runPet(fredo::Ui &ui, const uint16_t *rgb, bool (*render)(uint32_t));
+int runPet(fredo::Ui &ui, const fredo::Ui::Pixel *rgb, bool (*render)(uint32_t));

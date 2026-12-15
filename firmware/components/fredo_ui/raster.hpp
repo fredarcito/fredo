@@ -26,6 +26,10 @@ inline Color mix(Color a, Color b, float amount) {
     return ((((a & 0xff00ff) * u + (b & 0xff00ff) * t) >> 8) & 0xff00ff) |
            ((((a & 0xff00) * u + (b & 0xff00) * t) >> 8) & 0xff00);
 }
+#ifdef FREDO_FLOATING
+inline Ui::Pixel pack(Color c) { return c | 0xff000000u; }
+inline Color unpack(Ui::Pixel c) { return c & 0xffffffu; }
+#else
 inline uint16_t pack(Color c) {
     return ((c >> 8) & 0xf800) | ((c >> 5) & 0x7e0) | ((c >> 3) & 31);
 }
@@ -33,9 +37,11 @@ inline Color unpack(uint16_t c) {
     return ((c & 0xf800) << 8) | ((c & 0x7e0) << 5) | ((c & 31) << 3);
 }
 
-// Scanline drawing in the shared RGB565 canvas. No SDL or platform graphics calls.
+#endif
+
+// Scanline drawing in the shared canvas. No SDL or platform graphics calls.
 struct Raster {
-    uint16_t *data;
+    Ui::Pixel *data;
 #ifdef FREDO_FLOATING
     Adaptive *layout = nullptr;
 #else
@@ -119,7 +125,7 @@ struct Raster {
         side *= k;
         if (side < 1)
             return;
-        constexpr int n = 48, unit = 256;
+        constexpr int n = Ui::iconSize, unit = 256;
         const float scale = n * unit / side;
         const int step = int(scale + .5f);
         const int left = std::max(0, int(std::ceil(x - side * .5f)));

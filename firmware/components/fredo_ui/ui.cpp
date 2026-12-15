@@ -20,7 +20,7 @@ struct Expression {
 struct App {
     const char *icon, *name, *title, *detail;
     Color bg, fg;
-    uint8_t mask[48 * 48];
+    uint8_t mask[Ui::iconSize * Ui::iconSize];
 };
 } // namespace fredo
 #include "assets.hpp"
@@ -34,8 +34,8 @@ LV_FONT_DECLARE(fredo68)
 }
 namespace fredo {
 static_assert(Ui::size == displaySize);
-static_assert((Ui::size * sizeof(uint16_t)) % LV_DRAW_BUF_STRIDE_ALIGN == 0,
-              "Fredo requires tightly packed RGB565 rows");
+static_assert((Ui::size * sizeof(Ui::Pixel)) % LV_DRAW_BUF_STRIDE_ALIGN == 0,
+              "Fredo requires tightly packed canvas rows");
 constexpr int count = sizeof(apps) / sizeof(*apps);
 constexpr int moods = sizeof(expressions) / sizeof(*expressions);
 constexpr int step = 82;
@@ -82,10 +82,10 @@ static Point slot(int i, float offset, int total) {
     float weight = sat(1 - std::abs(y - 202) / step);
     return {202 + (i % 3 - (cols - 1) * .5f) * 96 + 5 * weight * weight, y};
 }
-void Ui::mount(lv_obj_t *parent, uint16_t (&buf)[pixels], uint32_t now) {
+void Ui::mount(lv_obj_t *parent, Pixel (&buf)[pixels], uint32_t now) {
     buffer_ = buf;
     canvas_ = lv_canvas_create(parent);
-    lv_canvas_set_buffer(canvas_, buf, size, size, LV_COLOR_FORMAT_RGB565);
+    lv_canvas_set_buffer(canvas_, buf, size, size, format);
     lv_obj_center(canvas_);
     lv_obj_remove_flag(canvas_, LV_OBJ_FLAG_SCROLLABLE);
     now_ = last_ = started_ = idle_ = now;
@@ -565,7 +565,9 @@ static void drawGlint(Raster &r, Point center, float sx, float sy, float cs, flo
 }
 
 // A stationary 4x4 pattern distributes fractional RGB565 levels at the edges.
-static uint16_t quantize(Color c, int x, int y) {
+static Ui::Pixel quantize(Color c, int x, int y) {
+    if constexpr (sizeof(Ui::Pixel) == 4)
+        return pack(c);
     constexpr uint8_t threshold[] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
     const unsigned d = threshold[(y & 3) * 4 + (x & 3)];
     return pack(c + (d >> 1) * 0x10001 + (d >> 2) * 0x100);
@@ -670,7 +672,18 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         cy=202+11*sy+(pose.y+2*breath)*scale*free;
         const Color body=mix(mix(prev.top,e.top,progress),mix(prev.core,e.core,progress),.36f);
         const float blue=lerp(prev.top==expressions[0].top?1.f:0.f,e.top==expressions[0].top?1.f:0.f,progress);
-        litHead(r,cx,cy,sx,sy,cs,sn,body,mix(prev.rim,e.rim,progress),lerp(blue,1,m),1);
+        const bool settled = m == 1 && !frame->w.speed && !frame->h.speed;
+        if (settled && frame->cachedWidth == frame->width && frame->cachedHeight == frame->height) {
+            std::copy_n(frame->background.data(), Ui::pixels, r.data);
+        } else {
+            // Only litHead writes coverage, so the cached body can reuse the last alpha plane.
+            std::memset(frame->alpha, 0, Ui::pixels);
+            litHead(r,cx,cy,sx,sy,cs,sn,body,mix(prev.rim,e.rim,progress),lerp(blue,1,m),1);
+            frame->cachedWidth = settled ? frame->width : 0;
+            frame->cachedHeight = frame->height;
+            if (settled)
+                frame->background.assign(r.data, r.data + Ui::pixels);
+        }
         const float gx=lerp(85.5f*sx,frame->width/2-39,m);
         const float gy=lerp(-107.5f*sy,-frame->height/2-11*sy+22,m);
         const float shine=lerp(scale,.46f,m);
@@ -728,7 +741,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     }
     const Color faceColor = mix(mix(prev.top, e.top, progress), mix(prev.core, e.core, progress), .36f);
     const Color body = mix(faceColor, 0x092331, blend);
-    const uint16_t solid = pack(body);
+    const auto solid = pack(body);
     if (!r.layout && m <= .34f) {
         const float blue = lerp(prev.top == expressions[0].top ? 1.f : 0.f,
                                 e.top == expressions[0].top ? 1.f : 0.f, progress);
@@ -982,8 +995,9 @@ static void label(lv_layer_t &layer, const char *text, const lv_font_t *font, fl
     d.align = LV_TEXT_ALIGN_CENTER;
     d.color = lv_color_hex(color);
     d.opa = uint8_t(255 * sat(alpha));
-    int left = int(k * x) - 181, top = int(k * y) - font->line_height / 2;
-    lv_area_t area{left, top, left + 361, top + font->line_height * 2};
+    constexpr int halfWidth = int(157 * k + .5f);
+    int left = int(k * x) - halfWidth, top = int(k * y) - font->line_height / 2;
+    lv_area_t area{left, top, left + 2 * halfWidth - 1, top + font->line_height * 2};
     lv_draw_label(&layer, &d, &area);
 }
 
@@ -1046,7 +1060,6 @@ void Ui::draw(bool staticContent) {
     Raster r{buffer_};
 #ifdef FREDO_FLOATING
     r.layout=adaptive();
-    if (r.layout) std::memset(r.layout->alpha,0,pixels);
 #endif
     constexpr int band = 72;
     const bool top = screen_ == Screen::App;

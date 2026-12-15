@@ -2,6 +2,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#ifdef FREDO_FLOATING
+#include <vector>
+#endif
 
 namespace fredo {
 // Dimensions in the same 404-unit design space as View. Only a floating host
@@ -24,6 +27,11 @@ struct Adaptive {
         }
     };
     uint8_t *alpha;
+#ifdef FREDO_FLOATING
+    // Cache only the settled body. Eyes, controls and the glint still draw live.
+    std::vector<uint32_t> background;
+    float cachedWidth = 0, cachedHeight = 0;
+#endif
     Axis w{140}, h{140}, open{0};
     float x = 202, y = 202, eyesY = 202, width = 140, height = 140, reveal = 0;
     float top() const { return y - height / 2; }

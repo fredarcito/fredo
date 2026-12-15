@@ -14,6 +14,9 @@ import { rimCubics } from './data/rim-path.ts';
 import { appColors } from './data/app-colors.ts';
 
 const out = process.argv[2];
+const retina = process.argv.includes('--retina');
+const displaySize = retina ? 404 * 2 : face.canvas.targetSize;
+const iconSamples = retina ? 2 : 4;
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 mkdirSync(out, { recursive: true });
 const hex = color => color.replace('#', '0x');
@@ -39,7 +42,7 @@ for (let i = 1; i < 60; i++) {
   rim.push('{' + (48 - 77*Math.sin(a)).toFixed(4) + 'f,' + (134*Math.cos(a)).toFixed(4) + 'f}');
 }
 lines.push('constexpr Point rimOutline[120] = {' + rim.join(',') + '};');
-lines.push('constexpr int displaySize = '+face.canvas.targetSize+';');
+lines.push('constexpr int displaySize = '+displaySize+';');
 // The mailbox's call for attention (motion.attention): hops that squash on
 // landing (motion.squash), a tilted look at the badge, blinks, the badge's
 // ripple and the reminders. Squash scale → Pose.stretch (scale_y = 1 + s/100).
@@ -96,14 +99,14 @@ function iconMask(icon) {
   if (icon==='message-circle') for (const x of [8,12,16]) parts.push('<circle cx="'+x+'" cy="12" r="1.2" stroke="none" fill="black"/>');
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="192" height="192" stroke="white" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'+parts.join('')+'</svg>';
   const rgba = new Resvg(svg,{background:'black'}).render().pixels;
-  // Average 4x4 samples on the host, keeping the firmware mask at 48x48 bytes.
+  // Use the same vector paths for 48px firmware masks and 96px desktop masks.
   const mask = [];
-  for (let y = 0; y < 192; y += 4) {
-    for (let x = 0; x < 192; x += 4) {
+  for (let y = 0; y < 192; y += iconSamples) {
+    for (let x = 0; x < 192; x += iconSamples) {
       let sum = 0;
-      for (let j = y; j < y + 4; j++)
-        for (let i = x; i < x + 4; i++) sum += rgba[(j * 192 + i) * 4];
-      mask.push(Math.round(sum / 16));
+      for (let j = y; j < y + iconSamples; j++)
+        for (let i = x; i < x + iconSamples; i++) sum += rgba[(j * 192 + i) * 4];
+      mask.push(Math.round(sum / (iconSamples ** 2)));
     }
   }
   return mask.join(',');
@@ -113,7 +116,7 @@ for (const [index,[icon,name,title,detail]] of samples.entries()) {
   const [bg,fg] = appColors(icon,index);
   lines.push('{'+[str(icon),str(name.toUpperCase()),str(title),str(detail),hex(bg),hex(fg),'{'+iconMask(icon)+'}']+'},');
 }
-lines.push('};','constexpr struct { const char *name; uint8_t mask[48*48]; } viewIcons[] = {');
+lines.push('};','constexpr struct { const char *name; uint8_t mask[Ui::iconSize * Ui::iconSize]; } viewIcons[] = {');
 for (const icon of ['calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','droplet','check','trending-up','trending-down','minus']) {
   lines.push('{'+str(icon)+',{'+iconMask(icon)+'}},');
 }
@@ -122,7 +125,7 @@ lines.push('};','}');
 for (const size of [14,22,34,48,68]) {
   const weight = size===22?'600SemiBold':'700Bold';
   const font = root+'node_modules/@expo-google-fonts/space-grotesk/'+weight+'/SpaceGrotesk_'+weight+'.ttf';
-  execFileSync(root+'node_modules/.bin/lv_font_conv',['--font',font,'--size',String(size),'--bpp','4','--no-compress',
+  execFileSync(root+'node_modules/.bin/lv_font_conv',['--font',font,'--size',String(Math.round(size * displaySize / face.canvas.targetSize)),'--bpp',retina ? '8' : '4','--no-compress',
     '--format','lvgl','--lv-include','lvgl.h','-r',size===14?'0x2b,0x30-0x39':size===68?'0x20-0x7e,0xb0':'0x20-0x7e,0xa1-0xff,0x2026','-o',out+'/fredo'+size+'.c']);
 }
 writeFileSync(out+'/assets.hpp',lines.join('\n'));

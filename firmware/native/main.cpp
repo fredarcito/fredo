@@ -5,7 +5,9 @@
 #include "view.hpp"
 #include "gallery.hpp"
 #include <cmath>
+#ifndef FREDO_FLOATING
 #include <SDL.h>
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -20,15 +22,15 @@ using Screen = Ui::Screen;
 using Clock = std::chrono::steady_clock;
 constexpr int size = Ui::size, pad = 30, windowSize = size + 2 * pad;
 static Ui ui;
-alignas(64) static uint16_t canvas[Ui::pixels], panel[Ui::pixels], stripe[size * 32];
+alignas(64) static Ui::Pixel canvas[Ui::pixels], panel[Ui::pixels], stripe[size * 32];
 static uint32_t ticks;
 static int flushes;
 static uint64_t flushedPixels;
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *src) {
     const auto width = area->x2 - area->x1 + 1;
     for (int y = area->y1; y <= area->y2; y++) {
-        std::memcpy(panel + size * y + area->x1, src, width * 2);
-        src += width * 2;
+        std::memcpy(panel + size * y + area->x1, src, width * sizeof(Ui::Pixel));
+        src += width * sizeof(Ui::Pixel);
     }
     ++flushes;
     flushedPixels += width * (area->y2 - area->y1 + 1);
@@ -38,7 +40,7 @@ static void init() {
     lv_init();
     lv_tick_set_cb([]() { return ticks; });
     auto display = lv_display_create(size, size);
-    lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_color_format(display, Ui::format);
     lv_display_set_buffers(display, stripe, nullptr, sizeof stripe, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, flush);
     lv_obj_remove_flag(lv_screen_active(), LV_OBJ_FLAG_SCROLLABLE);
@@ -54,10 +56,15 @@ static bool render(uint32_t ms) {
 }
 static void check(bool ok, const char *what) {
     if (!ok) {
+#ifdef FREDO_FLOATING
+        std::fprintf(stderr, "FAIL %s\n", what);
+#else
         std::fprintf(stderr, "FAIL %s: %s\n", what, SDL_GetError());
+#endif
         std::exit(1);
     }
 }
+#ifndef FREDO_FLOATING
 // Composite the desktop bezel separately so a partial flush never blends
 // the previous frame's edge into the next one. The RGB565 panel stays intact.
 static const uint16_t *glass() {
@@ -489,11 +496,13 @@ static void testHub() {
     }
 }
 
+#else
 static void testPet(bool capture) {
     std::vector<uint8_t> mask(Ui::pixels);
     fredo::Adaptive frame{mask.data()};
     ui.setAdaptive(&frame);
-    fredo::Robot robot(ui, [](const std::string &) {});
+    static std::string reply;
+    fredo::Robot robot(ui, [](const std::string &message) { reply = message; });
     std::vector<double> draws;
     auto settle = [&](const char *name) {
         for (int i = 0; i < 47; ++i) {
@@ -530,8 +539,8 @@ static void testPet(bool capture) {
     ui.action(Action::Menu);
     settle("menu");
     check(frame.reveal == 1 && ui.screen() == Screen::Menu, "pet menu");
-    ui.pointerDown(122, 115);
-    ui.pointerUp(122, 115);
+    ui.pointerDown(int(106 * fredo::k), int(100 * fredo::k));
+    ui.pointerUp(int(106 * fredo::k), int(100 * fredo::k));
     check(ui.screen() == Screen::App, "pet menu hit");
     settle("app");
     send(R"({"type":"focus","seconds":1500,"label":"Concentración"})");
@@ -556,9 +565,12 @@ static void testPet(bool capture) {
         render(ticks + 17);
     check(frame.height > 140 && frame.height < expanded, "pet collapse in progress");
     send(
-        R"({"type":"inbox","items":[{"id":"q","kind":"ask","title":"¿Continuar?","source":"Fredo","detail":"Prueba local"}]})");
+        R"({"type":"inbox","items":[{"id":"q","kind":"ask","title":"¿Crear un archivo?","source":"Codex","detail":"Solo una prueba. No se creará nada."}]})");
     settle("mail");
     check(robot.reading(), "pet question");
+    ui.pointerDown(int(268 * fredo::k), int(277 * fredo::k));
+    ui.pointerUp(int(268 * fredo::k), int(277 * fredo::k));
+    check(reply == R"({"type":"answer","id":"q","approved":true})", "pet approval hit");
     send(R"({"type":"inbox","items":[]})");
     send(R"({"type":"clear"})");
     settle("home");
@@ -567,7 +579,9 @@ static void testPet(bool capture) {
     printf("PASS floating render p95 %.2f ms\n", draws[draws.size() * 95 / 100]);
     ui.setAdaptive(nullptr);
 }
+#endif
 int main(int argc, char **argv) {
+#ifdef FREDO_FLOATING
     if (argc > 1 && !strcmp(argv[1], "--test-pet-placement"))
         return testPetPlacement();
     init();
@@ -576,6 +590,9 @@ int main(int argc, char **argv) {
         lv_deinit();
         return 0;
     }
+    return runPet(ui, panel, render);
+#else
+    init();
     if (argc>1 && !strcmp(argv[1],"--test-hub")) {
         testHub();
         lv_deinit();
@@ -587,7 +604,6 @@ int main(int argc, char **argv) {
         lv_deinit();
         return 0;
     }
-    if (argc > 1 && !strcmp(argv[1], "--pet")) return runPet(ui, panel, render);
     check(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0, "SDL");
     auto win =
         SDL_CreateWindow("Fredo  ·  ESP32-S3  ·  466 × 466", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
@@ -787,4 +803,5 @@ int main(int argc, char **argv) {
     SDL_DestroyWindow(win);
     SDL_Quit();
     lv_deinit();
+#endif
 }

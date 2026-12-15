@@ -20,22 +20,21 @@ static NSPoint localPoint(NSPoint point, CGFloat scale) {
     return NSMakePoint(point.x * side / extent, (extent - point.y) * side / extent);
 }
 
-static CGImageRef image(const uint16_t *pixels) {
+static CGImageRef image(const fredo::Ui::Pixel *pixels) {
     // Own a separate frame until Core Animation is done compositing it.
     auto bytes = [NSMutableData dataWithLength:side * side * 4];
-    auto *p = static_cast<uint8_t *>(bytes.mutableBytes);
+    auto *p = static_cast<uint32_t *>(bytes.mutableBytes);
     for (int i = 0; i < side * side; ++i) {
         unsigned a = alpha[i];
         if (!a)
             continue;
         const auto c = fredo::unpack(pixels[i]);
-        for (int channel = 0; channel < 3; ++channel)
-            p[4 * i + channel] = (((c >> (16 - 8 * channel)) & 255) * a + 127) / 255;
-        p[4 * i + 3] = a;
+        // XRGB8888 already has the native channel order. Only antialiased edges need blending.
+        p[i] = (a << 24) | (a == 255 ? c : fredo::mix(0, c, a / 255.f));
     }
     auto provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)bytes);
     auto space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    auto result = CGImageCreate(side, side, 8, 32, side * 4, space, kCGImageAlphaPremultipliedLast, provider,
+    auto result = CGImageCreate(side, side, 8, 32, side * 4, space, CGBitmapInfo(kCGBitmapByteOrder32Little) | CGBitmapInfo(kCGImageAlphaPremultipliedFirst), provider,
                                 nullptr, true, kCGRenderingIntentDefault);
     CGColorSpaceRelease(space);
     CGDataProviderRelease(provider);
@@ -58,7 +57,7 @@ static CGImageRef image(const uint16_t *pixels) {
   @public
     fredo::Ui *ui;
     fredo::Robot *robot;
-    const uint16_t *rgb;
+    const fredo::Ui::Pixel *rgb;
     bool (*renderFrame)(uint32_t);
     NSPoint anchor, initial, mouseStart;
     BOOL held, moveWindow, moved;
@@ -327,7 +326,7 @@ int testPetPlacement() {
     }
 }
 
-int runPet(fredo::Ui &ui, const uint16_t *rgb, bool (*render)(uint32_t)) {
+int runPet(fredo::Ui &ui, const fredo::Ui::Pixel *rgb, bool (*render)(uint32_t)) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -354,6 +353,7 @@ int runPet(fredo::Ui &ui, const uint16_t *rgb, bool (*render)(uint32_t)) {
         surface.layer.opaque = NO;
         surface->bodyLayer = [CALayer layer];
         surface->bodyLayer.frame = surface.bounds;
+        surface->bodyLayer.contentsScale = side / extent;
         surface->bodyLayer.minificationFilter = kCAFilterTrilinear;
         [surface.layer addSublayer:surface->bodyLayer];
         [surface loadSettings:[[NSUserDefaults alloc] initWithSuiteName:@"com.usefredo.pet"]];

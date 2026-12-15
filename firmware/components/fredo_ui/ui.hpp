@@ -10,7 +10,15 @@ class Robot;
 // Call from the LVGL thread. Storage and monotonic time belong to the host.
 class Ui {
   public:
-    static constexpr int size = 466;
+#ifdef FREDO_FLOATING
+    using Pixel = uint32_t;
+    static constexpr int size = 808, iconSize = 96;
+    static constexpr auto format = LV_COLOR_FORMAT_XRGB8888;
+#else
+    using Pixel = uint16_t;
+    static constexpr int size = 466, iconSize = 48;
+    static constexpr auto format = LV_COLOR_FORMAT_RGB565;
+#endif
     static constexpr int pixels = size * size;
     enum class Screen { Face, Menu, App };
     enum class Action { Menu, Back, Next, Previous, Up, Down, Select, NextExpression };
@@ -20,7 +28,7 @@ class Ui {
 #else
     constexpr Adaptive *adaptive() const { return nullptr; }
 #endif
-    void mount(lv_obj_t *parent, uint16_t (&buffer)[pixels], uint32_t now);
+    void mount(lv_obj_t *parent, Pixel (&buffer)[pixels], uint32_t now);
     bool update(uint32_t now);
     void action(Action action);
     // The caller owns the live view until Back is received.
@@ -58,7 +66,7 @@ class Ui {
     float scrollLimit() const;
     View *view_ = nullptr;
     lv_obj_t *canvas_ = nullptr;
-    uint16_t *buffer_ = nullptr;
+    Pixel *buffer_ = nullptr;
     Screen screen_ = Screen::Face;
     uint32_t now_ = 0, last_ = 0, started_ = 0, idle_ = 0, pressed_ = 0, moved_ = 0, scrolled_ = 0,
              paged_ = 0;

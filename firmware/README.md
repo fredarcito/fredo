@@ -1,6 +1,6 @@
 # Fredo on macOS and ESP32-S3
 
-The simulator runs the shared C++17 UI with LVGL 9.5 at 466 × 466 in RGB565.
+The circular simulator runs the shared C++17 UI with LVGL 9.5 at 466 × 466 in RGB565.
 SDL2 provides the macOS window and input. The board target is the Waveshare
 ESP32-S3-Touch-AMOLED-1.75C.
 
@@ -22,6 +22,13 @@ of the desktop at 140 × 140 points. Drag the face to move it. Double-click
 to open apps, scroll through the grid and click an icon. Drag the eyes to move
 an open view or click them to go back. Right-click for the mailbox (when
 available) or to quit.
+
+The floating target renders a 404-point surface at 2× (808 × 808 XRGB8888).
+It generates larger glyphs and 96-pixel icon masks from the same sources.
+The ESP32-S3 and circular simulator keep their 466 × 466 RGB565 canvas,
+48-pixel masks and original fonts. Both profiles compile the same views,
+layout, animation and hit testing code. Only the floating host caches the
+background of an expanded card.
 
 Right-click and open **Configuración** to change resting size (80, 100, 140
 or 180 points) and opacity (20–100% in 10% steps). macOS remembers both

@@ -6,14 +6,21 @@ if(ESP_PLATFORM)
   idf_component_register(SRCS ${sources} INCLUDE_DIRS "." "../../motion" REQUIRES lvgl__lvgl)
   set(target ${COMPONENT_LIB})
 else()
-  add_library(fredo_ui ${sources})
-  target_link_libraries(fredo_ui PUBLIC lvgl)
-  target_include_directories(fredo_ui PUBLIC .)
   set(target fredo_ui)
+  if(FREDO_RETINA)
+    set(target fredo_ui_retina)
+    set(asset_profile --retina)
+  endif()
+  add_library(${target} ${sources})
+  target_link_libraries(${target} PUBLIC lvgl)
+  target_include_directories(${target} PUBLIC .)
+  if(FREDO_RETINA)
+    target_compile_definitions(${target} PUBLIC FREDO_FLOATING=1)
+  endif()
 endif()
 find_program(NODE_EXE node REQUIRED)
 add_custom_command(OUTPUT "${gen}/assets.hpp" ${fonts}
-  COMMAND "${NODE_EXE}" --experimental-strip-types --no-warnings "${CMAKE_CURRENT_LIST_DIR}/generate.mjs" "${gen}"
+  COMMAND "${NODE_EXE}" --experimental-strip-types --no-warnings "${CMAKE_CURRENT_LIST_DIR}/generate.mjs" "${gen}" ${asset_profile}
   DEPENDS generate.mjs lighting.mjs ../../motion/generate.mjs
     "${base}/packages/face/spec/face.json" "${base}/packages/face/spec/moves.json"
     "${base}/packages/face/spec/palettes.json" "${base}/packages/face/src/head.ts"
