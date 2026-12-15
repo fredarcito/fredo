@@ -2,6 +2,7 @@
   "name": "@fredo/virtual",
   "version": "0.1.0",
   "description": "Fredo's virtual robot: the board's UI compiled to WebAssembly, in a browser tab, driven by the hub.",
+  "license": "MIT",
   "type": "module",
   "private": true,
   "scripts": {

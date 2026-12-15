@@ -2,6 +2,7 @@
   "name": "@fredo/mcp",
   "version": "0.1.0",
   "description": "Fredo MCP server: one tool per contract message.",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

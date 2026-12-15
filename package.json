@@ -36,5 +36,6 @@
     "@resvg/resvg-js": "^2.6.2",
     "concurrently": "^10.1.0",
     "lv_font_conv": "^1.5.3"
-  }
+  },
+  "license": "MIT"
 }

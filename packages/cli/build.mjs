@@ -42,12 +42,15 @@ await cp(join(root, 'packages/virtual/dist'), join(outdir, 'packages/virtual/dis
 const { version, description } = JSON.parse(await readFile(join(root, 'packages/cli/package.json'), 'utf8'));
 const bin = './packages/cli/src/main.js';
 const manifest = {
-  name: 'usefredo', version, description, type: 'module',
+  name: 'usefredo', version, description, license: 'MIT', type: 'module',
+  homepage: 'https://usefredo.com',
+  repository: { type: 'git', url: 'git+https://github.com/fredarcito/fredo.git' },
   engines: { node: '>=22.6' },
   bin: { usefredo: bin, fredo: bin },
-  files: ['packages', 'chunks', 'THIRD_PARTY_NOTICES.md'],
+  files: ['packages', 'chunks', 'LICENSE', 'THIRD_PARTY_NOTICES.md'],
 };
 await writeFile(join(outdir, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+await cp(join(root, 'LICENSE'), join(outdir, 'LICENSE'));
 await cp(join(root, 'packages/cli/README.md'), join(outdir, 'README.md'));
 
 // Bundled dependencies no longer carry their own node_modules license files.

@@ -174,3 +174,8 @@ back. `FREDO_ASK_TIMEOUT_MS` sets a limit if you want one. `FREDO_LANG=en|es` pi
 `fredo_ask`…). Elsewhere: `claude mcp add fredo -- node --experimental-strip-types
 --no-warnings /path/to/fredo/packages/mcp/src/main.ts`. `fredo_ask` waits 110 s by
 default, under Claude Code's 2-minute threshold for moving MCP calls to the background.
+
+## License
+
+MIT, see `LICENSE`. Code and assets from other projects are listed in
+`THIRD_PARTY_NOTICES.md`.

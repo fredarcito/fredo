@@ -2,6 +2,7 @@
   "name": "@fredo/cli",
   "version": "0.1.0",
   "description": "The fredo command: start the hub and connect Claude Code to Fredo.",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "fredo": "./src/main.ts"

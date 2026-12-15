@@ -2,6 +2,7 @@
   "name": "@fredo/ui",
   "version": "0.1.0",
   "description": "Fredo's view catalog (experimental): layouts and components an agent can compose, as zod schemas on json-render.",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

@@ -2,6 +2,7 @@
   "name": "@fredo/protocol",
   "version": "0.1.0",
   "description": "Fredo's message contract: zod schemas, TypeScript types and the generated JSON Schema.",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

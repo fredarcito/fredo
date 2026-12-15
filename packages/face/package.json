@@ -2,6 +2,7 @@
   "name": "@fredo/face",
   "version": "0.1.0",
   "description": "Fredo's face as data: the spec (face.json, moves.json, palettes.json) and its types. The firmware UI draws it.",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

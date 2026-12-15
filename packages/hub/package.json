@@ -2,6 +2,7 @@
   "name": "@fredo/hub",
   "version": "0.1.0",
   "description": "Fredo's local service: HTTP API for callers, WebSocket for robots.",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

@@ -2,6 +2,7 @@
   "name": "@fredo/hooks",
   "version": "0.1.0",
   "description": "Ready-made Fredo integrations for Claude Code: permission questions and notifications.",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

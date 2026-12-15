@@ -2,6 +2,7 @@
   "name": "@fredo/sdk",
   "version": "0.1.0",
   "description": "Thin TypeScript client of the Fredo hub.",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

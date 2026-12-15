@@ -43,3 +43,7 @@ after changing the web client.
   points with esbuild and creates `packages/cli/dist/usefredo-<version>.tgz`.
   The generated package contains all runtime code and third-party notices.
   The workspace keeps its development name `@fredo/cli`.
+
+## License
+
+MIT. Bundled third-party code keeps its notices in `THIRD_PARTY_NOTICES.md`.
