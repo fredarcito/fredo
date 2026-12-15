@@ -59,12 +59,12 @@ try {
   await input('tap 232 29');
   await expect(/^1 1 1 1/);
   await shot(2);
-  await input('tap 155 358');
+  await input('tap 233 362');
   await sleep(80);
   const inbox = async () => (await (await fetch(hub.url+'/inbox')).json()).items;
   assert.equal((await inbox())[0].priority,true);
   await input('step 600');
-  await input('tap 310 358');
+  await input('tap 233 309');
   await expect(/^0 1 0 1 view/);
   await tool('clear');
   await expect(/^0 1 0 0 -/);

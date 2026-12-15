@@ -399,18 +399,14 @@ void Robot::showMail() {
     } else if (lines.size()>1) p.text("body","text",preview);
     else p.text("body","label",preview);
     full = cut ? body : "";
-    // Fewer rows so the item breathes: card actions share one row.
-    p.gap = item.ask ? "md" : "lg";
-    const bool pin = !item.source.empty();
-    const S pinLabel = item.priority ? "Desfijar" : "Priorizar";
-    if (item.ask) {
+    // The answer is the main action; "Priorizar" is optional, a small link under it.
+    p.gap = "md";
+    if (item.ask)
         p.add("answer","buttons",R"("items":[{"label":"Rechazar","tone":"bad"},{"label":"Aprobar","tone":"good"}])");
-        if (pin) p.add("priority","buttons",R"("items":[{"label":)"+quote(pinLabel)+R"(,"tone":"neutral"}])");
-    } else if (pin) {
-        p.add("actions","buttons",R"("items":[{"label":)"+quote(pinLabel)+R"(,"tone":"neutral"},{"label":"Leído","tone":"good"}])");
-    } else {
+    else
         p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"good"}])");
-    }
+    if (!item.source.empty())
+        p.add("priority","label",S(R"("text":)")+(item.priority?"\"Desfijar\"":"\"Priorizar\"")+R"(,"press":true)");
     if (!mail.load(p.build().c_str(),ui.now_)) { closeMail(); return; }
     // An update keeps the open panel on the same item; another item closes it.
     if (mail.expanded()) {
@@ -446,7 +442,6 @@ void Robot::changed(const char *key, int index) {
     if (i<0 || waiting || ui.now_-ui.paged_<240) return;
     auto &item = inbox[i];
     S name(key);
-    if (name=="actions") name = index==0 ? "priority" : "dismiss";
     if (name=="body" && !full.empty()) name = "more";
     if (name=="more") {
         fullId = item.id;
