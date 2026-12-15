@@ -23,6 +23,13 @@ to open apps, scroll through the grid and click an icon. Drag the eyes to move
 an open view or click them to go back. Right-click for the mailbox (when
 available) or to quit.
 
+Right-click and open **Configuración** to change resting size (80, 100, 140
+or 180 points) and opacity (20–100% in 10% steps). macOS remembers both
+settings. Cards and the app grid always open at full opacity and their normal
+size. Run `npm run native -- --test-pet-placement` in a macOS desktop session
+to check scaling, menu actions, saved preferences and screen bounds using a
+temporary preferences suite.
+
 For MCP, use one native window at a time and keep `npm run hub` running in
 another terminal. Both modes use the same robot, views and animation code.
 AppKit handles the transparent panel and sends pointer input to the shared UI.

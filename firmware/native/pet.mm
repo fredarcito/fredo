@@ -11,7 +11,12 @@ constexpr CGFloat extent = 404, margin = 22;
 static uint8_t alpha[side * side];
 static fredo::Adaptive shape{alpha};
 
-static NSPoint localPoint(NSPoint point) {
+static constexpr NSInteger sizes[] = {80, 100, 140, 180};
+static constexpr NSInteger opacities[] = {20, 30, 40, 50, 60, 70, 80, 90, 100};
+
+static NSPoint localPoint(NSPoint point, CGFloat scale) {
+    point.x = extent / 2 + (point.x - extent / 2) / scale;
+    point.y = extent / 2 + (point.y - extent / 2) / scale;
     return NSMakePoint(point.x * side / extent, (extent - point.y) * side / extent);
 }
 
@@ -57,7 +62,12 @@ static CGImageRef image(const uint16_t *pixels) {
     bool (*renderFrame)(uint32_t);
     NSPoint anchor, initial, mouseStart;
     BOOL held, moveWindow, moved;
-    CFTimeInterval epoch;
+    CFTimeInterval epoch, lastFrame;
+    NSUserDefaults *preferences;
+    CALayer *bodyLayer;
+    NSInteger restSize, opacity;
+    fredo::Adaptive::Axis animatedSize, animatedOpacity;
+    CGFloat scale;
 }
 @end
 
@@ -72,6 +82,28 @@ static CGImageRef image(const uint16_t *pixels) {
     return YES;
 }
 
+- (void)loadSettings:(NSUserDefaults *)defaults {
+    preferences = defaults;
+    restSize = [defaults integerForKey:@"RestSize"];
+    opacity = [defaults integerForKey:@"RestOpacity"];
+    if (std::find(std::begin(sizes), std::end(sizes), restSize) == std::end(sizes))
+        restSize = 140;
+    if (std::find(std::begin(opacities), std::end(opacities), opacity) == std::end(opacities))
+        opacity = 100;
+    animatedSize = {float(restSize)};
+    animatedOpacity = {float(opacity)};
+}
+
+- (void)applyAppearance:(float)dt {
+    animatedSize.approach(restSize, dt, 23);
+    animatedOpacity.approach(opacity, dt, 23);
+    // Keep every detail, including the mailbox badge, in the same coordinate space.
+    const float idle = 1 - std::clamp(shape.open.value, 0.f, 1.f);
+    scale = 1 + idle * (animatedSize.value / 140 - 1);
+    bodyLayer.transform = CATransform3DMakeScale(scale, scale, 1);
+    bodyLayer.opacity = std::clamp(1 + idle * (animatedOpacity.value / 100 - 1), .2f, 1.f);
+}
+
 - (void)place {
     // The anchor is the resting center. Grow inward at screen edges without
     // accumulating drift or pushing the mascot under the Dock.
@@ -82,9 +114,9 @@ static CGImageRef image(const uint16_t *pixels) {
             break;
         }
     const NSRect area = screen.visibleFrame;
-    CGFloat hw = shape.width / 2 + margin, hh = shape.height / 2 + margin;
+    CGFloat hw = shape.width * scale / 2 + margin, hh = shape.height * scale / 2 + margin;
     CGFloat x = std::clamp(anchor.x, NSMinX(area) + hw, NSMaxX(area) - hw);
-    CGFloat y = std::clamp(anchor.y, NSMinY(area) + hh, NSMaxY(area) - shape.height / 2);
+    CGFloat y = std::clamp(anchor.y, NSMinY(area) + hh, NSMaxY(area) - shape.height * scale / 2);
     NSPoint point = NSMakePoint(round(x - extent / 2), round(y - extent / 2));
     if (!NSEqualPoints(self.window.frame.origin, point))
         [self.window setFrameOrigin:point];
@@ -101,16 +133,19 @@ static CGImageRef image(const uint16_t *pixels) {
     }
     robot->update(now);
     if (renderFrame(now)) {
-        [self place];
         auto frame = image(rgb);
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
-        self.layer.contents = (__bridge id)frame;
+        const auto time = CACurrentMediaTime();
+        [self applyAppearance:std::min(.064, time - lastFrame)];
+        lastFrame = time;
+        [self place];
+        bodyLayer.contents = (__bridge id)frame;
         [CATransaction commit];
         CGImageRelease(frame);
     }
     if (!held) {
-        const auto p = localPoint(self.window.mouseLocationOutsideOfEventStream);
+        const auto p = localPoint(self.window.mouseLocationOutsideOfEventStream, scale);
         BOOL inside =
             NSPointInRect(p, NSMakeRect(0, 0, side, side)) && alpha[int(p.y) * side + int(p.x)] > 24;
         if (self.window.ignoresMouseEvents == inside)
@@ -122,7 +157,7 @@ static CGImageRef image(const uint16_t *pixels) {
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
     held = YES;
     moved = NO;
-    const auto p = localPoint(event.locationInWindow);
+    const auto p = localPoint(event.locationInWindow, scale);
     moveWindow = ui->screen() == fredo::Ui::Screen::Face || shape.head(p.x / fredo::k, p.y / fredo::k);
     mouseStart = NSEvent.mouseLocation;
     initial = NSMakePoint(NSMidX(self.window.frame), NSMidY(self.window.frame));
@@ -133,7 +168,7 @@ static CGImageRef image(const uint16_t *pixels) {
     if (!held)
         return;
     if (!moveWindow) {
-        auto p = localPoint(event.locationInWindow);
+        auto p = localPoint(event.locationInWindow, scale);
         ui->pointerMove(p.x, p.y);
         return;
     }
@@ -155,7 +190,7 @@ static CGImageRef image(const uint16_t *pixels) {
     if (!held)
         return;
     held = NO;
-    auto p = localPoint(event.locationInWindow);
+    auto p = localPoint(event.locationInWindow, scale);
     if (!moveWindow) {
         ui->pointerUp(p.x, p.y);
         return;
@@ -187,6 +222,39 @@ static CGImageRef image(const uint16_t *pixels) {
 - (void)quitPet {
     [NSApp terminate:nil];
 }
+- (void)setRestSize:(NSMenuItem *)item {
+    restSize = item.tag;
+    [preferences setInteger:restSize forKey:@"RestSize"];
+}
+- (void)setRestOpacity:(NSMenuItem *)item {
+    opacity = item.tag;
+    [preferences setInteger:opacity forKey:@"RestOpacity"];
+}
+- (NSMenu *)settingsMenu {
+    NSMenu *settings = [[NSMenu alloc] initWithTitle:@"Configuración"];
+    auto group = [&](NSString *title) {
+        NSMenu *menu = [[NSMenu alloc] initWithTitle:title];
+        [settings addItemWithTitle:title action:nullptr keyEquivalent:@""].submenu = menu;
+        return menu;
+    };
+    auto choice = [&](NSMenu *menu, NSString *title, SEL action, NSInteger value, NSInteger current) {
+        NSMenuItem *item = [menu addItemWithTitle:title action:action keyEquivalent:@""];
+        item.target = self;
+        item.tag = value;
+        item.state = value == current ? NSControlStateValueOn : NSControlStateValueOff;
+    };
+    NSMenu *sizeMenu = group(@"Tamaño en reposo");
+    NSArray *names = @[@"Mini", @"Pequeño", @"Normal", @"Grande"];
+    int i = 0;
+    for (NSInteger size : sizes)
+        choice(sizeMenu, [NSString stringWithFormat:@"%@ · %ld pt", names[i++], (long)size],
+               @selector(setRestSize:), size, restSize);
+    NSMenu *opacityMenu = group(@"Opacidad en reposo");
+    for (NSInteger value : opacities)
+        choice(opacityMenu, [NSString stringWithFormat:@"%ld %%", (long)value],
+               @selector(setRestOpacity:), value, opacity);
+    return settings;
+}
 - (void)rightMouseDown:(NSEvent *)event {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Fredo"];
     auto add = [&](NSString *title, SEL action) {
@@ -199,6 +267,7 @@ static CGImageRef image(const uint16_t *pixels) {
     if (robot->unread())
         add(@"Buzón", @selector(inbox));
     [menu addItem:NSMenuItem.separatorItem];
+    [menu addItemWithTitle:@"Configuración" action:nullptr keyEquivalent:@""].submenu = [self settingsMenu];
     add(@"Cerrar Fredo", @selector(quitPet));
     [NSMenu popUpContextMenu:menu withEvent:event forView:self];
 }
@@ -221,11 +290,36 @@ int testPetPlacement() {
         auto surface = [[FredoPetView alloc] initWithFrame:panel.contentView.bounds];
         panel.contentView = surface;
         surface->anchor = NSMakePoint(NSMidX(area), NSMaxY(area));
+        NSString *suite = [@"com.usefredo.test." stringByAppendingString:NSUUID.UUID.UUIDString];
+        NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+        [surface loadSettings:defaults];
+        surface->bodyLayer = [CALayer layer];
+        if (surface->restSize != 140 || surface->opacity != 100) return 1;
+        NSMenu *settings = [surface settingsMenu];
+        NSInteger index = 0;
+        for (NSInteger size : sizes) {
+            [settings.itemArray[0].submenu performActionForItemAtIndex:index++];
+            [surface applyAppearance:1];
+            const auto point = localPoint(NSMakePoint(extent / 2 + size / 2, extent / 2), surface->scale);
+            if (std::abs(point.x - (extent / 2 + 70) * side / extent) > .5)
+                return 1;
+        }
+        [settings.itemArray[0].submenu performActionForItemAtIndex:0];
+        [settings.itemArray[1].submenu performActionForItemAtIndex:4];
+        [surface loadSettings:[[NSUserDefaults alloc] initWithSuiteName:suite]];
+        [defaults removePersistentDomainForName:suite];
+        if (surface->restSize != 80 || surface->opacity != 60) return 1;
         for (float height : {140.f, 254.f, 394.f, 140.f}) {
+            shape.open.value = height == 140 ? 0 : 1;
+            [surface applyAppearance:0];
+            const CGFloat expected = height == 140 ? 80 : height;
+            if (std::abs(surface->scale * height - expected) > .01 ||
+                std::abs(surface->bodyLayer.opacity - (height == 140 ? .6 : 1)) > .01)
+                return 1;
             shape.height = height;
             [surface place];
-            CGFloat gap = NSMaxY(area) - (NSMidY(panel.frame) + height / 2);
-            printf("Pet height %.0f, top gap %.1f pt\n", height, gap);
+            CGFloat gap = NSMaxY(area) - (NSMidY(panel.frame) + expected / 2);
+            printf("Pet height %.0f, top gap %.1f pt\n", expected, gap);
             if (std::abs(gap) > .5)
                 return 1;
         }
@@ -258,10 +352,15 @@ int runPet(fredo::Ui &ui, const uint16_t *rgb, bool (*render)(uint32_t)) {
         surface.layer = [CALayer layer];
         surface.wantsLayer = YES;
         surface.layer.opaque = NO;
-        surface.layer.minificationFilter = kCAFilterTrilinear;
+        surface->bodyLayer = [CALayer layer];
+        surface->bodyLayer.frame = surface.bounds;
+        surface->bodyLayer.minificationFilter = kCAFilterTrilinear;
+        [surface.layer addSublayer:surface->bodyLayer];
+        [surface loadSettings:[[NSUserDefaults alloc] initWithSuiteName:@"com.usefredo.pet"]];
         panel.contentView = surface;
         auto area = NSScreen.mainScreen.visibleFrame;
-        surface->anchor = NSMakePoint(NSMaxX(area) - 70 - margin, NSMinY(area) + 70 + margin);
+        CGFloat inset = surface->restSize / 2 + margin;
+        surface->anchor = NSMakePoint(NSMaxX(area) - inset, NSMinY(area) + inset);
         [surface tick];
         [panel orderFrontRegardless];
         auto timer = [NSTimer timerWithTimeInterval:1.0 / 60
