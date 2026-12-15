@@ -31,7 +31,7 @@ class Robot {
     friend class Ui;
     using S = std::string;
     struct Module { S id, icon, initials, view, mood; };
-    struct Item { S id, source, title, detail, label; bool ask, priority; };
+    struct Item { S id, source, title, detail, label; bool ask, priority; std::vector<S> options; };
     Ui &ui;
     Sender send;
     View content, mail;

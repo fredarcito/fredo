@@ -247,7 +247,11 @@ bool Robot::handle(const S &raw, uint32_t now) {
             if (str(v,"id").empty()) continue;
             bool ask = str(v,"kind") == "ask";
             next.push_back({str(v,"id"),str(v,"source"),str(v,"title"),str(v,ask?"detail":"subtitle"),
-                            str(v,"label"),ask,field(v,"priority").IsTrue()});
+                            str(v,"label"),ask,field(v,"priority").IsTrue(),{}});
+            auto &options = field(v,"options");
+            if (ask && options.IsArray())
+                for (auto &o : options.GetArray())
+                    if (o.IsString() && next.back().options.size() < 4) next.back().options.push_back(o.GetString());
         }
         bool arrived = next.size() > inbox.size();
         // A new question (an approval from Claude or another agent) opens by itself;
@@ -406,7 +410,19 @@ void Robot::showMail() {
     full = cut ? body : "";
     // The answer is the main action; "Priorizar" is optional, a small link under it.
     p.gap = "lg"; // the item fills the screen down to the bottom edge
-    if (item.ask)
+    if (item.ask && item.options.size() >= 2) {
+        // The options instead of approve/deny: two rows of two, cut with "…".
+        auto button = [&](size_t j) {
+            const S &o = item.options[j];
+            const S label = first(o,16)==o ? o : first(o,15)+"…";
+            return R"({"label":)"+quote(label)+R"(,"tone":"info"})";
+        };
+        Page rows;
+        rows.add("answer","buttons","\"items\":["+button(0)+","+button(1)+"]");
+        if (item.options.size() > 2)
+            rows.add("answer2","buttons","\"items\":["+button(2)+(item.options.size()>3?","+button(3):S())+"]");
+        p.group("answers",rows);
+    } else if (item.ask)
         p.add("answer","buttons",R"("items":[{"label":"Rechazar","tone":"bad"},{"label":"Aprobar","tone":"good"}])");
     else
         p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"good"}])");
@@ -455,6 +471,11 @@ void Robot::changed(const char *key, int index) {
     }
     if (name=="priority" && !item.source.empty()) {
         send("{\"type\":\"priority\",\"source\":"+quote(item.source)+",\"on\":"+(item.priority?"false}":"true}"));
+    } else if ((name=="answer" || name=="answer2") && item.ask && !item.options.empty()) {
+        const size_t choice = size_t(index) + (name=="answer2" ? 2 : 0);
+        if (index < 0 || index > 1 || choice >= item.options.size()) return;
+        waiting = true;
+        send("{\"type\":\"answer\",\"id\":"+quote(item.id)+",\"approved\":true,\"choice\":"+std::to_string(choice)+"}");
     } else if (name=="answer" && item.ask && (index==0 || index==1)) {
         waiting = true;
         send("{\"type\":\"answer\",\"id\":"+quote(item.id)+",\"approved\":"+(index?"true}":"false}"));

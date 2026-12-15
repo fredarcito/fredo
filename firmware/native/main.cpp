@@ -572,6 +572,13 @@ static void testPet(bool capture) {
     ui.pointerUp(int(268 * fredo::k), int(277 * fredo::k));
     check(reply == R"({"type":"answer","id":"q","approved":true})", "pet approval hit");
     send(R"({"type":"inbox","items":[]})");
+    // A question with options: they replace approve/deny and answer with the index.
+    send(
+        R"({"type":"inbox","items":[{"id":"o","kind":"ask","title":"¿Dónde están los comentarios?","source":"Claude","detail":"1. GitHub — Un PR\n2. Linear","options":["GitHub","Linear","Slack","Ninguno de esos lugares"]}]})");
+    settle("mail");
+    check(robot.reading(), "pet question with options");
+    send(R"({"type":"inbox","items":[]})");
+    send(R"({"type":"inbox","items":[]})");
     send(R"({"type":"clear"})");
     settle("home");
     check(frame.width == 140 && frame.height == 140, "pet collapse");
