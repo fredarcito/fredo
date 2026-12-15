@@ -1,0 +1,460 @@
+#include "robot.hpp"
+#include "raster.hpp"
+// Hub snapshots can contain every app. Keep their transient parser storage
+// separate from LVGL's fixed display heap and use small chunks for short events.
+#include <cstdlib>
+#define RAPIDJSON_NAMESPACE fredo_wire_json
+#define RAPIDJSON_MALLOC(size) std::malloc(size)
+#define RAPIDJSON_REALLOC(ptr, size) std::realloc(ptr, size)
+#define RAPIDJSON_FREE(ptr) std::free(ptr)
+#include <src/libs/thorvg/rapidjson/document.h>
+#include <src/libs/thorvg/rapidjson/writer.h>
+#include <src/libs/thorvg/rapidjson/stringbuffer.h>
+#include <cstdio>
+
+namespace fredo {
+namespace {
+using S = std::string;
+using J = fredo_wire_json::Value;
+using Action = Ui::Action;
+using Screen = Ui::Screen;
+const J &field(const J &v, const char *key) {
+    static const J none;
+    if (!v.IsObject()) return none;
+    auto it = v.FindMember(key);
+    return it == v.MemberEnd() ? none : it->value;
+}
+S str(const J &v, const char *key, S fallback = {}) {
+    auto &val = field(v, key);
+    return val.IsString() ? val.GetString() : fallback;
+}
+double number(const J &v, const char *key, double fallback = 0) {
+    auto &val = field(v, key);
+    return val.IsNumber() ? val.GetDouble() : fallback;
+}
+S json(const J &v) {
+    fredo_wire_json::StringBuffer b;
+    fredo_wire_json::Writer<fredo_wire_json::StringBuffer> writer(b);
+    v.Accept(writer);
+    return b.GetString();
+}
+S quote(const S &s) { return json(J(fredo_wire_json::StringRef(s.c_str()))); }
+S emotion(const J &cmd) {
+    if (field(cmd,"mood").IsString()) return str(cmd,"mood");
+    auto &nodes = field(field(cmd,"view"),"elements");
+    if (nodes.IsObject()) for (auto &n : nodes.GetObject()) {
+        if (str(n.value,"type") == "delta") {
+            double change = number(field(n.value,"props"),"value");
+            if (change) return change > 0 ? "happy" : "worried";
+        }
+    }
+    return "neutral";
+}
+S first(const S &s, size_t n) {
+    size_t p = 0;
+    while (p < s.size() && n--) {
+        ++p;
+        while (p < s.size() && (s[p] & 0xc0) == 0x80) ++p;
+    }
+    return s.substr(0,p);
+}
+// Compose local screens from the same primitives as fredo_view.
+struct Page {
+    S children, nodes;
+    void add(const S &key, const S &type, const S &props) {
+        if (!children.empty()) children += ",";
+        children += quote(key);
+        nodes += "," + quote(key) + ":{\"type\":" + quote(type) + ",\"props\":{" + props + "}}";
+    }
+    void text(const S &key, const S &type, const S &s) {
+        if (!s.empty()) add(key,type,"\"text\":" + quote(s));
+    }
+    S build() const {
+        return R"({"root":"root","elements":{"root":{"type":"center","props":{"gap":"sm"},"children":[)" +
+            children + "]}" + nodes + "}}";
+    }
+};
+}
+
+Robot::Robot(Ui &owner, Sender fn) : ui(owner), send(fn) {
+    ui.robot_ = this;
+    mail.context = this;
+    mail.onChange = [](const char *key,int i,double,void *ctx) {
+        static_cast<Robot *>(ctx)->changed(key,i);
+    };
+}
+Robot::~Robot() {
+    ui.robot_ = nullptr;
+    if (ui.view_ == &content || ui.view_ == &mail) ui.action(Action::Back);
+}
+void Robot::home() {
+    opened.clear();
+    under = nullptr;
+    mode.clear();
+    module.clear();
+    progress = -1;
+    back.clear();
+    ui.view_ = nullptr;
+    ui.screen_ = Screen::Face;
+    ui.down_ = false;
+    ui.aimX_ = ui.aimY_ = 0;
+    ui.play(0);
+}
+bool Robot::display(const S &spec, const S &emotion) {
+    if (!content.load(spec.c_str(),ui.now_)) return false;
+    mood = emotion;
+    content.navigation = 0;
+    if (reading()) {
+        under = &content;
+        origin = Screen::App;
+    } else {
+        ui.showView(content);
+        if (!mood.empty()) ui.express(mood.c_str());
+    }
+    return true;
+}
+bool Robot::openModule(int index) {
+    if (index < 0 || index >= int(saved())) {
+        mode.clear();
+        module.clear();
+        return false;
+    }
+    auto &m = modules[index];
+    mode = "module";
+    module = m.id;
+    progress = -1;
+    if (!display(m.view,m.mood)) {
+        Page p;
+        p.text("error","title","Vista incompatible");
+        display(p.build());
+    }
+    return true;
+}
+void Robot::showList() {
+    Page p;
+    int pages = (int(rows.size())+2)/3;
+    listPage = (listPage+pages)%pages;
+    p.text("heading","title",caption);
+    for (int i = 3*listPage; i < std::min(int(rows.size()),3*listPage+3); ++i)
+        p.add("r"+std::to_string(i),"row",rows[i]);
+    if (pages > 1) p.text("page","label",std::to_string(listPage+1)+" / "+std::to_string(pages));
+    display(p.build());
+}
+void Robot::clock(uint32_t now) {
+    const bool focus = mode == "focus";
+    uint32_t elapsed = (now-start)/1000;
+    uint32_t seconds = focus ? duration - std::min(duration,elapsed) : elapsed;
+    if (seconds == lastSecond) return;
+    bool started = lastSecond != UINT32_MAX;
+    lastSecond = seconds;
+    char time[32];
+    std::snprintf(time,sizeof time,"%02u:%02u",unsigned(seconds/60),unsigned(seconds%60));
+    if (started && ui.view_ == &content && content.setText("clock",time)) return;
+    Page p;
+    p.add("icon","icon",focus ? R"("name":"clock")" : R"("name":"mic","tone":"bad")");
+    p.text("title","title",caption);
+    p.text("clock","title",time);
+    if (!focus) p.add("rec","tag",R"("text":"Grabando","tone":"bad")");
+    display(p.build());
+}
+
+bool Robot::handle(const S &raw, uint32_t now) {
+    screenCommand = false;
+    fredo_wire_json::MemoryPoolAllocator<> pool(4096);
+    fredo_wire_json::Document d(&pool);
+    d.Parse<fredo_wire_json::kParseIterativeFlag | fredo_wire_json::kParseValidateEncodingFlag>(raw.c_str());
+    if (d.HasParseError() || !d.IsObject()) return false;
+    const S type = str(d,"type");
+    if (type == "offline") {
+        if (reading()) closeMail();
+        inbox.clear();
+        status.clear();
+        ui.settled_ = false;
+        return true;
+    }
+    if (type == "status") {
+        status = str(d,"state");
+        if (status == "answering") {
+            ui.express("happy");
+            status = "idle";
+        }
+        ui.settled_ = false;
+        return true;
+    }
+    if (type == "modules") {
+        auto &all = field(d,"modules");
+        if (!all.IsArray()) return false;
+        std::vector<Module> next;
+        for (auto &m : all.GetArray()) {
+            if (!field(m,"view").IsObject()) continue;
+            next.push_back({str(m,"id"),str(m,"icon"),str(m,"monogram",first(str(m,"name"),2)),
+                            json(field(m,"view")),emotion(m)});
+        }
+        const int delta = int(next.size()) - int(saved());
+        modules.swap(next);
+        if (ui.screen_ == Screen::Menu || (ui.screen_ == Screen::Face && delta) || (reading() && origin==Screen::Menu)) {
+            ui.down_ = false;
+            ui.offset_ = ui.target_ = 0;
+            ui.selected_ = 0;
+        } else {
+            ui.selected_ = std::max(0,ui.selected_ + delta);
+            ui.oldApp_ = ui.selected_;
+            ui.target_ = std::min(ui.target_,ui.scrollLimit());
+        }
+        if (mode == "module" && (ui.view_ == &content || under == &content)) {
+            auto it = std::find_if(modules.begin(),modules.end(),[&](auto &m){return m.id==module;});
+            if (it != modules.end()) {
+                ui.selected_ = int(it-modules.begin());
+                openModule(ui.selected_);
+            } else {
+                if (reading()) closeMail();
+                ui.action(Action::Back);
+            }
+        }
+        ui.settled_ = false;
+        ui.dirty_ = true;
+        return true;
+    }
+    if (type == "inbox") {
+        auto &all = field(d,"items");
+        if (!all.IsArray()) return false;
+        std::vector<Item> next;
+        for (auto &v : all.GetArray()) {
+            if (str(v,"id").empty()) continue;
+            bool ask = str(v,"kind") == "ask";
+            next.push_back({str(v,"id"),str(v,"source"),str(v,"title"),str(v,ask?"detail":"subtitle"),
+                            str(v,"label"),ask,field(v,"priority").IsTrue()});
+        }
+        bool arrived = next.size() > inbox.size();
+        inbox.swap(next);
+        if (reading()) {
+            if (current()<0) closeMail();
+            else showMail();
+        } else if (arrived && ui.screen_ == Screen::Face) ui.express("curious");
+        ui.settled_ = false;
+        ui.dirty_ = true;
+        return true;
+    }
+    screenCommand = true;
+    if (type == "face" || type == "clear" || (type=="record" && str(d,"action")=="stop")) {
+        home();
+        if (type=="face") {
+            back = str(d,"back");
+            reaction = now;
+            reactionMs = uint32_t(std::clamp(number(d,"ms",1300),1.,4294967295.));
+            return ui.express(str(d,"emotion").c_str());
+        }
+        return true;
+    }
+    if (type != "view" && type != "ring" && type != "list" && type != "focus" && type != "record")
+        return false;
+    back.clear();
+    module.clear();
+    mode = type;
+    progress = -1;
+    if (type == "view") {
+        progress = float(number(d,"progress",-1));
+        if (display(json(field(d,"view")),emotion(d))) return true;
+        Page error;
+        error.text("heading","title","Vista incompatible");
+        error.text("hint","text","Reducí el contenido de esta pantalla.");
+        display(error.build());
+        return false;
+    }
+    if (type == "ring") {
+        Page p;
+        p.text("label","title",first(str(d,"label"),64));
+        p.add("progress","progressRing","\"unit\":\"%\",\"tone\":\"good\",\"value\":"+std::to_string(100*number(d,"value")));
+        return display(p.build());
+    }
+    if (type=="list") {
+        auto &items = field(d,"items");
+        if (!items.IsArray() || items.Empty()) return false;
+        caption = first(str(d,"title"),64);
+        rows.clear();
+        for (auto &v:items.GetArray()) {
+            rows.push_back("\"title\":"+quote(first(str(v,"label"),80))+",\"trailing\":"+quote(first(str(v,"time"),20))+
+                           (field(v,"dim").IsTrue()?",\"dim\":true":""));
+        }
+        listPage = 0;
+        showList();
+        return true;
+    }
+    start = now;
+    duration = uint32_t(std::clamp(number(d,"seconds"),0.,4294967295.));
+    lastSecond = UINT32_MAX;
+    caption = first(str(d,"label",type=="focus"?"Concentración":"Nota de voz"),64);
+    // A new timer must replace the previous title and icon even at the same second.
+    clock(now);
+    return true;
+}
+
+int Robot::current() const {
+    for (int i=0; i<int(inbox.size()); ++i)
+        if (inbox[i].id == opened) return i;
+    return -1;
+}
+void Robot::mailbox() {
+    if (reading()) { closeMail(); return; }
+    if (inbox.empty()) return;
+    under = ui.view_;
+    origin = ui.screen_;
+    opened = inbox.front().id;
+    part = 0;
+    showMail();
+}
+void Robot::showMail() {
+    int i = current();
+    if (i < 0) return;
+    waiting = false;
+    auto &item = inbox[i];
+    Page p;
+    S heading = item.ask ? "Pregunta" : "Aviso";
+    if (inbox.size()>1) heading += "  " + std::to_string(i+1) + " / " + std::to_string(unread());
+    p.add("kind","tag","\"text\":"+quote(heading)+",\"tone\":\"info\"");
+    S source = item.label.empty()?item.source:item.label;
+    p.text("source","label",first(source,24));
+    // Split long questions into readable pages. Only the final page can submit.
+    S body = item.detail;
+    S title = first(item.title,14);
+    if (title != item.title || title.find_first_of("\r\n")!=S::npos) {
+        body = item.title + "   " + body;
+        title.clear();
+    }
+    for (auto &ch:body) if ((unsigned char)ch < 32) ch=' ';
+    std::vector<S> lines;
+    for (size_t pos=0; pos<body.size();) {
+        auto line = first(body.substr(pos,100),14);
+        auto word = line.rfind(' ');
+        if (word!=S::npos && word>5 && pos+line.size()<body.size()) line.resize(word+1);
+        pos+=line.size();
+        lines.push_back(line);
+    }
+    const int batch = title.empty()?3:2;
+    parts=std::max(1,(int(lines.size())+batch-1)/batch);
+    part=std::clamp(part,0,parts-1);
+    p.text("title","title",title);
+    int j=part*batch, end=std::min((part+1)*batch,int(lines.size()));
+    if (j+1<end) p.text("body","text",lines[j]+"\n"+lines[j+1]);
+    else if (j<end) p.text("body","label",lines[j]);
+    if (j+2<end) p.text("extra","label",lines[j+2]);
+    if (part+1<parts) {
+        p.add("more","buttons",R"("items":[{"label":"Seguir"}])");
+    } else if (item.ask) {
+        p.add("answer","buttons",R"("items":[{"label":"Rechazar","tone":"bad"},{"label":"Aprobar","tone":"good"}])");
+    } else {
+        p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"good"}])");
+    }
+    if (!item.source.empty()) {
+        p.add("priority","buttons",item.priority ? R"("items":[{"label":"Desfijar","tone":"neutral"}])"
+                                              : R"("items":[{"label":"Priorizar","tone":"neutral"}])");
+    }
+    if (!mail.load(p.build().c_str(),ui.now_)) { closeMail(); return; }
+    mail.page=i;
+    mail.pages=int(inbox.size());
+    ui.showView(mail);
+}
+void Robot::closeMail() {
+    opened.clear();
+    waiting = false;
+    ui.view_ = under;
+    under = nullptr;
+    ui.screen_ = origin;
+    ui.down_ = false;
+    ui.paged_ = ui.now_;
+    ui.play(0);
+    if (ui.view_==&content && !mood.empty()) ui.express(mood.c_str());
+}
+void Robot::changed(const char *key, int index) {
+    int i = current();
+    if (i<0 || waiting || ui.now_-ui.paged_<240) return;
+    auto &item = inbox[i];
+    S name(key);
+    if (name=="more") { ++part; showMail(); return; }
+    if (name=="priority" && !item.source.empty()) {
+        send("{\"type\":\"priority\",\"source\":"+quote(item.source)+",\"on\":"+(item.priority?"false}":"true}"));
+    } else if (name=="answer" && item.ask && (index==0 || index==1) && part+1==parts) {
+        waiting = true;
+        send("{\"type\":\"answer\",\"id\":"+quote(item.id)+",\"approved\":"+(index?"true}":"false}"));
+    } else if (name=="dismiss" && !item.ask) {
+        waiting = true;
+        send("{\"type\":\"dismiss\",\"id\":"+quote(item.id)+"}");
+    }
+}
+bool Robot::action(Action a) {
+    int dir = a==Action::Next || a==Action::Down ? 1 : a==Action::Previous || a==Action::Up ? -1 : 0;
+    if (reading()) {
+        if (a==Action::Back) closeMail();
+        else if (dir && !waiting) {
+            if (dir<0 && part>0) --part;
+            else if (dir>0 && part+1<parts) ++part;
+            else {
+                int n=int(unread());
+                opened=inbox[(current()+dir+n)%n].id;
+                part=0;
+            }
+            showMail();
+        }
+        return true;
+    }
+    if (ui.view_ == &content) {
+        if (a==Action::Back) {
+            if (mode!="module") { home(); return true; }
+            mode.clear();
+            module.clear();
+            return false;
+        }
+        if (dir && mode=="list" && rows.size()>3) { listPage+=dir; showList(); }
+        if (dir && mode=="module") ui.open(ui.selected_+dir,dir);
+        return true;
+    }
+    if (ui.screen_==Screen::Face && a==Action::Select && unread()) {
+        mailbox();
+        return true;
+    }
+    return false;
+}
+bool Robot::tap(float x,float y) {
+    bool head = ui.screen_==Screen::Face || (ui.screen_==Screen::Menu ? x<58 && std::abs(y-202)<65 : y<65);
+    if (!head) return false;
+    if (status=="alert") {
+        send(R"({"type":"seen"})");
+        status="idle";
+        return true;
+    }
+    if (unread()) { mailbox(); return true; }
+    return false;
+}
+void Robot::update(uint32_t now) {
+    if (!back.empty() && now-reaction>=reactionMs) {
+        ui.express(back.c_str());
+        back.clear();
+    }
+    if ((mode=="focus" || mode=="record") && ui.view_==&content) clock(now);
+}
+void Robot::decorate(Raster &r) {
+    const bool top=ui.screen_==Screen::App, left=ui.screen_==Screen::Menu;
+    const float t=(ui.now_%60000)*.001f;
+    const float cx=left?28:202, cy=top?27:202;
+    if (top && ui.view_==&content && progress>=0) {
+        r.arc(202,202,198,-1.95f,-1.19f,1.5f,0x21354a);
+        if (progress>0) r.arc(202,202,198,-1.95f,-1.95f+.76f*sat(progress),1.5f,0x71e2cf);
+    }
+    if (status=="thinking") {
+        float a=std::fmod(t*4,2*pi);
+        r.arc(cx,cy,top||left?23:177,a,a+1.2f,1.7f,0x79deff);
+    }
+    if (status=="listening") for (int side:{-1,1}) for(int j=0;j<3;j++) {
+        float x=cx+side*((top?30:left?19:163)+j*(left?3:5));
+        float h=(top||left?4:10)*(1+.58f*std::sin(9*t+j*1.7f));
+        r.line(x,cy-h,x,cy+h,left?1:1.6f,0x79eac0);
+    }
+    if (status=="alert" || (unread()&&!reading())) {
+        float x=left?cx:top?cx+32:cx+98, y=left?cy-32:top?cy:cy-107;
+        Color color=status=="alert" || (!inbox.empty()&&inbox.front().ask)?0xffb875:0x78e6cf;
+        float radius=top||left?4:8;
+        r.circle(x,y,radius+2+1.5f*std::sin(t*5),color,.22f);
+        r.circle(x,y,radius,color);
+    }
+}
+}

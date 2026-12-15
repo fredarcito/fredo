@@ -94,9 +94,12 @@ export function pupilPaint(p: PupilPaint, d: number): string {
       `radial-gradient(circle, ${core.color} 0px, ${core.color} ${core.r}px, ${ring.inner} ${core.r + 1}px, ` +
       `${ring.mid} ${half - ring.midInset}px, ${ring.outer} ${half - ring.outerInset}px)`;
   }
-  const end = p.edgeInset === undefined
-    ? `${p.color} 100%`
-    : `${p.color} ${half - p.edgeInset}px, rgba(0,0,0,0) ${half - p.edgeInset + 1}px`;
+  if (p.edgeInset === undefined) {
+    return `radial-gradient(${light}, transparent ${c.r + 1}px), ` +
+      `radial-gradient(circle at 24% 53%, #c3faff 0 2px, transparent 3px), ` +
+      `radial-gradient(ellipse at 52% 9%, #214683, ${p.color} 48%, #020a20 74%, #124677 100%)`;
+  }
+  const end = `${p.color} ${half - p.edgeInset}px, rgba(0,0,0,0) ${half - p.edgeInset + 1}px`;
   return `radial-gradient(${light}, ${p.color} ${c.r + 1}px, ${end})`;
 }
 
@@ -171,7 +174,7 @@ export function keyframesCss(spec: FaceSpec): string {
 // ── Element styles ──────────────────────────────────────────────────────────
 
 /** Ids of the elements visualToStyles styles (see dom.ts for the tree). */
-export function visualToStyles(spec: FaceSpec, v: FaceVisual): Styles {
+export function visualToStyles(spec: FaceSpec, v: FaceVisual, includeComponents = true): Styles {
   const s: Styles = {};
   const { canvas, parts } = spec;
 
@@ -190,12 +193,16 @@ export function visualToStyles(spec: FaceSpec, v: FaceVisual): Styles {
   const sides = ['L', 'R'] as const;
   v.eyes.forEach((e, i) => {
     const side = sides[i]!;
+    // The eye itself becomes the smiling arc. Only the optional mouth
+    // remains on the old SVG layer. Compress uniformly during anticipation.
+    const arc = v.layers.closedArcs.opacity > 0;
+    const size = v.isEmotion ? 1 - (1 - e.squash[1]) * .16 : e.squash[1];
     const eye: StyleObject = {
       position: 'absolute', left: `${e.x}px`, top: `${e.y}px`, width: `${e.w}px`, height: `${e.h}px`,
       borderRadius: radius(e.radius), background: paint(e.fill),
       border: e.border ? `${e.border.width}px solid ${rgba(e.border.color, e.border.alpha)}` : '0px solid transparent',
-      boxSizing: 'border-box', transition: transition(spec, e.transition), opacity: e.opacity, overflow: 'hidden',
-      transform: `scale(${e.squash[0]}, ${e.squash[1]})${e.pop === null ? '' : ` scale(${e.pop})`}`,
+      boxSizing: 'border-box', transition: transition(spec, e.transition) + ', scale 280ms ease, rotate 320ms ease, clip-path 280ms cubic-bezier(.3,0,.2,1)', opacity: arc ? 1 : e.opacity, overflow: 'hidden',
+      transform: `scale(${v.isEmotion ? size : e.squash[0]}, ${size})${arc || e.pop === null ? '' : ` scale(${e.pop})`}`,
       boxShadow: boxShadow(e.shadow),
     };
     if (e.animation) eye.animation = animation(spec, e.animation);
@@ -215,9 +222,12 @@ export function visualToStyles(spec: FaceSpec, v: FaceVisual): Styles {
     const p = e.pupil;
     s[`pupil${side}`] = {
       position: 'absolute', left: `calc(50% - ${p.d / 2}px)`, top: `calc(${p.topPct}% - ${p.d / 2}px)`,
-      width: `${p.d}px`, height: `${p.d}px`, borderRadius: '50%', background: pupilPaint(p.paint, p.d),
+      width: `${p.d}px`, height: `${p.d}px`, borderRadius: '50%',
       opacity: p.opacity, transform: `translate(${p.dx}px,${p.dy}px)`,
-      transition: transition(spec, p.transition), animation: animation(spec, p.look),
+      transition: transition(spec, p.transition) + ', scale 280ms ease, translate 310ms ease, top 280ms ease, left 280ms ease', animation: animation(spec, p.look),
+    };
+    s[`iris${side}`] = {
+      position: 'absolute', inset: '0', borderRadius: '50%', background: pupilPaint(p.paint, p.d),
     };
     const h = e.highlight;
     s[`highlight${side}`] = 'w' in h
@@ -308,6 +318,7 @@ export function visualToStyles(spec: FaceSpec, v: FaceVisual): Styles {
   });
 
   // Components
+  if (!includeComponents) return s;
   for (const kind of COMPONENTS) {
     const c = v.components[kind];
     const cs = spec.components[kind];

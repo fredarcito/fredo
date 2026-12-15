@@ -2,7 +2,7 @@
 // Query params: ?hub=ws://127.0.0.1:7777/ws  ?lang=es|en
 // EXPERIMENTAL: swipe up from the resting face for the dial of saved apps
 // Hold, or swipe down from an app, to go back to the face.
-// (keys: ↑ opens it, ← → turn it, Enter opens an app, Esc goes back).
+// (keys: ↑ opens it, arrows move through the grid, Enter opens an app, Esc goes back).
 // The mailbox: a tap on the head opens it (key: i).
 
 import { Face } from '@fredo/face';
@@ -25,32 +25,41 @@ const face = new Face(host, {
   onAnswer: approved => robot?.answer(approved),
 });
 
-const socket = new ReconnectingWebSocket(hubUrl);
+const demo = params.get('apps') === '20';
+const socket = demo ? null : new ReconnectingWebSocket(hubUrl);
 const reactionMs = face.spec.motion.squash.ms + face.spec.motion.react.holdMs;
 const shell = new Shell({
   faceHost: host,
   size: SIZE,
   locale,
   face,
-  canOpenDial: () => robot?.resting ?? false,
+  returnToGrid: demo,
+  canOpenDial: () => demo || (robot?.resting ?? false),
   onDismissView: () => robot?.dismissView(),
   onHeadTap: () => robot?.headTap(),
   onOpenItem: id => robot?.openItem(id),
   onTogglePriority: id => robot?.togglePriority(id),
   onCloseInbox: () => robot?.closeInbox(),
 });
-robot = new VirtualRobot(face, event => socket.send(JSON.stringify(event)), reactionMs, shell);
+robot = new VirtualRobot(face, event => socket?.send(JSON.stringify(event)), reactionMs, shell);
 shell.stage.focus();
 
 // Offline until the hub answers.
-face.setConnected(false);
+if (demo) {
+  void import('./demo-apps.ts').then(({ demoApps }) => {
+    shell.setModules(demoApps);
+    if (params.get('perf') === '1') {
+      void import('./benchmark.ts').then(({ benchmark }) => benchmark(shell, demoApps.length));
+    } else shell.openDial();
+  });
+} else face.setConnected(false);
 
-socket.addEventListener('open', () => {
-  socket.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, robot: { kind: 'virtual', name: 'browser' } }));
+socket?.addEventListener('open', () => {
+  socket?.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, robot: { kind: 'virtual', name: 'browser' } }));
   robot?.setConnected(true);
 });
-socket.addEventListener('close', () => robot?.setConnected(false));
-socket.addEventListener('message', event => {
+socket?.addEventListener('close', () => robot?.setConnected(false));
+socket?.addEventListener('message', event => {
   let data: unknown;
   try {
     data = JSON.parse(String(event.data));
@@ -62,6 +71,12 @@ socket.addEventListener('message', event => {
   else console.warn('[fredo] ignored message', data);
 });
 
-host.addEventListener('click', () => robot?.tap());
+// The first tap wakes Fredo. Only the following tap should open the inbox.
+let waking = false;
+host.addEventListener('pointerdown', () => { waking = face.sleeping; }, true);
+host.addEventListener('click', () => {
+  if (!waking) robot?.tap();
+  waking = false;
+});
 
 Object.assign(window, { face, robot, socket, shell });

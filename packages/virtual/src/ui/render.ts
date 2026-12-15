@@ -15,6 +15,8 @@ export interface ViewLike {
 }
 
 export interface RenderOptions {
+  /** Apps share the top rim with Fredo instead of reserving a separate header. */
+  rim?: boolean;
   /** For number formatting (e.g. "es-AR"). */
   locale?: string;
 }
@@ -139,7 +141,7 @@ function component(type: string, p: Record<string, unknown>, opts: RenderOptions
     case 'label':
       return el('div', {
         ...oneLine, font: `600 ${T.size.label}px/1.3 ${T.font.body}`, letterSpacing: '0.14em', textTransform: 'uppercase',
-        color: T.color.label,
+        color: opts.rim ? `var(--app-accent, ${T.color.label})` : T.color.label,
       }, str(p.text));
     case 'text':
       return el('div', { ...lines(2), font: `${T.size.minWeight} ${T.size.text}px/1.35 ${T.font.body}`, color: T.color.text }, str(p.text));
@@ -389,9 +391,9 @@ export function renderView(view: ViewLike, opts: RenderOptions = {}): HTMLElemen
     background: T.background, color: T.color.title,
   });
   root.dataset.fredoView = '';
-  // The content sits a little low: Fredo's small face stays above it.
+  if (opts.rim) root.dataset.fredoRim = '';
   const content = el('div', {
-    position: 'absolute', left: '50%', top: `calc(50% + ${T.view.contentShift}px)`, transform: 'translate(-50%, -50%)', width: '300px',
+    position: 'absolute', left: '50%', top: opts.rim ? '50%' : `calc(50% + ${T.view.contentShift}px)`, transform: 'translate(-50%, -50%)', width: '300px',
     display: 'flex', justifyContent: 'center', alignItems: 'center', transformOrigin: '50% 50%',
   });
   content.dataset.fredoContent = '';
@@ -407,7 +409,7 @@ export function renderView(view: ViewLike, opts: RenderOptions = {}): HTMLElemen
 
 /**
  * Shrink the content until every element's box is inside the safe circle and
- * below the small face (TOKENS.view.contentTop). Needs layout: call it once
+ * below Fredo. Needs layout: call it once
  * the view is in the document.
  */
 export function fitToCircle(root: HTMLElement): number {
@@ -425,7 +427,8 @@ export function fitToCircle(root: HTMLElement): number {
   const ccy = own.top + own.height / 2;
   // A ring keeps its own top free (TOKENS.view.ringGapDeg); everything else stays below the line.
   const ring = content.firstElementChild instanceof HTMLElement && content.firstElementChild.dataset.fredoType === 'ring';
-  const ceiling = ring ? -Infinity : box.top + TOKENS.view.contentTop * k;
+  const contentTop = root.hasAttribute('data-fredo-rim') ? T.view.rimContentTop : T.view.contentTop;
+  const ceiling = ring ? -Infinity : box.top + contentTop * k;
   let need = 1;
   const leaves = content.querySelectorAll<HTMLElement>('[data-fredo-fit], [data-fredo-type]');
   for (const e of leaves) {

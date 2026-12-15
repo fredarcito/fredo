@@ -1,0 +1,70 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "children": [
+        "a0",
+        "a1",
+        "a2",
+        "a3"
+      ],
+      "props": {}
+    },
+    "a0": {
+      "type": "icon",
+      "props": {
+        "name": "mic",
+        "tone": "info"
+      }
+    },
+    "a1": {
+      "type": "label",
+      "props": {
+        "text": "NOTA DE VOZ"
+      }
+    },
+    "a2": {
+      "type": "waveform",
+      "props": {
+        "values": [
+          0.1,
+          0.15,
+          0.32,
+          0.21,
+          0.45,
+          0.33,
+          0.66,
+          0.4,
+          0.65,
+          0.88,
+          0.72,
+          0.47,
+          0.78,
+          0.88,
+          0.99,
+          0.82,
+          0.92,
+          0.7,
+          0.53,
+          0.5,
+          0.65,
+          0.44,
+          0.27,
+          0.42,
+          0.25,
+          0.14,
+          0.21,
+          0.12,
+          0.09
+        ]
+      }
+    },
+    "a3": {
+      "type": "tag",
+      "props": {
+        "text": "Pausa · Reproducir"
+      }
+    }
+  }
+}

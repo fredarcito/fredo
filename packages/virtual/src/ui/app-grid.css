@@ -1,0 +1,67 @@
+.fredo-grid {
+  position:absolute; inset:0; overflow:clip;
+  mask-image:linear-gradient(transparent 4%,#000 11%,#000 89%,transparent 100%);
+}
+.fredo-grid > div { position:absolute; top:0; width:100%; height:74px; }
+.fredo-grid button {
+  position:absolute; top:0; width:74px; height:74px; padding:0; border:0;
+  border-radius:50%; cursor:pointer; display:grid; place-items:center;
+  transform:scale(var(--zoom)); -webkit-tap-highlight-color:transparent;
+  transition:scale 120ms ease;
+}
+.fredo-grid button[data-pressed], .fredo-grid button:focus-visible {
+  outline:2px solid #68f5f1; outline-offset:2px;
+}
+.fredo-grid button[data-pressed] {scale:.94}
+.fredo-grid svg {pointer-events:none}
+.fredo-scroll {position:absolute; inset:0; width:100%; pointer-events:none}
+.fredo-scroll circle {transform-origin:center; opacity:0; transition:opacity 180ms ease}
+@media (prefers-reduced-motion:reduce) {
+  .fredo-grid button,.fredo-scroll circle {transition:none}
+}
+
+/* The screen becomes Fredo's silhouette while browsing apps. */
+.fredo-rim-eyes [data-part="head"] { visibility: hidden; }
+.fredo-living-rim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  pointer-events: none;
+  fill: #092331;
+  stroke: #265567;
+  stroke-width: .9;
+  mask-image: linear-gradient(transparent 17%, black 39% 61%, transparent 83%);
+  transform-origin: left center;
+  transition: transform 520ms cubic-bezier(.2, 1.4, .4, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fredo-scrolling .fredo-living-rim {
+    transform: scale(.91, 1.13);
+    transition: transform 240ms ease-out;
+  }
+  .fredo-living-rim path {
+    transform-origin: 0 50%;
+    animation: fredo-rim-breathe 4s ease-in-out infinite alternate;
+  }
+  @keyframes fredo-rim-breathe {
+    from { transform: scale(.98, 1.05); }
+    to { transform: scale(1.03, .97); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fredo-rim-layer, .fredo-rim-eyes { transition: none !important; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-fredo-page] { transition: stroke-dashoffset 260ms ease-out, stroke 240ms ease; }
+}
+
+/* The shared timeline owns these properties until the morph settles. */
+[data-fredo-stage] > .fredo-morphing { transition: none !important; }
+.fredo-morphing:has(> .fredo-face) { z-index: 5 !important; }
+.fredo-morphing .fredo-living-rim { mask-position: center; mask-repeat: no-repeat; }
+.fredo-morphing.fredo-rim-layer { rotate: 0deg !important; }
+.fredo-morphing .fredo-living-rim path { animation: none; }
+.fredo-morphing .fredo-face [role="img"] { background: transparent !important; }

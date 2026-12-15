@@ -1,0 +1,115 @@
+// Build-time conversion only. Neither JS nor SVG parsing runs on the device.
+import { lightingTables } from './lighting.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { Resvg } from '@resvg/resvg-js';
+import { headPath } from '../../../packages/face/src/compute.ts';
+import face from '../../../packages/face/spec/face.json' with { type: 'json' };
+import palettes from '../../../packages/face/spec/palettes.json' with { type: 'json' };
+import moves from '../../../packages/face/spec/moves.json' with { type: 'json' };
+import { iconNode } from '../../../packages/ui/src/icons.ts';
+import { samples } from '../../../packages/virtual/src/samples.ts';
+import { rimCubics } from '../../../packages/virtual/src/ui/rim-path.ts';
+import { appColors } from '../../../packages/virtual/src/ui/app-colors.ts';
+
+const out = process.argv[2];
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+mkdirSync(out, { recursive: true });
+const hex = color => color.replace('#', '0x');
+const str = JSON.stringify;
+const lines = [execFileSync(process.execPath, [root+'firmware/motion/generate.mjs'], {encoding:'utf8'}), 'namespace fredo {'];
+const head = face.layers.head;
+const outline = headPath(head, 120, -Math.PI/2).slice(1,-2).split(' L');
+lines.push(lightingTables(outline));
+lines.push('constexpr Point outline[] = {'+outline.map(pair => '{'+pair.split(' ').map(n=>n+'f')+'}')+'};');
+// Match the face's clockwise vertices, with extra samples at the narrow waist.
+const rim = [];
+for (const [i, curve] of rimCubics.entries()) {
+  const steps = [25, 5, 5, 25][i];
+  for (let j = i ? 1 : 0; j <= steps; j++) {
+    const t = j / steps, u = 1 - t;
+    const coord = axis => u**3 * curve[axis] + 3*u*u*t * curve[axis+2] +
+      3*u*t*t * curve[axis+4] + t**3 * curve[axis+6];
+    rim.push('{' + coord(0).toFixed(4) + 'f,' + (coord(1)-202).toFixed(4) + 'f}');
+  }
+}
+for (let i = 1; i < 60; i++) {
+  const a = i * Math.PI / 60;
+  rim.push('{' + (48 - 77*Math.sin(a)).toFixed(4) + 'f,' + (134*Math.cos(a)).toFixed(4) + 'f}');
+}
+lines.push('constexpr Point rimOutline[120] = {' + rim.join(',') + '};');
+lines.push('constexpr int displaySize = '+face.canvas.targetSize+';');
+const stars = face.layers.stars.polygons.map((poly, i) => {
+  const { x, y, w, h } = face.emotions.starry.eyes[i];
+  return '{' + poly.map(([a,b])=>'{'+[(a-x-w/2)/40,(b-y-h/2)/40].map(v=>v.toFixed(4)+'f')+'}') + '}';
+});
+lines.push('constexpr Point stars[2][10] = {'+stars+'};');
+// Sample the original quadratic glint and detached dot once on the build host.
+// Store distance in sixteenths of a design unit; no runtime blur or extra canvas.
+const glint = [];
+for (let y = 47; y < 115; y++) {
+  for (let x = 250; x < 326; x++) {
+    let d2 = (x-308)**2 + (y-Math.max(95, Math.min(y, 96)))**2;
+    for (let i = 0; i <= 96; i++) {
+      const t = i/96, u = 1-t;
+      const dx = x - (267*u*u + 2*292*u*t + 303*t*t);
+      const dy = y - (67*u*u + 2*60*u*t + 81*t*t);
+      d2 = Math.min(d2, dx*dx + dy*dy);
+    }
+    glint.push(Math.min(255, Math.round(Math.sqrt(d2)*16)));
+  }
+}
+lines.push('constexpr uint8_t glintDistance[68][76] = {' +
+  Array.from({length:68}, (_,i) => '{'+glint.slice(i*76,i*76+76).join(',')+'}').join(',') + '};');
+const names = ['neutral', ...Object.keys(moves)];
+lines.push('enum class Mood { '+names.join(',')+' };');
+lines.push('constexpr Expression expressions[] = {');
+for (const name of names) {
+  const e = face.emotions[name] ?? face.emotions.neutral;
+  const tone = palettes.tones[palettes.expressions[name]];
+  const colors = tone ? [tone.top,tone.core,tone.base,tone.rim] : [...head.fill.stops.map(s => s.color), '#265567'];
+  const eyes = e.eyes.map(({x,y,w,h},i)=>'{'+[x+w/2,y+h/2,w/2,h/2,e.pupils.big[i]?26:25].join(',')+'}');
+  lines.push('{'+[str(name),'{'+eyes+'}',...colors.map(hex),hex(tone?.light ?? "#65ffe1"),name==='neutral'?'nullptr':'&clip<'+name+'>',moves[name]?.at(-1)[0]??0]+'},');
+}
+lines.push('};');
+function iconMask(icon) {
+  const node = iconNode(icon);
+  if (!node) throw Error(icon);
+  const solid = ['moon','heart','bell','message-circle'].includes(icon);
+  const parts = node.map(([tag, attrs])=>{
+    const fill = solid || (icon==='music' && tag==='circle') ? 'white' : 'none';
+    return '<'+tag+' '+Object.entries(attrs).map(([key,value])=>key+'="'+value+'"').join(' ')+' fill="'+fill+'"/>';
+  });
+  if (icon==='message-circle') for (const x of [8,12,16]) parts.push('<circle cx="'+x+'" cy="12" r="1.2" stroke="none" fill="black"/>');
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="192" height="192" stroke="white" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'+parts.join('')+'</svg>';
+  const rgba = new Resvg(svg,{background:'black'}).render().pixels;
+  // Average 4x4 samples on the host, keeping the firmware mask at 48x48 bytes.
+  const mask = [];
+  for (let y = 0; y < 192; y += 4) {
+    for (let x = 0; x < 192; x += 4) {
+      let sum = 0;
+      for (let j = y; j < y + 4; j++)
+        for (let i = x; i < x + 4; i++) sum += rgba[(j * 192 + i) * 4];
+      mask.push(Math.round(sum / 16));
+    }
+  }
+  return mask.join(',');
+}
+lines.push('constexpr App apps[] = {');
+for (const [index,[icon,name,title,detail]] of samples.entries()) {
+  const [bg,fg] = appColors(icon,index);
+  lines.push('{'+[str(icon),str(name.toUpperCase()),str(title),str(detail),hex(bg),hex(fg),'{'+iconMask(icon)+'}']+'},');
+}
+lines.push('};','constexpr struct { const char *name; uint8_t mask[48*48]; } viewIcons[] = {');
+for (const icon of ['calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','droplet','check']) {
+  lines.push('{'+str(icon)+',{'+iconMask(icon)+'}},');
+}
+lines.push('};','}');
+for (const size of [22,34,48,68]) {
+  const weight = size===22?'600SemiBold':'700Bold';
+  const font = root+'node_modules/@expo-google-fonts/space-grotesk/'+weight+'/SpaceGrotesk_'+weight+'.ttf';
+  execFileSync(root+'node_modules/.bin/lv_font_conv',['--font',font,'--size',String(size),'--bpp','4','--no-compress',
+    '--format','lvgl','--lv-include','lvgl.h','-r',size===68?'0x20-0x7e,0xb0':'0x20-0x7e,0xa1-0xff','-o',out+'/fredo'+size+'.c']);
+}
+writeFileSync(out+'/assets.hpp',lines.join('\n'));

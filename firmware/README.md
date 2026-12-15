@@ -1,1 +1,123 @@
-# Firmware — the board (C++, ESP-IDF 6.0.x, LVGL 9.5). Copies XiaoZhi's audio, board init and OTA modules (see `docs/firmware-reuse.md`); renders the face from `packages/face/spec/face.json`; wake word "Fredo". Phase 1.
+# Fredo on macOS and ESP32-S3
+
+The simulator runs the shared C++17 UI with LVGL 9.5 at 466 × 466 in RGB565.
+SDL2 provides the macOS window and input. The board target is the Waveshare
+ESP32-S3-Touch-AMOLED-1.75C.
+
+## Run from the repository root
+
+Install Xcode Command Line Tools, Node 22.21+ and CMake with Ninja
+(`brew install cmake ninja`). The first build downloads and checks the hashes
+of LVGL and SDL2 under `firmware/native/build/deps`.
+
+```sh
+npm ci
+npm run native
+```
+
+Swipe up from the face to open the menu. Drag or scroll vertically and click
+an icon. Swipe sideways to switch apps. Swipe down in an app to return to the
+menu, then tap Fredo on the left edge to go home.
+
+| Keys | Action |
+| --- | --- |
+| Up | Open menu from face |
+| Arrows, Return | Navigate menu and select |
+| Left, Right | Switch apps |
+| G | Open the component gallery |
+| Escape | Go back |
+| Space, S | Cycle expressions or fall asleep on the face screen |
+| R | Play all 20 expressions with their full timings, ending in sleep. Tap to wake. |
+| D | Replay the 8.5-second motion demo and show statistics. A click or another navigation key stops playback. |
+| F, Q | Toggle Mac render statistics or quit |
+
+Run `npm run native -- --demo` to start with the demo. The terminal prints
+intervals between SDL presents after a 350 ms warm-up. These include host
+scheduling and vsync, and do not predict ESP32 panel timing.
+
+## Native component gallery
+
+For live MCP views, run `npm run hub` and `npm run native` in separate
+terminals. Reuse either process if already running. The macOS host connects
+to `ws://127.0.0.1:7777/ws` and reconnects automatically. Look for
+`Fredo native LVGL` at `http://127.0.0.1:7777/robots`. Use `fredo_view` to
+replace the current view in the same window. The native adapter supports
+view content, clear and face expressions. It does not implement the mailbox,
+saved modules, view mood or progress metadata. Headless tests stay offline.
+Set `FREDO_CAPTURE_VIEW` to an absolute file stem to capture the first incoming
+view as a PPM from the simulator framebuffer.
+
+From the repository root, run either command:
+
+```sh
+npm run native -- --gallery
+npm run native -- --view "$PWD/firmware/native/gallery/06-ajustes.json"
+```
+
+Use Left and Right or swipe horizontally away from controls to browse the 18
+examples. Press Escape to go back. Tap controls and drag the brightness slider.
+The examples use local data and reset when reloaded. The desktop build embeds
+the gallery fixtures. The second command reads a single file at startup.
+
+The shared C++ renderer takes a JSON object with a root key and an elements map.
+Keep a `fredo::View view` alive while displayed. Call
+`if (view.load(json, lv_tick_get())) ui.showView(view);` and register
+`view.onChange` to receive the key, index, numeric value and context.
+Enable `LV_USE_QRCODE` in the LVGL configuration. The renderer limits input
+to 8192 bytes and 32 elements. Validate untrusted views against the application
+schema upstream. Network delivery, persistence and hardware actions belong to
+the host. The extended component types are currently native only.
+
+## Develop once
+
+Edit the character, gestures, transitions and app rendering in
+`components/fredo_ui`. Keep SDL and desktop input translation in `native/main.cpp`.
+The asset generator reads the face specs, motion, app samples, palettes and
+Lucide shapes at build time. Node and SVG processing stay on the build machine.
+Do not edit generated files in the build tree. The lighting generator bakes
+a signed distance field and color tables from the head outline (50,577 bytes
+of constant data). The renderer samples them directly without a blur pass
+or a second canvas.
+
+- `npm run test:native` drives LVGL with a simulated clock and an in-memory display.
+  It checks navigation, expressions, wake-up and partial updates. Timings exclude
+  vsync and physical panel transfer.
+- After the first native build, run `npm run check:s3` with the Espressif
+  Xtensa ESP32-S3 compiler on PATH (or under `native/build/deps/xtensa-esp-elf/bin`).
+  This builds static libraries for the chip with exceptions and RTTI disabled.
+  It does not link a bootable firmware image or test the ESP-IDF integration.
+
+## Board integration remaining
+
+The ESP-IDF component declares its LVGL dependency in `idf_component.yml`.
+The board project must initialize the display and touch driver. Enable LVGL
+canvas support, RGB565 and tightly packed rows (932 bytes). Allocate a persistent
+aligned canvas of 434,312 bytes in PSRAM, separate from the panel transfer buffers.
+The simulated panel in `native/main.cpp` is only for desktop use.
+
+Mount a long-lived `fredo::Ui` on the full active screen with
+`ui.mount(lv_screen_active(), canvas, lv_tick_get())`, where canvas is a
+`uint16_t[fredo::Ui::pixels]`. Call `ui.update(lv_tick_get())` in the LVGL task
+alongside normal LVGL timer handling. Forward calibrated touch coordinates to
+`pointerDown`, `pointerMove` and `pointerUp`. Verify stack, PSRAM bandwidth,
+frame times, power and panel flush times on hardware.
+
+The 20 sample apps use demo data. Hub messages, audio, sensors and OTA still
+need integration. See [firmware reuse](../docs/firmware-reuse.md).
+
+## Body motion
+
+Generate the constant C++ tables from the same millisecond poses as the web demo.
+Run from the project root with Node 22.21 or newer and a C++17 compiler.
+
+```sh
+node firmware/motion/generate.mjs > /tmp/moves.hpp
+clang++ -std=c++17 -Ifirmware/motion -I/tmp firmware/motion/test.cpp -o /tmp/fredo-motion-test
+/tmp/fredo-motion-test
+```
+
+Pass monotonic elapsed milliseconds to `fredo::sample(fredo::happy, elapsed)`.
+Apply x/y in 404-unit design coordinates and rotation in degrees around (202,190).
+Use scale_x() and scale_y() for the elastic deformation. On interruption, save
+the displayed pose once and pass it as the third argument for the next clip.
+The board renderer, eye and mouth layers, and display timing still need hardware integration.

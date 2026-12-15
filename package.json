@@ -19,12 +19,18 @@
     "virtual": "concurrently -k -n hub,virtual -c cyan,magenta \"npm start -w @fredo/hub\" \"npm run dev -w @fredo/virtual\"",
     "hub": "npm start -w @fredo/hub",
     "test": "npm test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "native": "sh firmware/native/run.sh",
+    "test:native": "sh firmware/native/run.sh --test",
+    "check:s3": "sh firmware/native/check-s3.sh"
   },
   "engines": {
     "node": ">=22.6"
   },
   "devDependencies": {
-    "concurrently": "^10.1.0"
+    "@expo-google-fonts/space-grotesk": "^0.4.1",
+    "@resvg/resvg-js": "^2.6.2",
+    "concurrently": "^10.1.0",
+    "lv_font_conv": "^1.5.3"
   }
 }

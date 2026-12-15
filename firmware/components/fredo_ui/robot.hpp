@@ -1,0 +1,56 @@
+#pragma once
+#include "ui.hpp"
+#include "view.hpp"
+#include <string>
+#include <vector>
+
+namespace fredo {
+// Protocol v1 state machine. All methods run on the LVGL thread.
+class Robot {
+  public:
+    using Sender = void (*)(const std::string &);
+    Robot(Ui &ui, Sender send);
+    ~Robot();
+    Robot(const Robot &) = delete;
+    bool handle(const std::string &json, uint32_t now);
+    void update(uint32_t now);
+    void mailbox();
+    size_t unread() const { return inbox.size(); }
+    size_t saved() const { return modules.size(); }
+    const std::string &screenType() const { return mode; }
+    bool receivedScreen() const { return screenCommand; }
+    bool reading() const { return !opened.empty(); }
+    const std::string &state() const { return status; }
+
+  private:
+    friend class Ui;
+    using S = std::string;
+    struct Module { S id, icon, initials, view, mood; };
+    struct Item { S id, source, title, detail, label; bool ask, priority; };
+    Ui &ui;
+    Sender send;
+    View content, mail;
+    View *under = nullptr;
+    Ui::Screen origin = Ui::Screen::Face;
+    std::vector<Module> modules;
+    std::vector<Item> inbox;
+    std::vector<S> rows;
+    S opened, module, status, mode, caption, back, mood;
+    int listPage = 0, part = 0, parts = 1;
+    uint32_t start = 0, duration = 0, lastSecond = 0, reaction = 0, reactionMs = 0;
+    float progress = -1;
+    bool waiting = false, screenCommand = false;
+    void home();
+    bool display(const S &json, const S &emotion = "");
+    bool openModule(int index);
+    void showList();
+    void clock(uint32_t now);
+    void showMail();
+    void closeMail();
+    int current() const;
+    bool action(Ui::Action a);
+    bool tap(float x, float y);
+    void changed(const char *key, int index);
+    void decorate(Raster &r);
+};
+}

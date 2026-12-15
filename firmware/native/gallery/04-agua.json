@@ -1,0 +1,44 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "stack",
+      "children": [
+        "a0",
+        "a1",
+        "a2",
+        "a3"
+      ],
+      "props": {
+        "gap": "md"
+      }
+    },
+    "a0": {
+      "type": "icon",
+      "props": {
+        "name": "droplet",
+        "tone": "info"
+      }
+    },
+    "a1": {
+      "type": "title",
+      "props": {
+        "text": "Agua"
+      }
+    },
+    "a2": {
+      "type": "counter",
+      "props": {
+        "value": 4,
+        "min": 0,
+        "max": 20
+      }
+    },
+    "a3": {
+      "type": "label",
+      "props": {
+        "text": "Vasos de hoy"
+      }
+    }
+  }
+}

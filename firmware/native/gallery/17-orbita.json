@@ -1,0 +1,69 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "ring",
+      "children": [
+        "a0",
+        "a1",
+        "a2",
+        "a3",
+        "a4",
+        "a5",
+        "a6"
+      ],
+      "props": {
+        "hub": true
+      }
+    },
+    "a0": {
+      "type": "monogram",
+      "props": {
+        "text": "FR",
+        "size": "lg"
+      }
+    },
+    "a1": {
+      "type": "icon",
+      "props": {
+        "name": "sun",
+        "tone": "info"
+      }
+    },
+    "a2": {
+      "type": "icon",
+      "props": {
+        "name": "music",
+        "tone": "info"
+      }
+    },
+    "a3": {
+      "type": "icon",
+      "props": {
+        "name": "heart",
+        "tone": "info"
+      }
+    },
+    "a4": {
+      "type": "icon",
+      "props": {
+        "name": "mic",
+        "tone": "info"
+      }
+    },
+    "a5": {
+      "type": "icon",
+      "props": {
+        "name": "calendar-days",
+        "tone": "info"
+      }
+    },
+    "a6": {
+      "type": "icon",
+      "props": {
+        "name": "moon",
+        "tone": "info"
+      }
+    }
+  }
+}

@@ -78,6 +78,23 @@ describe('Face', () => {
     expect(face.mode).toBe('neutral');
   });
 
+  it('returns from a gesture and yields immediately to a new command', () => {
+    const active = () => host.querySelector<HTMLElement>('.fredo-face')?.dataset.gesture;
+    face.gesture('kiss');
+    vi.advanceTimersByTime(150);
+    expect(active()).toBe('kiss');
+    vi.advanceTimersByTime(3200);
+    expect(active()).toBeUndefined();
+    expect(face.mode).toBe('neutral');
+    face.gesture('love');
+    vi.advanceTimersByTime(150);
+    expect(active()).toBe('love');
+    face.show('worried');
+    expect(active()).toBeUndefined();
+    vi.advanceTimersByTime(2600);
+    expect(face.mode).toBe('worried');
+  });
+
   it('does mischief every 15 s while resting, not while followed by the pointer', () => {
     vi.advanceTimersByTime(15000 + 120);
     expect(face.mode).toBe('playful');
@@ -119,11 +136,61 @@ describe('Face', () => {
     expect(host.querySelector('button[data-answer="no"]')?.getAttribute('aria-label')).toBe('Deny');
   });
 
+  it('defers app controls in a portrait until the first app appears', () => {
+    face.destroy();
+    face = new Face(host, { size: 180, deferComponents: true, locale: 'en' });
+    expect(host.querySelector('[data-component]')).toBeNull();
+    face.show('ask');
+    vi.advanceTimersByTime(900);
+    expect(host.querySelector('button[data-answer="no"]')?.getAttribute('aria-label')).toBe('Deny');
+  });
+
+  it('uses one tone for the current gesture and restores the resting palette', () => {
+    face.gesture('kiss');
+    vi.advanceTimersByTime(200);
+    const root = host.querySelector<HTMLElement>('.fredo-face')!;
+    expect(root.dataset.tone).toBe('rose');
+    face.show('starry');
+    vi.advanceTimersByTime(200);
+    expect(root.dataset.tone).toBe('gold');
+    face.show('neutral');
+    vi.advanceTimersByTime(200);
+    expect(root.dataset.tone).toBeUndefined();
+  });
+
   it('applies style changes', () => {
     face.setStyle({ eyes: 'white', shine: true });
     expect(face.style).toEqual({ eyes: 'white', brows: 'none', mouth: 'never', shine: true, head: true });
     expect(face.visual.eyes[0].shadow.length).toBeGreaterThan(0);
   });
+  it('yawns, nods off, stays asleep and wakes on touch', () => {
+    const root = host.querySelector<HTMLElement>('.fredo-face')!;
+    face.show('sleepy');
+    vi.advanceTimersByTime(120);
+    expect(root.dataset.gesture).toBe('yawn');
+    vi.advanceTimersByTime(3700);
+    expect(root.dataset.sleep).toBe('doze');
+    expect(root.dataset.gesture).toBeUndefined();
+    vi.advanceTimersByTime(6000);
+    expect(root.dataset.sleep).toBe('asleep');
+    vi.advanceTimersByTime(30000);
+    expect(face.mode).toBe('sleepy');
+    root.dispatchEvent(new Event('pointerdown'));
+    vi.advanceTimersByTime(140);
+    expect(face.mode).toBe('neutral');
+    expect(root.dataset.sleep).toBeUndefined();
+  });
+
+  it.each([950, 5100])('interrupts sleep at %i ms without a stale timer', elapsed => {
+    face.show('sleepy');
+    vi.advanceTimersByTime(elapsed);
+    face.show('happy');
+    vi.advanceTimersByTime(11000);
+    expect(face.mode).toBe('happy');
+    expect(face.sleeping).toBe(false);
+    expect(host.querySelector('[data-sleep]')).toBeNull();
+  });
+
   it('goes sleepy and dimmed while offline, with no gaze or idle mischief', () => {
     face.gaze(0.5, 0);
     face.setConnected(false);

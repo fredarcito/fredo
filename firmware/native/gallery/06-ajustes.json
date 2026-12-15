@@ -1,0 +1,44 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "stack",
+      "children": [
+        "a0",
+        "a1",
+        "a2",
+        "a3"
+      ],
+      "props": {}
+    },
+    "a0": {
+      "type": "title",
+      "props": {
+        "text": "Preferencias"
+      }
+    },
+    "a1": {
+      "type": "toggle",
+      "props": {
+        "label": "Modo noche",
+        "value": true,
+        "tone": "good"
+      }
+    },
+    "a2": {
+      "type": "slider",
+      "props": {
+        "label": "Brillo",
+        "value": 65,
+        "unit": "%"
+      }
+    },
+    "a3": {
+      "type": "toggle",
+      "props": {
+        "label": "Sonido",
+        "value": false
+      }
+    }
+  }
+}

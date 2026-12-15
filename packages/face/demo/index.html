@@ -24,6 +24,15 @@
   .ctl { font-family: Inter, sans-serif; font-size: 14px; font-weight: 600; padding: 10px 16px; border-radius: 999px; border: 1px solid #2A2D35; background: #16181D; color: #C9CDD4; cursor: pointer; min-height: 44px; }
   .ctl:hover { background: #1E2026; color: #F4F5F7; }
   .ctl[aria-pressed="true"] { background: #F4F5F7; color: #0E0F12; border-color: #F4F5F7; }
+  .page { width:100%; min-height:100vh; padding:32px; gap:32px; justify-content:center }
+  .copy { width:min(34vw,420px) }
+  #face { width:min(420px,90vw); height:min(420px,90vw); touch-action:none; user-select:none }
+  #antics button { color:#71fbe1; border-color:#285155 }
+  @media(max-width:960px) {
+    .page { flex-direction:column-reverse; padding:16px }
+    .copy { width:100% }
+    .stage { width:100%; gap:14px }
+  }
 </style>
 </head>
 <body>
@@ -40,6 +49,9 @@
   </div>
   <div class="stage">
     <div id="face"></div>
+    <div class="row" id="antics"></div>
+    <div class="row" id="extras"></div>
+    <p class="note" id="hint"></p>
     <div class="controls">
       <p class="heading accent" data-text="styleHeading"></p>
       <div class="row" id="eyes"></div>

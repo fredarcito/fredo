@@ -1,0 +1,41 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "list",
+      "children": [
+        "a0",
+        "a1",
+        "a2"
+      ],
+      "props": {}
+    },
+    "a0": {
+      "type": "row",
+      "props": {
+        "title": "Sofía",
+        "subtitle": "Nos vemos",
+        "monogram": "S",
+        "trailing": "09:45",
+        "unread": true
+      }
+    },
+    "a1": {
+      "type": "row",
+      "props": {
+        "title": "Equipo",
+        "subtitle": "Nueva versión",
+        "icon": "message-circle",
+        "trailing": "09:30"
+      }
+    },
+    "a2": {
+      "type": "row",
+      "props": {
+        "title": "Mercado",
+        "icon": "bitcoin",
+        "delta": 2.4
+      }
+    }
+  }
+}

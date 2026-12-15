@@ -78,7 +78,7 @@ export const TOKENS = {
     closeMs: 420,
     snapMs: 260,
     longPressMs: 600,
-    /** Swiping sideways to the next app slides the content this far. */
+    /** Distance the mailbox slides between pages. */
     pageSlidePx: 120,
   },
   view: {
@@ -89,6 +89,8 @@ export const TOKENS = {
     podY: 62,
     /** Content stays below this line: under the small head (62 + 40 + 10). */
     contentTop: 112,
+    /** Clearance for the animated rim above an open app. */
+    rimContentTop: 72,
     /** The content's center moves down by this much to make room. */
     contentShift: 28,
     /** A ring leaves this much free on each side of the top (degrees), where
@@ -96,21 +98,10 @@ export const TOKENS = {
     ringGapDeg: 62,
     /** The small face looks down at the content (gaze y, -1..1). */
     gazeY: 0.6,
-    /** Page dots under an open app (one per app, the open one lit). */
+    /** Mailbox page dots. */
     dots: { y: 368, d: 7, gap: 8, on: '#F4F5F7', off: '#3A3D45', max: 8 },
   },
-  dial: {
-    /** The face shrinks to this scale in the middle of the dial (same as above a view). */
-    faceScale: 0.42,
-    radius: 138,
-    item: 60,
-    iconSize: 28,
-    topScale: 1.3,
-    /** The name of the app on top, between the ring and Fredo's small head (which starts at 152). */
-    nameY: 112,
-    nameSize: MIN_TEXT.secondary,
-  },
-  /** The small head (above a view and in the dial's center). Flat: its rim
+  /** The small head (above a view and above the grid). Flat: its rim
    *  and a progress arc along it, no glow. Widths are screen px. */
   pod: {
     rimPx: 1.5,

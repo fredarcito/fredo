@@ -1,0 +1,49 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "children": [
+        "a0",
+        "a1",
+        "a2"
+      ],
+      "props": {}
+    },
+    "a0": {
+      "type": "title",
+      "props": {
+        "text": "Esta semana"
+      }
+    },
+    "a1": {
+      "type": "barChart",
+      "props": {
+        "values": [
+          4,
+          7,
+          5,
+          9,
+          8,
+          6,
+          3
+        ],
+        "labels": [
+          "L",
+          "M",
+          "X",
+          "J",
+          "V",
+          "S",
+          "D"
+        ]
+      }
+    },
+    "a2": {
+      "type": "label",
+      "props": {
+        "text": "Horas de actividad"
+      }
+    }
+  }
+}

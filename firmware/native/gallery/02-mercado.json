@@ -1,0 +1,69 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "children": [
+        "a0",
+        "a1",
+        "a2",
+        "a3",
+        "a4"
+      ],
+      "props": {}
+    },
+    "a0": {
+      "type": "icon",
+      "props": {
+        "name": "bitcoin",
+        "tone": "info"
+      }
+    },
+    "a1": {
+      "type": "label",
+      "props": {
+        "text": "BITCOIN"
+      }
+    },
+    "a2": {
+      "type": "number",
+      "props": {
+        "value": 97250,
+        "prefix": "$",
+        "decimals": 0
+      }
+    },
+    "a3": {
+      "type": "delta",
+      "props": {
+        "value": 2.4
+      }
+    },
+    "a4": {
+      "type": "sparkline",
+      "props": {
+        "points": [
+          12,
+          13,
+          17,
+          15,
+          18,
+          20,
+          18,
+          22,
+          20,
+          19,
+          25,
+          26,
+          23,
+          27,
+          33,
+          31,
+          35
+        ],
+        "fill": true,
+        "dot": true
+      }
+    }
+  }
+}

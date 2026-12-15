@@ -5,21 +5,23 @@
 //     ▲                   │                      │
 //     └──── long press ───┴──────────────────────┘
 //     └──── swipe down (from an app or a view) ──┘
-//   app ── swipe left / right ──▶ the next / previous app (page dots below)
+//   app ── swipe left / right ──▶ the next / previous app (position arc below)
 //
 // The mailbox: a tap on the head (the face, or the small head above an app or
 // a view) opens it as a list, a few rows per page (swipe sideways for more).
 // A tap on a row opens the item on the face; a long press on a row marks its
 // source "always first"; swipe down or a long press elsewhere closes it.
 //
-// The face shrinks to the middle of the dial; views open from the eyes and
+// The face shrinks above the grid; views open from the eyes and
 // close back into them. Styles and timings: PROVISORIO (tokens.ts).
 
+import { rimPath } from './rim-path.ts';
 import { defaultSpec, headPath, type Emotion } from '@fredo/face';
 import type { InboxItem } from '@fredo/protocol';
-import { angleAt, itemAngle, itemLook, pointAt, selectedIndex, slotDeg } from './dial-math.ts';
+import { AppGrid, appColors } from './app-grid.ts';
+import { RimTransition } from './rim-transition.ts';
 import { viewMood } from './mood.ts';
-import { css, fitToCircle, iconSvg, monogram, renderView, type ViewLike } from './render.ts';
+import { css, fitToCircle, renderView, type ViewLike } from './render.ts';
 import { TOKENS } from './tokens.ts';
 
 export type Screen = 'face' | 'dial' | 'app' | 'view' | 'inbox';
@@ -32,6 +34,8 @@ export interface AppLike {
   monogram?: string | undefined;
   mood?: Emotion | undefined;
   view: ViewLike;
+  /** Optional decoration for local samples only. */
+  decorate?: (root: HTMLElement) => void;
 }
 
 /** What the shell asks of the face while a view is open (the Face in the app). */
@@ -67,6 +71,8 @@ export interface ShellOptions {
   /** Rendered size in px (the face's size). */
   size: number;
   locale?: string;
+  /** Go straight back to the grid when exploring the demo apps. */
+  returnToGrid?: boolean;
   /** Whether the dial may open now (the robot is resting). */
   canOpenDial?: () => boolean;
   /** The user long-pressed a view an agent sent (the robot forgets it). */
@@ -91,7 +97,7 @@ const C = T.canvas / 2;
 const EYES_AT = '50% 46%';
 
 // PROVISORIO: when Fredo (eyes on a soft head, face.json defaults) is small —
-// above a view or in the dial's center — it keeps its head, only smaller: the
+// above a view or above the grid — it keeps its head, only smaller: the
 // face's round screen goes see-through so the head is the shape, its rim gets
 // a little thicker, and an optional progress arc runs along it. No glow.
 const EYES_ONLY = 'fredo-eyes-only';
@@ -138,17 +144,19 @@ const SVG = 'http://www.w3.org/2000/svg';
 const HEAD = defaultSpec.layers.head;
 const SWIPE_PX = 50;
 const TAP_PX = 10;
+const PEEK_X = 27;
 
 export class Shell {
   readonly stage: HTMLElement;
   private readonly opts: ShellOptions;
   private readonly faceHost: HTMLElement;
+  private readonly rimLayer: HTMLElement;
   private readonly dialLayer: HTMLElement;
-  private readonly ring: HTMLElement;
-  private readonly name: HTMLElement;
+  private readonly grid: AppGrid;
+  private readonly morph: RimTransition;
   private readonly viewLayer: HTMLElement;
   private readonly podArc: SVGPathElement;
-  private readonly dots: HTMLElement;
+  private readonly positionLayer: HTMLElement;
   private readonly statusLayer: SVGSVGElement;
   private readonly badge: SVGGElement;
   private readonly badgeText: SVGTextElement;
@@ -158,11 +166,8 @@ export class Shell {
   private appIndex = -1;
   private screen: Screen = 'face';
   private apps: AppLike[] = [];
-  private items: HTMLElement[] = [];
-  private rotation = 0;
-  private snapFrame: number | null = null;
   private press: {
-    id: number; x: number; y: number; moved: boolean; angle: number; startRotation: number; timer: ReturnType<typeof setTimeout>;
+    id: number; x: number; y: number; moved: boolean; timer: ReturnType<typeof setTimeout>;
     /** The mailbox row under the finger, if any. */
     row: string | null;
   } | null = null;
@@ -202,23 +207,41 @@ export class Shell {
       return e;
     };
 
-    this.dialLayer = layer(2);
-    css(this.dialLayer, { opacity: '0', transition: `opacity ${T.motion.closeMs}ms ${T.motion.ease}` });
-    this.ring = document.createElement('div');
-    css(this.ring, { position: 'absolute', inset: '0' });
-    this.name = document.createElement('div');
-    css(this.name, {
-      position: 'absolute', left: '60px', right: '60px', top: `${T.dial.nameY}px`, textAlign: 'center',
-      font: `600 ${T.dial.nameSize}px/1.2 ${T.font.body}`, color: T.color.title, whiteSpace: 'nowrap', overflow: 'hidden',
-      textOverflow: 'ellipsis', transition: `opacity 160ms ${T.motion.ease}`,
+    // Keep one rim across both screens so the grid can fade independently.
+    this.rimLayer = layer(4);
+    this.rimLayer.className = 'fredo-rim-layer';
+    css(this.rimLayer, {
+      transformOrigin: 'center', left: '50%', top: '50%', marginLeft: `${-C}px`, marginTop: `${-C}px`,
+      opacity: '0', rotate: '0deg',
+      transition: `rotate ${T.motion.openMs}ms ${T.motion.spring}, opacity ${T.motion.closeMs}ms ${T.motion.ease}`,
     });
-    this.dialLayer.append(this.ring, this.name);
+    // A continuous curve flares out of the circular edge around Fredo's eyes.
+    const rim = document.createElementNS(SVG, 'svg');
+    rim.setAttribute('viewBox', '0 0 404 404');
+    rim.setAttribute('class', 'fredo-living-rim');
+    rim.setAttribute('aria-hidden', 'true');
+    const contour = document.createElementNS(SVG, 'path');
+    contour.setAttribute('d', rimPath);
+    rim.append(contour);
+    this.rimLayer.append(rim);
+    this.dialLayer = layer(2);
+    this.dialLayer.inert = true;
+    css(this.dialLayer, { opacity: '0', transition: `opacity ${T.motion.closeMs}ms ${T.motion.ease}` });
+    this.morph = new RimTransition(this.faceHost, this.rimLayer, this.dialLayer, k);
+    this.grid = new AppGrid(
+      this.dialLayer,
+      (x, y) => this.opts.face?.gaze(x, y),
+      scrolling => {
+        this.rimLayer.classList.toggle('fredo-scrolling', scrolling);
+        this.faceHost.style.transform = this.peek(scrolling);
+      },
+    );
 
     this.viewLayer = layer(3);
     css(this.viewLayer, { clipPath: `circle(0px at ${EYES_AT})`, opacity: '0' });
 
-    this.dots = layer(5);
-    css(this.dots, { opacity: '0', transition: `opacity ${T.motion.closeMs}ms ${T.motion.ease}` });
+    this.positionLayer = layer(5);
+    css(this.positionLayer, { opacity: '0', transition: `opacity ${T.motion.closeMs}ms ${T.motion.ease}` });
 
     this.stage.addEventListener('pointerdown', this.onDown, true);
     // Move and release are heard on the whole window: a swipe that ends
@@ -238,7 +261,7 @@ export class Shell {
   }
 
   get selected(): AppLike | undefined {
-    return this.apps[selectedIndex(this.rotation, this.apps.length)];
+    return this.apps[this.grid.index];
   }
 
   /** The saved modules changed (from the hub). */
@@ -247,43 +270,43 @@ export class Shell {
     const open = this.apps[this.appIndex]?.id;
     this.apps = apps;
     const i = apps.findIndex(a => a.id === keep);
-    this.rotation = i >= 0 ? i : 0;
-    this.buildDial();
+    this.grid.setApps(apps, Math.max(0, i));
     if (this.screen === 'dial' && apps.length === 0) this.close();
     if (this.screen === 'app') {
       this.appIndex = apps.findIndex(a => a.id === open);
       if (this.appIndex < 0) this.close();
-      else this.showDots();
+      else this.showPosition();
     }
   }
 
   openDial(): boolean {
+    return this.enterGrid(false);
+  }
+
+  private enterGrid(fromApp: boolean): boolean {
     if (this.screen !== 'face' || this.apps.length === 0) return false;
     if (this.opts.canOpenDial && !this.opts.canOpenDial()) return false;
+    if (!fromApp) this.morph.play(true);
     this.go('dial');
-    // The eyes (not the face's center) land in the middle of the dial.
-    const k = this.opts.size / T.canvas;
-    const eyes = C + (HEAD.cy - C) * T.dial.faceScale; // the head's center after scaling
-    css(this.faceHost, {
-      transform: `translateY(${((C - eyes) * k).toFixed(1)}px) scale(${T.dial.faceScale})`, opacity: '1', pointerEvents: 'none', zIndex: '',
-    });
+    css(this.faceHost, { transform: this.peek(false), opacity: '1', pointerEvents: 'none', zIndex: '5' });
     this.faceHost.classList.add(EYES_ONLY);
     css(this.dialLayer, { opacity: '1', pointerEvents: 'auto' });
-    this.layoutDial();
+    this.grid.look(C, C);
     return true;
   }
 
-  /** Open the app at index i (default: the one at the top). */
-  openApp(i = selectedIndex(this.rotation, this.apps.length)): boolean {
+  /** Open the app at index i (default: the selected one). */
+  openApp(i = this.grid.index): boolean {
     const app = this.apps[i];
     if (this.screen !== 'dial' || !app) return false;
-    this.rotateTo(i);
+    this.grid.select(i, false);
     this.go('app');
     this.appIndex = i;
     this.opts.face?.show(viewMood(app.view, app.mood));
     this.showContent(app.view);
+    this.respondToApp();
     this.setProgress(null);
-    this.showDots();
+    this.showPosition();
     return true;
   }
 
@@ -294,22 +317,49 @@ export class Shell {
     const i = (((this.appIndex + dir) % n) + n) % n;
     const app = this.apps[i]!;
     this.appIndex = i;
-    this.rotation = i; // the dial follows, so going back shows this app on top
-    this.layoutDial();
+    this.grid.select(i, false);
     this.opts.face?.show(viewMood(app.view, app.mood));
     this.showContent(app.view, dir);
-    this.showDots();
+    this.respondToApp(dir);
+    this.showPosition();
     return true;
   }
 
-  private showDots(): void {
+  private showPosition(): void {
+    if (this.screen === 'app' && this.apps.length > 1) {
+      const n = this.apps.length;
+      const layer = this.positionLayer;
+      let marker = layer.querySelector<SVGPathElement>('[data-fredo-page]');
+      if (!marker) {
+        const arc = document.createElementNS(SVG, 'svg');
+        arc.setAttribute('viewBox', '0 0 404 404');
+        const track = document.createElementNS(SVG, 'path');
+        track.setAttribute('d', 'M 123 376 A 191 191 0 0 0 281 376');
+        track.setAttribute('pathLength', '100');
+        track.setAttribute('fill', 'none');
+        track.setAttribute('stroke', '#222932');
+        track.setAttribute('stroke-width', '3');
+        track.setAttribute('stroke-linecap', 'round');
+        marker = track.cloneNode() as SVGPathElement;
+        marker.dataset.fredoPage = '';
+        arc.append(track, marker);
+        layer.replaceChildren(arc);
+      }
+      const span = Math.max(10, 100 / n);
+      marker.setAttribute('stroke', appColors(this.apps[this.appIndex]?.icon, this.appIndex)[1]);
+      marker.setAttribute('stroke-dasharray', `${span} 200`);
+      marker.style.strokeDashoffset = String(-(100 - span) * this.appIndex / (n - 1));
+      marker.dataset.index = String(this.appIndex);
+      marker.dataset.count = String(n);
+      layer.style.opacity = '1';
+      return;
+    }
     const D = T.view.dots;
-    const inbox = this.screen === 'inbox';
-    const n = Math.min(inbox ? this.inboxPages() : this.apps.length, D.max);
-    const at = inbox ? this.inboxPage : this.appIndex;
-    if ((this.screen !== 'app' && !inbox) || n < 2) {
-      css(this.dots, { opacity: '0' });
-      this.dots.replaceChildren();
+    const n = Math.min(this.inboxPages(), D.max);
+    const at = this.inboxPage;
+    if (this.screen !== 'inbox' || n < 2) {
+      css(this.positionLayer, { opacity: '0' });
+      this.positionLayer.replaceChildren();
       return;
     }
     const row = document.createElement('div');
@@ -324,8 +374,8 @@ export class Shell {
       css(dot, { width: `${D.d}px`, height: `${D.d}px`, borderRadius: '50%', background: on ? D.on : D.off });
       row.append(dot);
     }
-    this.dots.replaceChildren(row);
-    css(this.dots, { opacity: '1' });
+    this.positionLayer.replaceChildren(row);
+    css(this.positionLayer, { opacity: '1' });
   }
 
   /** Show a view an agent sent (from any screen). progress (0..1) draws an
@@ -348,14 +398,14 @@ export class Shell {
       this.close();
       return false;
     }
-    this.rotation = i;
-    this.layoutDial();
+    this.grid.select(i, false);
     this.go('app');
     this.appIndex = i;
     this.opts.face?.show(viewMood(app.view, app.mood));
     this.showContent(app.view);
+    this.respondToApp();
     this.setProgress(null);
-    this.showDots();
+    this.showPosition();
     return true;
   }
 
@@ -385,7 +435,7 @@ export class Shell {
     this.setProgress(null);
     if (already && this.viewLayer.firstElementChild) this.replaceContent(this.inboxView());
     else this.showContent(this.inboxView());
-    this.showDots();
+    this.showPosition();
   }
 
   private inboxPages(): number {
@@ -397,7 +447,7 @@ export class Shell {
     if (this.screen !== 'inbox' || next < 0 || next >= this.inboxPages()) return false;
     this.inboxPage = next;
     this.showContent(this.inboxView(), dir);
-    this.showDots();
+    this.showPosition();
     return true;
   }
 
@@ -461,9 +511,10 @@ export class Shell {
   close(): void {
     const was = this.screen;
     if (was === 'face') return;
+    if (was === 'dial') this.morph.play(false);
     this.go('face');
     this.stopReading();
-    if (was === 'app' || was === 'view' || was === 'inbox') this.opts.face?.gaze(null);
+    this.opts.face?.gaze(null);
     // An app's mood is the shell's; a view's mood is the robot's to undo.
     if (was === 'app') this.opts.face?.show('neutral');
     clearTimeout(this.closeTimer);
@@ -476,18 +527,19 @@ export class Shell {
     this.faceHost.classList.remove(EYES_ONLY);
     this.setProgress(null);
     this.appIndex = -1;
-    css(this.dots, { opacity: '0' });
+    css(this.positionLayer, { opacity: '0' });
     this.closeTimer = setTimeout(() => this.viewLayer.replaceChildren(), T.motion.closeMs);
   }
 
   destroy(): void {
+    this.morph.stop();
     window.removeEventListener('pointermove', this.onMove, true);
     window.removeEventListener('pointerup', this.onUp, true);
     window.removeEventListener('pointercancel', this.onCancel, true);
     clearTimeout(this.closeTimer);
     clearTimeout(this.press?.timer);
     this.stopReading();
-    if (this.snapFrame !== null) cancelAnimationFrame(this.snapFrame);
+    this.grid.stop();
   }
 
   // ── Reading: subtle life while a view is open ───────────────────────────────
@@ -513,7 +565,47 @@ export class Shell {
     }
   }
 
+  private reactionTimer?: ReturnType<typeof setTimeout>;
+  private sway: Animation[] = [];
+
+  private respondToApp(dir?: 1 | -1): void {
+    const app = this.apps[this.appIndex];
+    if (!app || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    if (dir) {
+      this.opts.face?.gaze(-dir * .65, .58);
+      // Both layers follow the outgoing content, then settle together.
+      const frames = [0, -dir * 3.8, dir * .7, 0].map(deg => ({ rotate: deg + 'deg' }));
+      this.sway = [this.faceHost, this.rimLayer].flatMap(layer => {
+        const animation = layer.animate?.(frames, { duration: 440, easing: 'ease-out', composite: 'add' });
+        return animation ? [animation] : [];
+      });
+    }
+    const reactions: Partial<Record<string, Emotion>> = {
+      music: 'playful', 'cloud-rain': 'curious', 'message-circle': 'happy',
+      'calendar-days': 'curious', mail: 'surprised', moon: 'content', heart: 'happy',
+      compass: 'curious', camera: 'playful', headphones: 'content', sun: 'happy',
+      'list-checks': 'happy', 'notebook-pen': 'curious',
+    };
+    const reaction = reactions[app.icon ?? ''];
+    this.reactionTimer = setTimeout(() => {
+      this.opts.face?.gaze(0, T.view.gazeY);
+      // Respect explicit moods and any positive/negative result in the view.
+      if (reaction && !app.mood && viewMood(app.view) === 'neutral') {
+        this.opts.face?.react?.(reaction, 'neutral');
+      }
+    }, dir ? T.motion.snapMs : T.motion.openMs);
+  }
+
   private stopReading(): void {
+    clearTimeout(this.reactionTimer);
+    for (const animation of this.sway) {
+      // A second swipe can interrupt the return to rest.
+      void animation.finished.catch(error => {
+        if (error.name !== 'AbortError') throw error;
+      });
+      animation.cancel();
+    }
+    this.sway = [];
     for (const t of this.readTimers) clearTimeout(t);
     this.readTimers = [];
     clearInterval(this.mischiefTimer);
@@ -524,11 +616,21 @@ export class Shell {
 
   private showContent(view: ViewLike, slideFrom?: 1 | -1): void {
     clearTimeout(this.closeTimer);
-    const el = renderView(view, this.opts.locale !== undefined ? { locale: this.opts.locale } : {});
+    const el = renderView(view, {
+      rim: this.screen === 'app',
+      ...(this.opts.locale !== undefined ? { locale: this.opts.locale } : {}),
+    });
+    if (this.screen === 'app') {
+      const app = this.apps[this.appIndex]!;
+      const [, ink] = appColors(app.icon, this.appIndex);
+      el.style.setProperty('--app-accent', ink);
+      if (typeof app.decorate === 'function') app.decorate(el);
+    }
     const old = this.viewLayer.firstElementChild as HTMLElement | null;
-    if (slideFrom !== undefined && old) {
+    if (slideFrom !== undefined && old && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       // Sideways to the next app: the old content leaves, the new one comes in from that side.
-      const px = T.motion.pageSlidePx;
+      // Keep adjacent app columns separated while both are visible.
+      const px = this.screen === 'app' ? 300 : T.motion.pageSlidePx;
       const move = `transform ${T.motion.snapMs}ms ${T.motion.ease}, opacity ${T.motion.snapMs}ms ${T.motion.ease}`;
       for (const e of [...this.viewLayer.children].slice(0, -1)) e.remove(); // a slide still leaving
       css(old, { position: 'absolute', inset: '0', transition: move, transform: `translateX(${-slideFrom * px}px)`, opacity: '0' });
@@ -546,7 +648,7 @@ export class Shell {
     requestAnimationFrame(() => fitToCircle(el));
     // From the eyes: the view grows out of them while Fredo moves up, small,
     // and keeps watching the content.
-    css(this.faceHost, { transform: this.miniFace(), opacity: '1', pointerEvents: 'none', zIndex: '4' });
+    css(this.faceHost, { transform: this.screen === 'app' ? this.peek(false) : this.miniFace(), opacity: '1', pointerEvents: 'none', zIndex: '5' });
     this.faceHost.classList.add(EYES_ONLY);
     this.opts.face?.gaze(0, T.view.gazeY);
     this.startReading();
@@ -566,12 +668,21 @@ export class Shell {
     requestAnimationFrame(() => fitToCircle(el));
   }
 
-  /** The face's transform above a view: the eyes centered at TOKENS.view.podY. */
-  private miniFace(): string {
+  /** Orbit with the rim and counter-rotate so the eyes always stay upright. */
+  private peek(scrolling: boolean): string {
     const k = this.opts.size / T.canvas;
-    const s = T.view.faceScale;
+    const x = PEEK_X - (scrolling ? 4 : 0);
+    const scale = .18;
+    const dy = (C - HEAD.cy) * scale * k;
+    const angle = this.screen === 'app' ? 90 : 0;
+    return `rotate(${angle}deg) translateX(${(x - C) * k}px) rotate(${-angle}deg) translateY(${dy}px) scale(${scale})`;
+  }
+
+  /** The face's transform above a view: the eyes centered at TOKENS.view.podY. */
+  private miniFace(s: number = T.view.faceScale, podY: number = T.view.podY): string {
+    const k = this.opts.size / T.canvas;
     const eyes = C + (HEAD.cy - C) * s; // where the head's center lands after scaling around the center
-    return `translateY(${((T.view.podY - eyes) * k).toFixed(1)}px) scale(${s})`;
+    return `translateY(${((podY - eyes) * k).toFixed(1)}px) scale(${s})`;
   }
 
   /** The progress arc along the head's rim, over the face so it scales with
@@ -697,72 +808,6 @@ export class Shell {
     return arc;
   }
 
-  // ── Dial ────────────────────────────────────────────────────────────────────
-
-  private buildDial(): void {
-    this.items = this.apps.map((app, i) => {
-      const e = document.createElement('div');
-      e.dataset.fredoApp = app.id;
-      e.dataset.index = String(i);
-      const d = T.dial.item;
-      css(e, {
-        position: 'absolute', left: '0', top: '0', width: `${d}px`, height: `${d}px`, borderRadius: '50%',
-        background: T.color.surface, boxShadow: `inset 0 0 0 1.5px ${T.color.rim}`, color: T.color.ink,
-        display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', willChange: 'transform',
-      });
-      if (app.icon) e.append(iconSvg(app.icon, T.dial.iconSize));
-      else {
-        const m = monogram(app.monogram ?? initials(app.name), d);
-        css(m, { background: 'transparent' });
-        e.append(m);
-      }
-      return e;
-    });
-    this.ring.replaceChildren(...this.items);
-    this.layoutDial();
-  }
-
-  private layoutDial(): void {
-    const n = this.apps.length;
-    this.items.forEach((e, i) => {
-      const a = itemAngle(i, this.rotation, n);
-      const [x, y] = pointAt(a, T.dial.radius, C, C);
-      const { scale, opacity } = itemLook(a, n, T.dial.topScale);
-      css(e, {
-        transform: `translate(${(x - T.dial.item / 2).toFixed(2)}px, ${(y - T.dial.item / 2).toFixed(2)}px) scale(${scale.toFixed(3)})`,
-        opacity: String(opacity),
-        pointerEvents: opacity > 0.5 ? 'auto' : 'none',
-      });
-    });
-    this.name.textContent = this.selected?.name ?? '';
-  }
-
-  private rotateTo(target: number, animate = true): void {
-    if (this.snapFrame !== null) cancelAnimationFrame(this.snapFrame);
-    this.snapFrame = null;
-    const n = this.apps.length;
-    if (n === 0) return;
-    // Take the short way around.
-    let to = target;
-    while (to - this.rotation > n / 2) to -= n;
-    while (this.rotation - to > n / 2) to += n;
-    if (!animate) {
-      this.rotation = to;
-      this.layoutDial();
-      return;
-    }
-    const from = this.rotation;
-    const start = performance.now();
-    const step = (now: number) => {
-      const t = Math.min(1, (now - start) / T.motion.snapMs);
-      const eased = 1 - (1 - t) ** 3;
-      this.rotation = from + (to - from) * eased;
-      this.layoutDial();
-      this.snapFrame = t < 1 ? requestAnimationFrame(step) : null;
-    };
-    this.snapFrame = requestAnimationFrame(step);
-  }
-
   // ── Gestures ────────────────────────────────────────────────────────────────
 
   private local(e: PointerEvent | WheelEvent): [number, number] {
@@ -776,12 +821,9 @@ export class Shell {
     // A gesture whose release was lost must not block the next one.
     if (this.press) clearTimeout(this.press.timer);
     const [x, y] = this.local(e);
-    if (this.screen === 'dial' && this.snapFrame !== null) {
-      cancelAnimationFrame(this.snapFrame);
-      this.snapFrame = null;
-    }
+    if (this.screen === 'dial') this.grid.begin(x, y, e.timeStamp, e.target);
     this.press = {
-      id: e.pointerId, x, y, moved: false, angle: angleAt(x, y, C, C), startRotation: this.rotation,
+      id: e.pointerId, x, y, moved: false,
       timer: setTimeout(() => this.onLongPress(), T.motion.longPressMs),
       row: this.rowAt(e.target),
     };
@@ -789,6 +831,10 @@ export class Shell {
 
   private onMove = (e: PointerEvent): void => {
     const p = this.press;
+    if (!p && this.screen === 'dial' && this.stage.contains(e.target as Node)) {
+      this.grid.look(...this.local(e));
+      return;
+    }
     if (!p || e.pointerId !== p.id) return;
     const [x, y] = this.local(e);
     if (!p.moved && Math.hypot(x - p.x, y - p.y) > TAP_PX) {
@@ -797,14 +843,7 @@ export class Shell {
       if (this.screen === 'dial') this.stage.setPointerCapture?.(e.pointerId);
     }
     if (p.moved && this.screen === 'dial' && this.apps.length > 0) {
-      // Dragging around the center turns the dial: clockwise brings earlier apps to the top.
-      const a = angleAt(x, y, C, C);
-      let delta = a - p.angle;
-      if (delta > 180) delta -= 360;
-      if (delta < -180) delta += 360;
-      p.angle = a;
-      this.rotation -= delta / slotDeg(this.apps.length);
-      this.layoutDial();
+      this.grid.drag(x, y, p.y, e.timeStamp);
     }
   };
 
@@ -829,26 +868,25 @@ export class Shell {
         else if (this.screen === 'inbox') this.pageInbox(dx < 0 ? 1 : -1);
       } else if (!p.moved && this.screen === 'inbox') {
         if (p.row) this.opts.onOpenItem?.(p.row);
-      } else if (!p.moved && p.y < T.view.contentTop) {
+      } else if (!p.moved && p.y < (this.screen === 'app' ? T.view.rimContentTop : T.view.contentTop)) {
         // The small head above the content.
-        this.opts.onHeadTap?.();
+        if (this.screen === 'app' && this.opts.returnToGrid) this.back();
+        else this.opts.onHeadTap?.();
       }
       return;
     }
     if (this.screen !== 'dial') return;
-    if (p.moved) {
-      this.rotateTo(Math.round(this.rotation));
-      return;
-    }
-    const target = (e.target as HTMLElement | null)?.closest?.('[data-fredo-app]') as HTMLElement | null;
-    if (target?.dataset.index !== undefined) this.openApp(Number(target.dataset.index));
+    const moved = p.moved || Math.hypot(x - p.x, y - p.y) > TAP_PX;
+    const i = this.grid.end(e.timeStamp, moved);
+    if (i >= 0) this.openApp(i);
+    else if (!moved && Math.hypot(p.x - PEEK_X, p.y - C) < 36) this.close();
   };
 
   private onCancel = (e: PointerEvent): void => {
     if (!this.press || e.pointerId !== this.press.id) return;
     clearTimeout(this.press.timer);
     this.press = null;
-    if (this.screen === 'dial') this.rotateTo(Math.round(this.rotation));
+    if (this.screen === 'dial') this.grid.end(e.timeStamp, true, true);
   };
 
   private onLongPress(): void {
@@ -865,22 +903,25 @@ export class Shell {
     // The robot brings back what was under the mailbox.
     if (was === 'inbox' && this.opts.onCloseInbox) return this.opts.onCloseInbox();
     this.close();
+    if (was === 'app' && this.opts.returnToGrid) this.enterGrid(true);
     if (was === 'view') this.opts.onDismissView?.();
   }
 
   private onWheel = (e: WheelEvent): void => {
     if (this.screen !== 'dial') return;
     e.preventDefault();
-    this.rotateTo(Math.round(this.rotation) + Math.sign(e.deltaY || e.deltaX));
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 258 : T.canvas / this.opts.size;
+    this.grid.wheel((e.deltaY || e.deltaX) * unit);
   };
 
   private onKey = (e: KeyboardEvent): void => {
     const keys: Record<string, () => void> = {
-      ArrowUp: () => this.openDial(),
+      ArrowUp: () => this.screen === 'dial' ? this.grid.key(-3) : this.openDial(),
+      ArrowDown: () => this.screen === 'dial' && this.grid.key(3),
       ArrowRight: () =>
-        this.screen === 'app' ? this.pageApp(1) : this.screen === 'inbox' ? this.pageInbox(1) : this.screen === 'dial' && this.rotateTo(Math.round(this.rotation) + 1),
+        this.screen === 'app' ? this.pageApp(1) : this.screen === 'inbox' ? this.pageInbox(1) : this.screen === 'dial' && this.grid.key(1),
       ArrowLeft: () =>
-        this.screen === 'app' ? this.pageApp(-1) : this.screen === 'inbox' ? this.pageInbox(-1) : this.screen === 'dial' && this.rotateTo(Math.round(this.rotation) - 1),
+        this.screen === 'app' ? this.pageApp(-1) : this.screen === 'inbox' ? this.pageInbox(-1) : this.screen === 'dial' && this.grid.key(-1),
       Enter: () => {
         if (this.screen === 'dial') this.openApp();
         const first = this.pageItems()[0];
@@ -897,6 +938,17 @@ export class Shell {
   };
 
   private go(screen: Screen): void {
+    if (screen !== 'dial' && screen !== 'face') this.morph.stop();
+    if (this.screen === 'dial' && screen !== 'dial') {
+      this.grid.stop();
+      this.stage.focus({ preventScroll: true });
+    }
+    if (screen !== 'app' && screen !== 'inbox') this.positionLayer.style.opacity = '0';
+    const onRim = screen === 'dial' || screen === 'app';
+    this.faceHost.classList.toggle('fredo-rim-eyes', onRim);
+    this.rimLayer.style.opacity = onRim ? '1' : '0';
+    if (onRim) this.rimLayer.style.rotate = screen === 'app' ? '90deg' : '0deg';
+    this.dialLayer.inert = screen !== 'dial';
     this.screen = screen;
     this.opts.onScreen?.(screen);
   }

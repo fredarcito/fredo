@@ -1,0 +1,702 @@
+#include "robot.hpp"
+#include "hub.hpp"
+#include "raster.hpp"
+#include "view.hpp"
+#include "gallery.hpp"
+#include <cmath>
+#include <SDL.h>
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+#include <vector>
+#include <string>
+
+using fredo::Ui;
+using Action = Ui::Action;
+using Screen = Ui::Screen;
+using Clock = std::chrono::steady_clock;
+constexpr int size = Ui::size, pad = 30, windowSize = size + 2 * pad;
+static Ui ui;
+alignas(64) static uint16_t canvas[Ui::pixels], panel[Ui::pixels], stripe[size * 32];
+static uint32_t ticks;
+static int flushes;
+static uint64_t flushedPixels;
+static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *src) {
+    const auto width = area->x2 - area->x1 + 1;
+    for (int y = area->y1; y <= area->y2; y++) {
+        std::memcpy(panel + size * y + area->x1, src, width * 2);
+        src += width * 2;
+    }
+    ++flushes;
+    flushedPixels += width * (area->y2 - area->y1 + 1);
+    lv_display_flush_ready(display);
+}
+static void init() {
+    lv_init();
+    lv_tick_set_cb([]() { return ticks; });
+    auto display = lv_display_create(size, size);
+    lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_buffers(display, stripe, nullptr, sizeof stripe, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(display, flush);
+    lv_obj_remove_flag(lv_screen_active(), LV_OBJ_FLAG_SCROLLABLE);
+    ui.mount(lv_screen_active(), canvas, 0);
+    lv_refr_now(display);
+}
+static bool render(uint32_t ms) {
+    ticks = ms;
+    if (!ui.update(ticks))
+        return false;
+    lv_refr_now(nullptr);
+    return true;
+}
+static void check(bool ok, const char *what) {
+    if (!ok) {
+        std::fprintf(stderr, "FAIL %s: %s\n", what, SDL_GetError());
+        std::exit(1);
+    }
+}
+// Composite the desktop bezel separately so a partial flush never blends
+// the previous frame's edge into the next one. The RGB565 panel stays intact.
+static const uint16_t *glass() {
+    static uint16_t output[Ui::pixels];
+    constexpr float radius = size * .5f;
+    constexpr uint16_t bezel = 0x1083;
+    for (int y = 0; y < size; ++y) {
+        const float dy = y + .5f - radius;
+        const float chord = std::sqrt(radius * radius - dy * dy);
+        const int pad = int(radius - chord + .5f);
+        const int outside = std::max(0, int(radius - std::sqrt((radius + 1) * (radius + 1) - dy * dy)));
+        const int inside =
+            int(std::ceil(radius - std::sqrt(std::max(0.f, (radius - 1) * (radius - 1) - dy * dy))));
+        const auto *src = panel + y * size;
+        auto *dst = output + y * size;
+        std::fill_n(dst, outside, bezel);
+        std::fill_n(dst + size - outside, outside, bezel);
+        std::copy(src + inside, src + size - inside, dst + inside);
+        for (int x = outside; x < inside; ++x) {
+            const float dx = x + .5f - radius;
+            const float coverage = .5f + (chord * chord - dx * dx) / (2 * radius);
+            const int sample = std::max(x, pad);
+            auto edge = [&](uint16_t c) {
+                return fredo::pack(fredo::mix(fredo::unpack(bezel), fredo::unpack(c), coverage));
+            };
+            dst[x] = edge(src[sample]);
+            dst[size - x - 1] = edge(src[size - sample - 1]);
+        }
+    }
+    return output;
+}
+static void dump(const std::string &name) {
+    FILE *f = std::fopen((name + ".ppm").c_str(), "wb");
+    check(f, "PPM output");
+    std::fprintf(f, "P6\n%d %d\n255\n", size, size);
+    const auto *screen = glass();
+    for (int i = 0; i < Ui::pixels; ++i) {
+        const auto c = screen[i];
+        std::fputc((c >> 11) * 255 / 31, f);
+        std::fputc(((c >> 5) & 63) * 255 / 63, f);
+        std::fputc((c & 31) * 255 / 31, f);
+    }
+    std::fclose(f);
+}
+static fredo::View live;
+static void showPage(int i) {
+    live.pages = int(std::size(gallery));
+    live.page = (i + live.pages) % live.pages;
+    live.navigation = 0;
+    check(live.load(gallery[live.page], ticks), "gallery JSON");
+    ui.showView(live);
+}
+static void test(bool capture, bool review) {
+    std::vector<double> draws;
+    auto step = [&](int ms) {
+        while (ms > 0) {
+            const int delta = std::min(17, ms);
+            auto start = Clock::now();
+            if (render(ticks + delta)) {
+                draws.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+            }
+            ms -= delta;
+        }
+    };
+    auto shot = [&](std::string name) {
+        check(std::count_if(std::begin(panel), std::end(panel), [](auto c) { return c != 0; }) > 1000,
+              "nonempty panel");
+        check(!panel[0] && !panel[Ui::pixels - 1], "circular mask");
+        if (capture)
+            dump(name);
+    };
+    if (review) {
+        for (int i = 1; i < Ui::expressionCount(); ++i) {
+            ui.action(Action::Back);
+            step(450);
+            check(ui.express(Ui::expressionName(i)), "review expression");
+            const int length = Ui::duration(i);
+            int elapsed = 0, sample = 0;
+            for (int time :
+                 {70, length / 4, length / 2, 3 * length / 4, length - 34, length + 34, length + 300}) {
+                step(time - elapsed);
+                elapsed = time;
+                shot("clip-" + std::to_string(i + 100) + "-" + std::to_string(sample++));
+            }
+        }
+        return;
+    }
+    step(350);
+    shot("face");
+    auto hasGlint = [](int x, int y) {
+        for (int j = y - 5; j <= y + 5; ++j)
+            for (int i = x - 5; i <= x + 5; ++i) {
+                const auto c = panel[j * size + i];
+                if (((c >> 5) & 63) > 44 && (c & 31) > 18)
+                    return true;
+            }
+        return false;
+    };
+    check(hasGlint(308, 77) && hasGlint(356, 110), "turquoise arc and detached dot");
+    ui.pointerDown(230, 340);
+    ui.pointerMove(230, 200);
+    for (int i = 1; i <= 5; ++i) {
+        step(17);
+        shot("swipe-" + std::to_string(i));
+    }
+    check(ui.screen() == Screen::Face, "preview before release");
+    ui.pointerUp(230, 140);
+    for (int i = 6; i <= 10; ++i) {
+        step(34);
+        shot("swipe-" + std::to_string(i));
+    }
+    shot("morph");
+    step(270);
+    shot("menu");
+    check(ui.screen() == Screen::Menu, "swipe up");
+    step(800);
+    const auto before = flushedPixels;
+    step(34);
+    check(flushedPixels - before == size * 72, "only refresh the animated menu edge");
+    ui.pointerDown(231, 185);
+    ui.pointerUp(231, 185);
+    for (int i = 1; i <= 8; ++i) {
+        step(34);
+        shot("orbit-" + std::to_string(i));
+    }
+    step(68);
+    shot("clock");
+    check(ui.screen() == Screen::App && ui.selected() == 4, "clock tap");
+    // Both cheeks extend below the center, with shoulders reaching along the glass.
+    auto lowerEdge = [](int offset) {
+        for (int y = 71; y >= 0; --y)
+            if (panel[y * size + size / 2 + offset])
+                return y;
+        return -1;
+    };
+    for (int side : {-1, 1}) {
+        check(lowerEdge(side * 21) >= lowerEdge(0) + 2, "upper rim cheek");
+        check(lowerEdge(side * 100) > 23, "upper rim shoulder");
+    }
+    for (int i = 1; i <= Ui::appCount(); i++) {
+        ui.action(Action::Next);
+        step(480);
+        check(ui.selected() == (4 + i) % Ui::appCount(), "app navigation");
+        shot("app-" + std::to_string(ui.selected()));
+    }
+    ui.pointerDown(200, 100);
+    ui.pointerUp(200, 320);
+    step(700);
+    check(ui.screen() == Screen::Menu, "app back");
+    ui.pointerDown(200, 345);
+    step(34);
+    for (int frame = 1; frame <= 6; ++frame) {
+        ui.pointerMove(200, 345 - frame * 12);
+        step(17);
+        shot("drag-" + std::to_string(frame));
+    }
+    ui.pointerMove(200, 50);
+    ui.pointerUp(200, 50);
+    step(800);
+    check(ui.screen() == Screen::Menu, "drag must not launch");
+    shot("scroll");
+    ui.pointerDown(288, 374);
+    ui.pointerUp(288, 374);
+    check(ui.selected() == 19 && ui.screen() == Screen::App, "last app reachable");
+    ui.action(Action::Back);
+    step(620);
+    ui.action(Action::Back);
+    step(730);
+    check(ui.screen() == Screen::Face, "home");
+    for (int i = 1; i < Ui::expressionCount(); i++) {
+        check(ui.express(Ui::expressionName(i)), "expression");
+        if (!strcmp(Ui::expressionName(i), "playful")) {
+            step(200);
+            shot("smile");
+            step(200);
+            shot("tongue-out");
+            step(220);
+        } else {
+            step(620);
+        }
+        shot(Ui::expressionName(i));
+    }
+    // A normal clip must release the eyelids and settle back to idle.
+    for (int i = 1; i < Ui::expressionCount(); ++i) {
+        const char *name = Ui::expressionName(i);
+        if (!strcmp(name, "sleepy") || !strcmp(name, "yawn") || !strcmp(name, "doze"))
+            continue;
+        ui.express(name);
+        step(Ui::duration(i) + 34);
+        check(ui.expression() == 0, "clip returned to neutral");
+        step(270);
+    }
+    ui.express("sleepy");
+    step(3100);
+    check(!strcmp(Ui::expressionName(ui.expression()), "yawn"), "sleepy to yawn");
+    step(3700);
+    check(!strcmp(Ui::expressionName(ui.expression()), "doze"), "yawn to doze");
+    step(6700);
+    shot("sleep");
+    ui.pointerDown(230, 230);
+    ui.pointerUp(230, 230);
+    step(480);
+    check(ui.expression() == 0, "wake");
+    for (int page = 0; page < int(std::size(gallery)); ++page) {
+        showPage(page);
+        step(560);
+        shot("gallery-" + std::to_string(101 + page));
+        check(std::count_if(panel + size * 80, panel + size * 397, [](auto c) { return c != 0; }) > 400,
+              "view content");
+        auto tap = [](int x, int y) {
+            ui.pointerDown(x, y);
+            ui.pointerUp(x, y);
+        };
+        if (page == 3) {
+            tap(350, 275);
+            check(live.value("a2") == 5, "counter");
+        }
+        if (page == 4) {
+            tap(232, 300);
+            step(1100);
+            check(live.value("a2") < 1500, "timer");
+        }
+        if (page == 5) {
+            tap(335, 185);
+            check(!live.value("a1"), "toggle");
+            ui.pointerDown(130, 275);
+            ui.pointerMove(360, 275);
+            ui.pointerUp(360, 275);
+            check(live.value("a2") > 80, "slider drag");
+        }
+        if (page == 8) {
+            tap(233, 228);
+            check(live.value("a0") == 10, "calendar day");
+        }
+        if (page == 13) {
+            tap(232, 250);
+            check(live.value("a2") == 0, "waveform pause");
+        }
+        if (page == 15) {
+            tap(300, 340);
+            check(live.value("a1") == 1, "button selection");
+        }
+        if (page == 10) {
+            tap(340, 243);
+            check(live.value("a1") == 1, "carousel");
+        }
+        if (page == 12) {
+            tap(212, 265);
+            check(live.value("a1") == 3, "checklist");
+        }
+        step(34);
+    }
+    check(!live.load(R"({"root":"a","elements":{"a":{"type":"stack","children":["a"]}}})", ticks), "cycle");
+    check(!live.load("bad json", ticks), "invalid JSON");
+    check(!live.load(R"({"root":"x","elements":{"x":{"type":"calendar","props":{"month":14}}}})", ticks),
+          "invalid month");
+    check(!live.load(R"({"root":"x","elements":{"x":{"type":"missing"}}})", ticks), "unknown type");
+    check(
+        live.load(
+            R"({"root":"x","elements":{"x":{"type":"stack","props":{"direction":"row"},"children":["i","v"]},"i":{"type":"icon","props":{"name":"sparkles"}},"v":{"type":"text","props":{"text":"Información de una reunión muy larga que necesita dos líneas con acentos."}}}})",
+            ticks),
+        "custom row");
+    step(600);
+    shot("custom-row");
+    ui.action(Action::Back);
+    step(520);
+    check(!ui.showingView() && ui.screen() == Screen::Menu, "gallery exit");
+    std::printf("PASS %zu gallery pages and interactive controls\n", std::size(gallery));
+    std::sort(draws.begin(), draws.end());
+    std::printf("PASS %d apps, %d motion clips, %zu frames, %d LVGL flushes\n"
+                "Host render + memory flush, no vsync: median %.3f ms, p95 %.3f ms, max %.3f ms\n",
+                Ui::appCount(), Ui::expressionCount() - 1, draws.size(), flushes, draws[draws.size() / 2],
+                draws[draws.size() * 95 / 100], draws.back());
+}
+// Measure the full desktop presentation loop, separately from headless render time.
+struct MotionDemo {
+    bool running = false;
+    uint32_t started = 0;
+    size_t next = 0;
+    Clock::time_point last;
+    std::vector<double> intervals;
+    void begin() {
+        running = true;
+        next = 0;
+        started = SDL_GetTicks();
+        intervals.clear();
+        intervals.reserve(600);
+        last = {};
+        if (ui.screen() == Screen::App)
+            ui.action(Action::Back);
+        ui.action(Action::Back);
+    }
+    void update() {
+        if (!running)
+            return;
+        const auto elapsed = SDL_GetTicks() - started;
+        static constexpr uint32_t times[] = {0,    1100, 2400, 3550, 4700, 5160,
+                                             5560, 5940, 6380, 6800, 7200, 7600};
+        while (next < std::size(times) && elapsed >= times[next]) {
+            switch (next++) {
+            case 0:
+                ui.express("curious");
+                break;
+            case 1:
+                ui.express("playful");
+                break;
+            case 2:
+                ui.express("starry");
+                break;
+            case 3:
+                ui.express("happy");
+                break;
+            case 4:
+                ui.action(Action::Menu);
+                break;
+            case 5:
+                ui.scroll(300);
+                break;
+            case 6:
+                ui.scroll(-420);
+                break;
+            case 7:
+                ui.action(Action::Select);
+                break;
+            case 8:
+                ui.action(Action::Next);
+                break;
+            case 9:
+            case 10:
+                ui.action(Action::Back);
+                break;
+            case 11:
+                ui.express("shy");
+                break;
+            }
+        }
+        if (elapsed >= 8500) {
+            running = false;
+            if (intervals.empty())
+                return;
+            double total = 0;
+            int slow = 0;
+            for (auto ms : intervals) {
+                total += ms;
+                if (ms > 25)
+                    ++slow;
+            }
+            std::sort(intervals.begin(), intervals.end());
+            std::printf(
+                "Mac SDL present: %zu intervals, %.2f FPS, p95 %.2f ms, max %.2f ms, %d above 25 ms\n",
+                intervals.size(), intervals.size() * 1000 / total, intervals[intervals.size() * 95 / 100],
+                intervals.back(), slow);
+            std::fflush(stdout);
+        }
+    }
+    void presented() {
+        if (!running || SDL_GetTicks() - started < 350)
+            return;
+        const auto now = Clock::now();
+        if (last != Clock::time_point{})
+            intervals.push_back(std::chrono::duration<double, std::milli>(now - last).count());
+        last = now;
+    }
+};
+
+// Let every clip finish before advancing. The three sleep clips chain on their own.
+struct Repertoire {
+    int next = 0;
+    uint32_t last = 0, wait = 0;
+    void begin() {
+        if (ui.screen() == Screen::App)
+            ui.action(Action::Back);
+        ui.action(Action::Back);
+        next = 1;
+        last = ticks;
+        wait = 400;
+    }
+    void update() {
+        if (!next || ticks - last < wait)
+            return;
+        while (next < Ui::expressionCount()) {
+            const int index = next++;
+            const char *name = Ui::expressionName(index);
+            if (!strcmp(name, "sleepy") || !strcmp(name, "yawn") || !strcmp(name, "doze"))
+                continue;
+            ui.express(name);
+            last = ticks;
+            wait = Ui::duration(index) + 340;
+            return;
+        }
+        ui.express("sleepy");
+        next = 0;
+    }
+};
+
+// Drive the same LVGL input and WebSocket transport against a temporary test hub.
+static void testHub() {
+    const char *port = std::getenv("FREDO_PORT");
+    check(port && atoi(port)>1024 && atoi(port)!=7777,"isolated hub required");
+    fredo::Robot robot(ui,hub::send);
+    hub::connect();
+    char line[80];
+    while (std::fgets(line,sizeof line,stdin)) {
+        int x,y,ms=34;
+        for (;;) {
+            auto msg=hub::poll();
+            if (msg.empty()) break;
+            check(robot.handle(msg,ticks),"hub command");
+        }
+        if (std::sscanf(line,"tap %d %d",&x,&y)==2) {
+            ui.pointerDown(x,y);
+            ui.pointerUp(x,y);
+        } else if (!std::strncmp(line,"back",4)) ui.action(Action::Back);
+        else if (!std::strncmp(line,"menu",4)) ui.action(Action::Menu);
+        else if (!std::strncmp(line,"next",4)) ui.action(Action::Next);
+        else if (!std::strncmp(line,"mail",4)) robot.mailbox();
+        else if (!std::strncmp(line,"step",4)) std::sscanf(line,"step %d",&ms);
+        for (int t=0;t<ms;t+=17) {
+            robot.update(ticks);
+            render(ticks+17);
+        }
+        if (std::sscanf(line,"shot %d",&x)==1 && std::getenv("FREDO_TEST_CAPTURE"))
+            dump("hub-"+std::to_string(x));
+        std::printf("%zu %zu %d %d %s %s %s\n",robot.unread(),robot.saved(),robot.reading(),
+            ui.showingView(),robot.screenType().empty()?"-":robot.screenType().c_str(),
+            robot.state().empty()?"-":robot.state().c_str(), Ui::expressionName(ui.expression()));
+        std::fflush(stdout);
+    }
+}
+
+int main(int argc, char **argv) {
+    init();
+    if (argc>1 && !strcmp(argv[1],"--test-hub")) {
+        testHub();
+        lv_deinit();
+        return 0;
+    }
+    if (argc > 1 &&
+        (!strcmp(argv[1], "--test") || !strcmp(argv[1], "--capture") || !strcmp(argv[1], "--review"))) {
+        test(strcmp(argv[1], "--test") != 0, !strcmp(argv[1], "--review"));
+        lv_deinit();
+        return 0;
+    }
+    check(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0, "SDL");
+    auto win =
+        SDL_CreateWindow("Fredo  ·  ESP32-S3  ·  466 × 466", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                         windowSize, windowSize, SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE);
+    check(win, "window");
+    auto renderer = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!renderer)
+        renderer = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+    check(renderer, "renderer");
+    SDL_RenderSetLogicalSize(renderer, windowSize, windowSize);
+    auto texture =
+        SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, size, size);
+    check(texture, "RGB565 texture");
+    SDL_SetTextureScaleMode(texture, SDL_ScaleModeLinear);
+    SDL_Rect dst{pad, pad, size, size};
+    bool quit = false, stats = false, refresh = true;
+    if (argc > 1 && !strcmp(argv[1], "--gallery"))
+        showPage(0);
+    if (argc > 1 && !strcmp(argv[1], "--view")) {
+        check(argc == 3, "expected JSON path");
+        auto *f = std::fopen(argv[2], "rb");
+        check(f, "open JSON");
+        char buf[8193]{};
+        auto bytes = std::fread(buf, 1, sizeof buf, f);
+        std::fclose(f);
+        check(bytes < sizeof buf && live.load(buf, ticks), "invalid view JSON");
+        ui.showView(live);
+    }
+    MotionDemo demo;
+    Repertoire repertoire;
+    if (argc > 1 && !strcmp(argv[1], "--expressions"))
+        repertoire.begin();
+    if (argc > 1 && !strcmp(argv[1], "--demo")) {
+        demo.begin();
+        stats = true;
+    }
+    uint32_t start = SDL_GetTicks(), report = 0;
+    int frames = 0;
+    int titlePage = -2;
+    fredo::Robot robot(ui, hub::send);
+    hub::connect();
+    const char *snapshot = std::getenv("FREDO_CAPTURE_VIEW");
+    uint32_t snapshotAt = 0;
+    double cost = 0;
+    while (!quit) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEWHEEL ||
+                (e.type == SDL_KEYDOWN && e.key.keysym.sym != SDLK_f)) {
+                demo.running = false;
+                repertoire.next = 0;
+            }
+            switch (e.type) {
+            case SDL_QUIT:
+                quit = true;
+                break;
+            case SDL_WINDOWEVENT:
+                refresh = true;
+                break;
+            case SDL_MOUSEBUTTONDOWN:
+                ui.pointerDown(e.button.x - pad, e.button.y - pad);
+                break;
+            case SDL_MOUSEBUTTONUP:
+                ui.pointerUp(e.button.x - pad, e.button.y - pad);
+                break;
+            case SDL_MOUSEMOTION:
+                ui.pointerMove(e.motion.x - pad, e.motion.y - pad);
+                break;
+            case SDL_MOUSEWHEEL:
+                ui.scroll(-e.wheel.preciseY * 48);
+                break;
+            case SDL_KEYDOWN:
+                switch (e.key.keysym.sym) {
+                case SDLK_i:
+                    robot.mailbox();
+                    break;
+                case SDLK_g:
+                    showPage(0);
+                    break;
+                case SDLK_r:
+                    repertoire.begin();
+                    break;
+                case SDLK_d:
+                    demo.begin();
+                    stats = true;
+                    break;
+                case SDLK_q:
+                    quit = true;
+                    break;
+                case SDLK_ESCAPE:
+                    ui.action(Action::Back);
+                    break;
+                case SDLK_UP:
+                    ui.action(Action::Up);
+                    break;
+                case SDLK_DOWN:
+                    ui.action(Action::Down);
+                    break;
+                case SDLK_LEFT:
+                    ui.action(Action::Previous);
+                    break;
+                case SDLK_RIGHT:
+                    ui.action(Action::Next);
+                    break;
+                case SDLK_RETURN:
+                    ui.action(Action::Select);
+                    break;
+                case SDLK_SPACE:
+                    ui.action(Action::NextExpression);
+                    break;
+                case SDLK_s:
+                    if (ui.screen() == Screen::Face)
+                        ui.express("sleepy");
+                    break;
+                case SDLK_f:
+                    stats = !stats;
+                    titlePage = -2;
+                    break;
+                default:
+                    break;
+                }
+                break;
+            }
+        }
+        for (int i=0; i<16; ++i) {
+            auto cmd = hub::poll();
+            if (cmd.empty()) break;
+            if (!robot.handle(cmd,ticks)) {
+                SDL_Log("Unsupported hub command");
+                continue;
+            }
+            if (robot.receivedScreen()) {
+                demo.running = false;
+                repertoire.next = 0;
+            }
+            if (robot.receivedScreen() && robot.screenType()=="view" && !robot.reading()) {
+                SDL_RestoreWindow(win);
+                SDL_RaiseWindow(win);
+                if (snapshot) snapshotAt=ticks+1100;
+            }
+        }
+        robot.update(ticks);
+        if (live.navigation && ui.showingView(live) && live.pages > 1)
+            showPage(live.page + live.navigation);
+        int page = ui.showingView(live) && live.pages > 1 ? live.page : -1;
+        if (robot.unread()) page = -10 - int(robot.unread());
+        if (!stats && page != titlePage) {
+            char title[128];
+            if (robot.unread())
+                std::snprintf(title, sizeof title, "Fredo   ·   I  Buzón (%zu)   ·   G  Galería",robot.unread());
+            else if (page >= 0)
+                std::snprintf(title, sizeof title, "Fredo   ·   Galería   %02d / %02d     ←  →", page + 1,
+                              live.pages);
+            else
+                std::snprintf(title, sizeof title, "Fredo   ·   466 × 466   ·   G  Galería");
+            SDL_SetWindowTitle(win, title);
+            titlePage = page;
+        }
+        repertoire.update();
+        demo.update();
+        const auto before = Clock::now();
+        if (render(SDL_GetTicks() - start)) {
+            frames++;
+            refresh = true;
+            cost += std::chrono::duration<double, std::milli>(Clock::now() - before).count();
+        }
+        if (snapshotAt && int32_t(ticks - snapshotAt) >= 0) {
+            if (ui.showingView()) dump(snapshot);
+            snapshotAt = 0;
+            snapshot = nullptr;
+        }
+        if (refresh) {
+            SDL_UpdateTexture(texture, nullptr, glass(), size * 2);
+            SDL_SetRenderDrawColor(renderer, 16, 16, 24, 255);
+            SDL_RenderClear(renderer);
+            SDL_RenderCopy(renderer, texture, nullptr, &dst);
+            SDL_RenderPresent(renderer);
+            demo.presented();
+            refresh = false;
+        } else
+            SDL_Delay(1);
+        if (ticks - report >= 1000) {
+            if (stats) {
+                char title[160];
+                std::snprintf(title, sizeof title, "Fredo · Mac · %.1f FPS · %.2f ms CPU · %s",
+                              frames * 1000.f / (ticks - report), cost / std::max(1, frames),
+                              Ui::expressionName(ui.expression()));
+                SDL_SetWindowTitle(win, title);
+            }
+            report = ticks;
+            frames = 0;
+            cost = 0;
+        }
+    }
+    SDL_DestroyTexture(texture);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(win);
+    SDL_Quit();
+    lv_deinit();
+}

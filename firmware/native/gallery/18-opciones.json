@@ -1,0 +1,50 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "children": [
+        "a0",
+        "a1",
+        "a2",
+        "a3"
+      ],
+      "props": {}
+    },
+    "a0": {
+      "type": "icon",
+      "props": {
+        "name": "headphones",
+        "tone": "info"
+      }
+    },
+    "a1": {
+      "type": "title",
+      "props": {
+        "text": "Luz de verano"
+      }
+    },
+    "a2": {
+      "type": "text",
+      "props": {
+        "text": "Elegí dónde querés escuchar tu próxima canción."
+      }
+    },
+    "a3": {
+      "type": "buttons",
+      "props": {
+        "items": [
+          {
+            "icon": "music"
+          },
+          {
+            "icon": "headphones"
+          },
+          {
+            "icon": "mic"
+          }
+        ]
+      }
+    }
+  }
+}

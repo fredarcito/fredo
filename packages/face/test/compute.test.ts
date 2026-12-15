@@ -43,10 +43,10 @@ describe('computeFace', () => {
     const white = { ...spec.defaults, eyes: 'white' as const };
 
     it('pushes the pupil into the visible part of the eye when the lid comes down', () => {
-      // smug: lid at -50% → visible center (200-50)/2-1 = 74%
+      // smug: lid at -80% → visible center (200-80)/2-1 = 59%
       const v = computeFace(spec, state('smug', white));
-      expect(v.eyes[0].pupil.topPct).toBe(74);
-      expect(v.eyes[1].pupil.topPct).toBe(76);
+      expect(v.eyes[0].pupil.topPct).toBe(59);
+      expect(v.eyes[1].pupil.topPct).toBe(54);
       // curious: only the left lid is down
       const c = computeFace(spec, state('curious', white));
       expect(c.eyes[0].pupil.topPct).toBe(Math.max(54, (200 - 70) / 2 - 1));
@@ -67,7 +67,7 @@ describe('computeFace', () => {
       const starry = computeFace(spec, state('starry', neon));
       expect(starry.eyes.map(e => e.opacity)).toEqual([0, 0]);
       expect(starry.layers.stars.opacity).toBe(1);
-      expect(starry.layers.sparks.opacity).toBe(1);
+      expect(starry.layers.sparks.opacity).toBe(0);
     });
 
     it('shows the head behind the eyes in every emotion, never in components or with the head off', () => {
@@ -161,12 +161,27 @@ describe('computeFace', () => {
       expect(shown('smug', 'never')).toBe(0);
     });
 
+    it('keeps visible pupils inside each eye at all four gaze extremes', () => {
+      for (const mode of EMOTIONS) for (const x of [-1, 1]) for (const y of [-1, 1]) {
+        const v = computeFace(spec, state(mode, neon, { gaze: [x,y] }));
+        for (const e of v.eyes) {
+          const p = e.pupil;
+          if (!p.opacity) continue;
+          const u = p.dx / ((e.w - p.d) / 2);
+          const v = (p.dy + e.h * (p.topPct / 100 - .5)) / ((e.h - p.d) / 2);
+          expect(Math.hypot(u,v), mode).toBeLessThan(1);
+        }
+      }
+    });
+
     it('moves pupils with gaze and stops looking around', () => {
       const idle = computeFace(spec, state('neutral', neon));
       expect(idle.eyes[0].pupil.look).not.toBeNull();
       const v = computeFace(spec, state('neutral', neon, { gaze: [1, -1] }));
-      expect(v.eyes[0].pupil.dx).toBe(14);
-      expect(v.eyes[0].pupil.dy).toBe(-16);
+      expect(v.eyes[0].pupil.dx).toBeGreaterThan(12);
+      expect(v.eyes[0].pupil.dy).toBeLessThan(-14);
+      expect(computeFace(spec, state('neutral', neon, { gaze: [1, 0] })).eyes[0].pupil.dx).toBe(14);
+      expect(computeFace(spec, state('neutral', neon, { gaze: [0, -1] })).eyes[0].pupil.dy).toBe(-16);
       expect(v.brows[0].dx).toBeCloseTo(5.6);
       expect(v.eyes[0].pupil.look).toBeNull();
     });

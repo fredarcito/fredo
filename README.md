@@ -5,6 +5,12 @@ Waveshare ESP32-S3-Touch-AMOLED-1.75C (round 466×466 AMOLED). Fredo shows an
 expressive face and morphs it into UI components: cards, questions with buttons,
 progress, lists, recording and focus mode.
 
+## Native device UI
+
+Run `npm run native` on macOS after installing the [build tools](firmware/README.md).
+Develop the device UI in `firmware/components/fredo_ui` so the Mac simulator and
+ESP32-S3 build use the same C++ code. The web robot remains a reference and hub client.
+
 ## Layout
 
 | Path | What |

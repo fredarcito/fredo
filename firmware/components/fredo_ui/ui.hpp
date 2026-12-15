@@ -1,0 +1,66 @@
+#pragma once
+#include <lvgl.h>
+#include <cstdint>
+#include "motion.hpp"
+
+namespace fredo {
+class View;
+class Robot;
+// Call from the LVGL thread. Storage and monotonic time belong to the host.
+class Ui {
+  public:
+    static constexpr int size = 466;
+    static constexpr int pixels = size * size;
+    enum class Screen { Face, Menu, App };
+    enum class Action { Menu, Back, Next, Previous, Up, Down, Select, NextExpression };
+    void mount(lv_obj_t *parent, uint16_t (&buffer)[pixels], uint32_t now);
+    bool update(uint32_t now);
+    void action(Action action);
+    // The caller owns the live view until Back is received.
+    void showView(View &view);
+    bool showingView(const View &v) const { return view_ == &v; }
+    bool showingView() const { return view_ != nullptr; }
+    void pointerDown(int x, int y);
+    void pointerMove(int x, int y);
+    void pointerUp(int x, int y);
+    void scroll(float pixels);
+    bool express(const char *name);
+    Screen screen() const { return screen_; }
+    int selected() const { return selected_; }
+    int expression() const { return mood_; }
+    static int appCount();
+    static int expressionCount();
+    static int duration(int i);
+    static const char *expressionName(int i);
+
+  private:
+    friend class Robot;
+    Robot *robot_ = nullptr;
+    int menuCount() const;
+    float scrollLimit() const;
+    View *view_ = nullptr;
+    lv_obj_t *canvas_ = nullptr;
+    uint16_t *buffer_ = nullptr;
+    Screen screen_ = Screen::Face;
+    uint32_t now_ = 0, last_ = 0, started_ = 0, idle_ = 0, pressed_ = 0, moved_ = 0, scrolled_ = 0,
+             paged_ = 0;
+    int mood_ = 0, previous_ = 0, selected_ = 0, oldApp_ = 0, direction_ = 0, cycle_ = 0;
+    struct Features {
+        float closed[2]{}, lid[2]{}, slope[2]{};
+        float bend = -.28f, emblem = 0, gx = 0, gy = 0;
+        float mouthW = 0, mouthH = 0;
+    };
+    Features features_{}, startFeatures_{};
+    float blush_ = 0;
+    float gazeX_ = 0, gazeY_ = 0, aimX_ = 0, aimY_ = 0;
+    float morph_ = 0, orbit_ = 0, offset_ = 0, target_ = 0, speed_ = 0, pull_ = 0;
+    float downX_ = 0, downY_ = 0, lastY_ = 0, startOffset_ = 0;
+    bool down_ = false, dragging_ = false, sleeping_ = false, dirty_ = true;
+    Pose pose_{}, initial_{};
+    void play(int index);
+    void open(int index, int direction = 0);
+    void draw(bool staticContent);
+    bool keyboardFocus_ = false;
+    bool settled_ = false;
+};
+} // namespace fredo

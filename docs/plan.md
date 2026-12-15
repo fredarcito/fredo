@@ -81,3 +81,43 @@ Fuera de alcance: recetas, fuentes de datos, permisos, firmware y diseño final.
 - Energía: detectar la base de carga, apagar la pantalla de noche y despertar al levantarlo.
 - Configurador de personaje y sitio web (Next.js).
 - `@fredo/react`.
+
+## Fase 3 — Distribución
+
+Que cualquier persona use Fredo sin configurar nada a mano: primero desarrolladores, después cualquiera. Cada paso reusa el anterior.
+
+Principios:
+- **La IA es la del usuario.** Fredo no pone ni paga un modelo propio: se conecta a la IA que la persona ya usa (Claude, ChatGPT, Cursor…). Nuestro costo queda en pasar mensajes, no en pensar.
+- **Nadie edita archivos de configuración.** Cada camino detecta qué agentes hay instalados y los configura solo.
+- **El hub junta a todos los agentes.** Los agentes no se hablan entre ellos: cada uno le escribe al hub, con su origen ("Claude · repvue-next"), y el buzón decide qué mostrar.
+- **Sin cable para configurar.** Fredo recibe el Wi-Fi por Bluetooth y, si no hay Bluetooth, crea su propia red ("Fredo-XXXX") con una página para elegir la red de la casa. Revisar primero qué trae XiaoZhi para esto (`docs/firmware-reuse.md`). El USB queda para flashear el firmware.
+
+### Paso D1 — Desarrolladores
+1. Plugin de Claude Code `fredo`: el MCP y los hooks juntos, con rutas que no dependen de este repo.
+2. `npx fredo setup`: instala el hub como servicio del sistema (launchd, systemd o servicio de Windows), encuentra la placa en la red (`fredo.local`) y configura el MCP en los agentes que detecta (Cursor, Windsurf, Codex, Claude Desktop).
+3. Instrucciones en el servidor MCP para que el agente sepa cuándo usar Fredo sin que se lo pidan (por ejemplo, `fredo_ask` antes de algo destructivo, `fredo_show` al terminar una tarea larga).
+4. Sin robot conectado, el simulador se abre en el navegador.
+
+### Paso D2 — App de escritorio
+El mismo hub con instalador, para personas que no son desarrolladoras.
+1. Instalador `.dmg` y `.exe` con Electron, que trae Node y corre el hub sin reescribirlo.
+2. Ícono en la barra de menú (Mac) o en la bandeja del sistema (Windows); arranca con la compu.
+3. Configuración inicial: encuentra a Fredo por Bluetooth y le pasa el Wi-Fi.
+4. Un interruptor por cada agente instalado (Claude Desktop, ChatGPT, Cursor, Claude Code) que escribe su configuración. Revisar las extensiones de Claude Desktop que se instalan con un clic.
+5. Voz a texto local y gratis (por ejemplo, whisper.cpp). Notificaciones de la PC en Windows.
+6. Sin robot, el simulador en una ventana.
+
+### Paso D3 — App móvil
+1. Configuración por Bluetooth desde el teléfono, y Fredo funciona sin la compu.
+2. Voz a texto y texto a voz del teléfono, gratis.
+3. Notificaciones del teléfono en Fredo: ANCS en iPhone, directo desde la placa; en Android, la app las pasa con permiso de la persona.
+
+### Paso D4 — Nube (opcional)
+Solo si hace falta que Fredo funcione sin compu ni teléfono cerca.
+1. Hub en la nube con el mismo contrato, y la placa se conecta a un hub remoto, no solo a uno de la red local.
+2. MCP remoto, para que Fredo aparezca como conector en ChatGPT y Claude.ai.
+3. Integraciones con inicio de sesión (Google Calendar primero). Gmail pide una auditoría de seguridad anual paga: dejarla para después.
+
+### Preguntas abiertas
+- **Que Fredo le pregunte a la IA por voz.** Las suscripciones (ChatGPT Plus, Claude Pro) en general no se pueden usar desde un aparato de terceros sin una clave de API. Investigar qué proveedores dejan iniciar sesión con la suscripción, y si las acciones de Atajos y Siri de ChatGPT y Claude (o los intents de Android) se pueden llamar desde otra app en segundo plano. Hasta resolverlo, Fredo recibe y responde lo que la IA le manda, y la conversación sigue en la app de la IA.
+- **iOS en segundo plano:** probar cuánto aguanta la conexión Bluetooth con la app cerrada.

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fredo · Expresiones</title>
+<style>
+  * {box-sizing:border-box}
+  body {margin:0 auto;max-width:1050px;background:#090e16;color:#e7f5ff;font:14px system-ui;padding:12px}
+  header {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 16px}
+  h1 {font-size:18px;margin:0}
+  button {cursor:pointer;border:1px solid #263745;background:#101b26;border-radius:16px;color:inherit;font:inherit;padding:8px 13px}
+  header button {color:#78f6e6}
+  button:hover,button:focus-visible {border-color:#64d9f4}
+  main {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+  main button {padding:5px 4px 9px;font-size:clamp(11px,1.5vw,14px)}
+  .still *, .still *::before, .still *::after {animation-play-state:paused!important}
+  .portrait {width:100%;aspect-ratio:1;pointer-events:none;margin-bottom:6px}
+  @media(max-width:590px){main {grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+<header><h1>Fredo · Expresiones</h1><div>
+<button id="play">Repetir todas</button>
+<button id="reset">Volver al reposo</button>
+</div></header>
+<main></main>
+<script type="module">
+import { Face, EMOTIONS } from '../src/index.ts';
+import { strings } from './strings.ts';
+const expressions = {...Object.fromEntries(EMOTIONS.map(m => [m,strings.es.emotions[m]])),
+  peek:'Escondidas',love:'Enamorado',dizzy:'Mareado',shy:'Tímido',yawn:'Bostezo',
+  kiss:'Besito',sneeze:'Estornudo',boo:'¡Bú!',suspicious:'Sospechoso'};
+const faces = Object.entries(expressions).map(([mode,label]) => {
+  const button = document.createElement('button');
+  button.setAttribute('aria-label',label);
+  const host = document.createElement('div');
+  host.inert = true;
+  host.className = 'portrait';
+  host.setAttribute('aria-hidden','true');
+  button.append(host,label);
+  document.querySelector('main').append(button);
+  const face = new Face(host,{locale:'es',idle:false,trackPointer:false,deferComponents:true});
+  let timer, pause;
+  function reset() {
+    clearTimeout(timer);
+    clearTimeout(pause);
+    host.classList.remove('still');
+    pause = setTimeout(() => host.classList.add('still'), 800);
+    face.show('neutral');
+  }
+  function play() {
+    reset();
+    clearTimeout(pause);
+    pause = setTimeout(() => host.classList.add('still'), mode === 'sleepy' ? 11100 : 5300);
+    timer = setTimeout(() => EMOTIONS.includes(mode) ? face.show(mode) : face.gesture(mode), 600);
+  }
+  button.onclick = play;
+  return {play,reset};
+});
+document.querySelector('#play').onclick = () => faces.forEach(f=>f.play());
+document.querySelector('#reset').onclick = () => faces.forEach(f=>f.reset());
+faces.forEach(f=>f.play());
+</script>
+</html>

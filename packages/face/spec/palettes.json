@@ -1,0 +1,15 @@
+{
+  "tones": {
+    "gold":   {"rim":"#ffd43b","light":"#fff29a","top":"#49300a","core":"#160e02","base":"#302004"},
+    "rose":   {"rim":"#ff6496","light":"#ffc2d9","top":"#65204a","core":"#1b091c","base":"#421331"},
+    "ember":  {"rim":"#ff6539","light":"#ffc566","top":"#642414","core":"#1c0808","base":"#471011"},
+    "dusk":   {"rim":"#aa83ff","light":"#ded1ff","top":"#362461","core":"#0e0926","base":"#211747"},
+    "mint":   {"rim":"#28ebbf","light":"#92ffdd","top":"#07514b","core":"#021918","base":"#043234"},
+    "blue":   {"rim":"#469aff","light":"#a4deff","top":"#173c77","core":"#050c23","base":"#102456"}
+  },
+  "expressions": {
+    "starry":"gold", "happy":"mint", "content":"mint", "love":"rose", "kiss":"rose",
+    "angry":"ember", "sleepy":"dusk", "yawn":"dusk", "doze":"dusk", "asleep":"dusk",
+    "dizzy":"dusk", "worried":"blue"
+  }
+}

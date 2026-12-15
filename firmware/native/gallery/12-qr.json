@@ -1,0 +1,32 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "children": [
+        "a0",
+        "a1",
+        "a2"
+      ],
+      "props": {}
+    },
+    "a0": {
+      "type": "title",
+      "props": {
+        "text": "Fredo"
+      }
+    },
+    "a1": {
+      "type": "qrCode",
+      "props": {
+        "text": "https://usefredo.com"
+      }
+    },
+    "a2": {
+      "type": "label",
+      "props": {
+        "text": "usefredo.com"
+      }
+    }
+  }
+}

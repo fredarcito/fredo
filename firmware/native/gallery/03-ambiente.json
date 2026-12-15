@@ -1,0 +1,37 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "children": [
+        "a0",
+        "a1",
+        "a2"
+      ],
+      "props": {}
+    },
+    "a0": {
+      "type": "title",
+      "props": {
+        "text": "Ambiente"
+      }
+    },
+    "a1": {
+      "type": "gauge",
+      "props": {
+        "value": 23,
+        "min": 0,
+        "max": 40,
+        "unit": "°C",
+        "label": "Interior"
+      }
+    },
+    "a2": {
+      "type": "tag",
+      "props": {
+        "text": "Confortable",
+        "tone": "good"
+      }
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "children": [
+        "a0",
+        "a1"
+      ],
+      "props": {}
+    },
+    "a0": {
+      "type": "panel",
+      "props": {
+        "icon": "notebook-pen",
+        "title": "RESUMEN",
+        "items": [
+          "3 mensajes nuevos",
+          "2 reuniones hoy",
+          "Entrega a las 17 h"
+        ]
+      }
+    },
+    "a1": {
+      "type": "buttons",
+      "props": {
+        "items": [
+          {
+            "label": "Luego",
+            "tone": "neutral"
+          },
+          {
+            "label": "Listo",
+            "tone": "good"
+          }
+        ]
+      }
+    }
+  }
+}

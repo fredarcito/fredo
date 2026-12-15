@@ -1,0 +1,35 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "children": [
+        "a0",
+        "a1",
+        "a2"
+      ],
+      "props": {}
+    },
+    "a0": {
+      "type": "title",
+      "props": {
+        "text": "Actividad"
+      }
+    },
+    "a1": {
+      "type": "progressRing",
+      "props": {
+        "value": 74,
+        "unit": "%",
+        "label": "de tu meta",
+        "tone": "good"
+      }
+    },
+    "a2": {
+      "type": "label",
+      "props": {
+        "text": "7.400 de 10.000 pasos"
+      }
+    }
+  }
+}

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { demoApps } from '../src/demo-apps.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Shell } from '../src/ui/shell.ts';
 import { TOKENS } from '../src/ui/tokens.ts';
@@ -113,11 +114,12 @@ describe('Shell gestures (experimental)', () => {
     shell.setModules([{ id: 'up', name: 'Up', mood: 'starry', view }]);
     shell.openDial();
     shell.openApp(0);
-    expect(calls).toEqual([['show', 'starry'], ['gaze', 0, TOKENS.view.gazeY]]);
-    expect(host.style.transform).toMatch(/translateY\(-\d+(\.\d)?px\) scale\(0\.34\)/);
+    expect(calls).toEqual([['gaze', (202 - 27) / 280, 0], ['show', 'starry'], ['gaze', 0, TOKENS.view.gazeY]]);
+    expect(host.style.transform).toContain('rotate(90deg)');
+    expect(host.style.transform).toContain('rotate(-90deg)');
     expect(host.style.opacity).toBe('1');
     shell.close();
-    expect(calls.slice(2)).toEqual([['gaze', null], ['show', 'neutral']]);
+    expect(calls.slice(3)).toEqual([['gaze', null], ['show', 'neutral']]);
     expect(host.style.transform).toBe('none');
   });
 });
@@ -171,6 +173,27 @@ describe('progress arc on the small head', () => {
 describe('reading while a view is open', () => {
   afterEach(() => vi.useRealTimers());
 
+  it('reacts to the current app only and respects explicit moods', () => {
+    vi.useFakeTimers();
+    shell.destroy();
+    document.body.innerHTML = '<div id="face"></div>';
+    const react = vi.fn();
+    shell = new Shell({ faceHost: document.getElementById('face')!, size: 404,
+      face: { show: vi.fn(), gaze: vi.fn(), react } });
+    shell.setModules([...demoApps.slice(0, 2), { ...apps[0]!, icon: 'music', mood: 'starry' }]);
+    shell.openDial();
+    shell.openApp(0);
+    shell.pageApp(1);
+    vi.advanceTimersByTime(700);
+    expect(react.mock.calls).toEqual([['curious', 'neutral']]);
+    shell.pageApp(1);
+    vi.advanceTimersByTime(700);
+    shell.pageApp(1);
+    shell.close();
+    vi.advanceTimersByTime(700);
+    expect(react).toHaveBeenCalledTimes(1);
+  });
+
   it('glances across the content, does the idle mischief, and stops on close', () => {
     vi.useFakeTimers();
     document.body.innerHTML = '<div id="f"></div>';
@@ -200,15 +223,15 @@ describe('reading while a view is open', () => {
 
 describe('paging between apps', () => {
   const lit = () => {
-    const dots = [...document.querySelectorAll<HTMLElement>('[data-fredo-dots] > div')];
-    return { n: dots.length, on: dots.findIndex(d => d.dataset.on !== undefined) };
+    const arc = document.querySelector<SVGPathElement>('[data-fredo-page]');
+    return { n: Number(arc?.dataset.count ?? 0), on: Number(arc?.dataset.index ?? -1) };
   };
   const openFirst = () => {
     shell.openDial();
     shell.openApp(0);
   };
 
-  it('swipes left to the next app and right to the previous one, wrapping around, with page dots', () => {
+  it('swipes left to the next app and right to the previous one, wrapping around, with a position arc', () => {
     openFirst();
     expect(lit()).toEqual({ n: 3, on: 0 });
     fire('pointerdown', 260, 200);
@@ -224,7 +247,21 @@ describe('paging between apps', () => {
     expect(lit().on).toBe(2); // wraps to the last
   });
 
-  it('follows the arrow keys in an app, and the dial shows the last app on top', () => {
+  it('moves the same arc through all 20 positions and wraps to the beginning', () => {
+    shell.setModules(demoApps);
+    openFirst();
+    const marker = document.querySelector<SVGPathElement>('[data-fredo-page]')!;
+    const positions = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      expect(lit()).toEqual({ n: 20, on: i });
+      positions.add(marker.style.strokeDashoffset);
+      shell.pageApp(1);
+    }
+    expect(positions.size).toBe(20);
+    expect(lit().on).toBe(0);
+  });
+
+  it('follows the arrow keys in an app, and the grid keeps the last app selected', () => {
     openFirst();
     shell.stage.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     expect(lit().on).toBe(1);
@@ -336,5 +373,100 @@ describe('mailbox (screen)', () => {
     expect(box.reopenApp(1)).toBe(true);
     expect(box.current).toBe('app');
     expect(box.appOnScreen()).toBe(1);
+  });
+});
+
+describe('vertical app grid', () => {
+  it('centers app content on opening and paging, preserving the header for agent views', () => {
+    shell.openDial();
+    shell.openApp(0);
+    const content = () => shell.stage.querySelector<HTMLElement>('[data-fredo-view]:last-child [data-fredo-content]')!;
+    expect(content().style.top).toBe('50%');
+    expect(content().style.left).toBe('50%');
+    shell.pageApp(1);
+    expect(content().style.top).toBe('50%');
+    shell.showView(view);
+    expect(content().style.top).toContain(TOKENS.view.contentShift + 'px');
+  });
+
+  it('peeks from the rim, retreats during scroll and returns without disturbing an open app', () => {
+    vi.useFakeTimers();
+    try {
+      shell.setModules(demoApps);
+      shell.openDial();
+      const face = document.getElementById('face')!;
+      const resting = face.style.transform;
+      expect(face.classList.contains('fredo-rim-eyes')).toBe(true);
+      expect(shell.stage.querySelector('.fredo-living-rim path')).toBeTruthy();
+      const scroll = () => shell.stage.dispatchEvent(new WheelEvent('wheel', { deltaY: 86 }));
+      scroll();
+      expect(face.style.transform).not.toBe(resting);
+      vi.advanceTimersByTime(1000);
+      expect(face.style.transform).toBe(resting);
+      scroll();
+      shell.openApp(4);
+      vi.advanceTimersByTime(1000);
+      expect(face.classList.contains('fredo-rim-eyes')).toBe(true);
+      const rim = shell.stage.querySelector<HTMLElement>('.fredo-rim-layer')!;
+      expect(rim.style.rotate).toBe('90deg');
+      expect(rim.style.opacity).toBe('1');
+      shell.pageApp(1);
+      expect(rim.style.rotate).toBe('90deg');
+      shell.close();
+      shell.openDial();
+      expect(rim.style.rotate).toBe('0deg');
+      expect(face.style.transform).toBe(resting);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps all three top slots available and lets a tap on the left edge close the menu', () => {
+    shell.setModules(demoApps);
+    shell.openDial();
+    const first = shell.stage.querySelector('[data-fredo-app]')!;
+    expect(first.parentElement!.childElementCount).toBe(3);
+    fire('pointerdown', 22, 202);
+    fire('pointerup', 22, 202);
+    expect(shell.current).toBe('face');
+  });
+
+  it('opens all twenty samples and keeps names accessible without visible captions', () => {
+    shell.setModules(demoApps);
+    const buttons = shell.stage.querySelectorAll<HTMLButtonElement>('[data-fredo-app]');
+    expect(buttons).toHaveLength(20);
+    buttons.forEach((b, i) => {
+      shell.openDial();
+      expect(b.textContent).toBe('');
+      expect(b.getAttribute('aria-label')).toBe(demoApps[i]!.name);
+      expect(b.querySelector('svg')).toBeTruthy();
+      fire('pointerdown', 202, 200, b);
+      fire('pointerup', 202, 200, b);
+      expect(shell.current).toBe('app');
+      expect(shell.selected?.id).toBe(demoApps[i]!.id);
+      shell.close();
+    });
+  });
+
+  it('cancels a tap when the list moves and snaps at both ends with the wheel', () => {
+    vi.useFakeTimers();
+    try {
+      shell.setModules(demoApps);
+      shell.openDial();
+      const buttons = shell.stage.querySelectorAll<HTMLButtonElement>('[data-fredo-app]');
+      fire('pointerdown', 202, 230, buttons[4]);
+      fire('pointermove', 202, 100);
+      fire('pointerup', 202, 100);
+      expect(shell.current).toBe('dial');
+      expect(shell.stage.querySelector('[data-pressed]')).toBeNull();
+      for (const deltaY of [800, -800]) {
+        shell.stage.dispatchEvent(new WheelEvent('wheel', { deltaY }));
+        vi.advanceTimersByTime(600);
+        expect(buttons[19]!.parentElement!.hidden).toBe(deltaY < 0);
+        expect(buttons[0]!.parentElement!.hidden).toBe(deltaY > 0);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

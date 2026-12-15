@@ -3,7 +3,10 @@
 // animate through the CSS transitions carried in those styles.
 
 import { animation, easing, fontStack, gradient, keyframesCss, textStyle, visualToStyles, type StyleObject } from './css.ts';
-import { headPath } from './compute.ts';
+import { Motion } from './motion.ts';
+import { paletteCss, tones } from './palettes.ts';
+import { jellyCss } from './jelly.ts';
+import { headPath, pupilOffset } from './compute.ts';
 import { t } from './i18n.ts';
 import type { ButtonElement, ComponentKind, ExpandSpec, FaceSpec, FaceVisual, Locale, MotionSpec, Pair, StrokeDraw } from './types.ts';
 import { COMPONENTS } from './types.ts';
@@ -15,6 +18,8 @@ let uid = 0;
 export interface DomRendererOptions {
   /** Draw the device bezel (accent ring) around the screen, like the prototype. */
   bezel?: boolean;
+  /** Build app overlays on first use for expression-only previews. */
+  deferComponents?: boolean;
   /** Rendered size in px; omit to fit the container (kept square). */
   size?: number;
   locale?: Locale;
@@ -74,6 +79,10 @@ export class DomRenderer {
   readonly root: HTMLElement;
   private readonly spec: FaceSpec;
   private readonly opts: DomRendererOptions;
+  private readonly lean: HTMLElement;
+  private overlaysReady = false;
+  private lastEyes: FaceVisual['eyes'] | undefined;
+  private readonly motion: Motion;
   private readonly stage: HTMLElement;
   private readonly screen: HTMLElement;
   /** Elements whose inline style is fully driven by visualToStyles, by id. */
@@ -108,15 +117,21 @@ export class DomRenderer {
     this.screen.setAttribute('role', 'img');
 
     // ── Face (everything that moves with the head) ──
-    const face = this.track('face', h('div', this.screen));
-    this.buildHead(face, id);
+    const breath = h('div', this.screen, { position: 'absolute', inset: '0' });
+    breath.className = 'fredo-breath';
+    this.lean = h('div', breath, { position: 'absolute', inset: '0' });
+    this.lean.className = 'fredo-lean';
+    const body = h('div', this.lean, { position: 'absolute', inset: '0', transformOrigin: '50% 47%' });
+    const face = this.track('face', h('div', body));
+    this.motion = new Motion(body, this.buildHead(face, id));
     this.track('blushL', h('div', face));
     this.track('blushR', h('div', face));
     this.track('browL', h('div', face));
     this.track('browR', h('div', face));
     for (const side of ['L', 'R'] as const) {
       const eye = this.track(`eye${side}`, h('div', face));
-      this.track(`pupil${side}`, h('div', eye));
+      const pupil = this.track(`pupil${side}`, h('div', eye));
+      this.track(`iris${side}`, h('div', pupil));
       this.track(`highlight${side}`, h('div', eye));
       this.track(`lid${side}`, h('div', eye));
       this.track(`low${side}`, h('div', eye));
@@ -127,10 +142,23 @@ export class DomRenderer {
     this.track('mouth', h('div', face));
     this.track('tongue', h('div', face));
     this.buildSparks(face);
+    for (const part of ['laugh','flush','round']) {
+      h('div', face).className = 'fredo-detail fredo-' + part;
+    }
+
+    const arc = s('svg', face, { class: 'fredo-arch', viewBox: '0 0 80 30', 'aria-hidden': 'true' });
+    s('path', arc, { d: 'M8 23 Q35 -2 70 13', stroke: '#70edff', 'stroke-width': 8, fill: 'none', 'stroke-linecap': 'round' });
+    const yawn = s('svg', face, { class: 'fredo-yawn', viewBox: '0 0 60 50', 'aria-hidden': 'true' });
+    s('path', yawn, { d: 'M3 23 C3 6 21 3 30 5 C44 3 57 10 57 23 C57 34 48 46 30 46 C12 46 3 34 3 23Z', fill: '#010412' });
+    s('path', yawn, { d: 'M12 37 Q26 26 47 38 Q41 45 30 45 Q19 45 12 37', fill: '#fc859c' });
+    for (const side of ['first','second']) {
+      const heart = s('svg', face, { class: 'fredo-heart ' + side, viewBox: '0 0 48 44', 'aria-hidden': 'true' });
+      s('path', heart, { d: 'M24 42 C18 36 2 26 2 14 C2 1 18 -2 24 9 C30 -2 46 1 46 14 C46 26 30 36 24 42Z', fill: '#ff6389' });
+      s('path', heart, { d: 'M9 14 Q9 9 15 8', fill: 'none', stroke: '#ffccd4', 'stroke-width': 3, 'stroke-linecap': 'round' });
+    }
 
     // ── Component overlays ──
-    for (const kind of COMPONENTS) this.buildComponent(kind);
-    for (const kind of COMPONENTS) this.buildExpand(kind);
+    if (!opts.deferComponents) this.buildOverlays();
 
     // ── Pointer: gaze follows the mouse over the screen ──
     this.screen.addEventListener('mousemove', e => {
@@ -207,7 +235,7 @@ export class DomRenderer {
     }
   }
 
-  private buildHead(parent: HTMLElement, id: number): void {
+  private buildHead(parent: HTMLElement, id: number): SVGSVGElement {
     const L = this.spec.layers.head;
     const size = this.spec.canvas.size;
     const svg = this.track('head', s('svg', parent, { width: size, height: size, viewBox: `0 0 ${size} ${size}`, 'aria-hidden': 'true' }));
@@ -217,7 +245,22 @@ export class DomRenderer {
     const dy = -Math.cos(rad) / 2;
     const grad = s('linearGradient', s('defs', svg), { id: `fredo-head-${id}`, x1: 0.5 - dx, y1: 0.5 - dy, x2: 0.5 + dx, y2: 0.5 + dy });
     for (const st of L.fill.stops) s('stop', grad, { offset: st.at / 100, 'stop-color': st.color });
-    s('path', svg, { d: headPath(L), fill: `url(#fredo-head-${id})`, stroke: L.stroke.color, 'stroke-width': L.stroke.width, 'stroke-opacity': L.stroke.alpha ?? 1 });
+    const d = headPath(L, 160);
+    const defs = s('defs', svg);
+    const clip = `fredo-clip-${id}`;
+    s('path', s('clipPath', defs, { id: clip }), { d });
+    const body = s('g', svg, { 'clip-path': `url(#${clip})` });
+    s('path', body, { d, fill: `url(#fredo-head-${id})` });
+    for (const [blur, width, alpha] of [[13, 24, .28], [4, 5, .48]] as const) {
+      const filter = `fredo-rim-${id}-${blur}`;
+      s('feGaussianBlur', s('filter', defs, { id: filter }), { stdDeviation: blur });
+      s('path', body, { d, fill: 'none', stroke: L.stroke.color, 'stroke-width': width,
+        opacity: alpha, filter: `url(#${filter})` });
+    }
+    s('path', svg, { d, fill: 'none', stroke: L.stroke.color, 'stroke-width': L.stroke.width, opacity: L.stroke.alpha ?? 1 });
+    s('path', body, { d: 'M267 67 Q292 60 303 81 M308 95 l0 1', class: 'fredo-glint', stroke: '#65ffe1', fill: 'none',
+      'stroke-width': 7, 'stroke-linecap': 'round', style: 'filter:drop-shadow(0 0 5px var(--glint-glow,#00efd4))' });
+    return svg;
   }
 
   private buildStars(parent: HTMLElement, id: number): void {
@@ -251,6 +294,7 @@ export class DomRenderer {
     const svg = this.track('closedArcs', s('svg', parent, { width: size, height: size, viewBox: `0 0 ${size} ${size}`, 'aria-hidden': 'true' }));
     const g = this.track('closedArcsStroke', s('g', svg, { fill: 'none', 'stroke-linecap': 'round' }));
     for (const p of L.paths) {
+      if (!p.mouth) continue; // Eye contours now animate directly.
       const path = s('path', g, { d: `M${p.from[0]} ${p.from[1]} Q${p.ctrl[0]} ${p.ctrl[1]} ${p.to[0]} ${p.to[1]}`, 'stroke-width': p.width });
       if (p.mouth) this.track('closedArcsMouth', path);
     }
@@ -509,21 +553,66 @@ export class DomRenderer {
     }
   }
 
-  render(v: FaceVisual): void {
-    for (const kind of COMPONENTS) {
+  private buildOverlays(): void {
+    for (const kind of COMPONENTS) this.buildComponent(kind);
+    for (const kind of COMPONENTS) this.buildExpand(kind);
+    this.overlaysReady = true;
+  }
+
+  private orient(mode: string, gaze: Pair | null): void {
+    const [x, y] = mode === 'neutral' && !this.root.dataset.gesture && gaze ? gaze : [0, 0];
+    this.lean.style.transform = `translate(${x * 8}px,${y * 6}px) rotate(${x * 5}deg)`;
+  }
+
+  render(v: FaceVisual, gaze: Pair | null = null): void {
+    this.lastEyes = v.eyes;
+    this.orient(v.mode, gaze);
+    if (!this.overlaysReady && !v.isEmotion) {
+      this.buildOverlays();
+      this.setLocale(this.locale);
+    }
+    if (this.overlaysReady) for (const kind of COMPONENTS) {
       this.syncRows(kind, v);
       for (const tv of v.components[kind].texts) {
         const el = this.texts.get(`${kind}.${tv.id}`);
         if (el && el.textContent !== tv.text) el.textContent = tv.text;
       }
     }
-    const styles = visualToStyles(this.spec, v);
+    this.root.toggleAttribute('data-emotion', v.isEmotion);
+    if (this.root.dataset.mode !== v.mode) this.root.dataset.mode = v.mode;
+    const expression = this.root.dataset.gesture ?? this.root.dataset.sleep ?? v.mode;
+    const tone = tones.get(expression);
+    if (tone) this.root.dataset.tone = tone;
+    else delete this.root.dataset.tone;
+    this.root.toggleAttribute('data-neon', v.isEmotion && v.eyes[0].fill === this.spec.styles.eyes.neon.fill);
+    this.motion.play(expression);
+    this.styled.get('gears')!.toggleAttribute('data-inactive', !v.layers.gears.opacity);
+    const styles = visualToStyles(this.spec, v, this.overlaysReady);
     for (const [id, el] of this.styled) applyStyle(el, styles[id]);
     for (const b of this.buttons) b.el.tabIndex = v.components.ask.interactive ? 0 : -1;
     for (const ui of this.expands) this.renderExpand(ui, v, styles);
   }
 
+  // Pointer events do not change any component, geometry or paint.
+  follow(mode: string, gaze: Pair): void {
+    this.orient(mode, gaze);
+    const emo = this.spec.emotions[mode as keyof FaceSpec['emotions']];
+    if (!emo || !this.lastEyes) return;
+    const g = this.spec.motion.gaze;
+    const x = gaze[0] * g.pupilX, y = gaze[1] * g.pupilY;
+    for (const side of ['L', 'R']) {
+      const angle = (side === 'L' ? emo.brows.left : emo.brows.right).rot;
+      const e = this.lastEyes[side === 'L' ? 0 : 1];
+      const [dx, dy] = pupilOffset(e.w, e.h, e.pupil.d, e.pupil.topPct,
+        x + emo.pupils.offset[0], y + emo.pupils.offset[1]);
+      this.styled.get('pupil' + side)!.style.transform = `translate(${dx}px,${dy}px)`;
+      this.styled.get('brow' + side)!.style.transform =
+        `translate(${x * g.browFactor}px,${y * g.browFactor}px) rotate(${angle}deg)`;
+    }
+  }
+
   destroy(): void {
+    this.motion.stop();
     for (const ui of this.expands) clearTimeout(ui.hideTimer);
     this.resize?.disconnect();
     this.root.remove();
@@ -550,6 +639,6 @@ function injectKeyframes(spec: FaceSpec): void {
   if (typeof document === 'undefined' || document.getElementById('fredo-face-keyframes')) return;
   const style = document.createElement('style');
   style.id = 'fredo-face-keyframes';
-  style.textContent = keyframesCss(spec);
+  style.textContent = keyframesCss(spec) + jellyCss + paletteCss;
   document.head.appendChild(style);
 }

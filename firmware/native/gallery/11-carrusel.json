@@ -1,0 +1,41 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "children": [
+        "a0",
+        "a1"
+      ],
+      "props": {}
+    },
+    "a0": {
+      "type": "label",
+      "props": {
+        "text": "PRONÓSTICO"
+      }
+    },
+    "a1": {
+      "type": "carousel",
+      "props": {
+        "items": [
+          {
+            "icon": "sun",
+            "title": "24 °C",
+            "detail": "Hoy · Despejado"
+          },
+          {
+            "icon": "cloud-rain",
+            "title": "18 °C",
+            "detail": "Mañana · Lluvia"
+          },
+          {
+            "icon": "moon",
+            "title": "16 °C",
+            "detail": "Noche · Calma"
+          }
+        ]
+      }
+    }
+  }
+}

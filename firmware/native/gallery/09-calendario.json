@@ -1,0 +1,20 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "children": [
+        "a0"
+      ],
+      "props": {}
+    },
+    "a0": {
+      "type": "calendar",
+      "props": {
+        "month": 12,
+        "year": 2026,
+        "day": 15
+      }
+    }
+  }
+}

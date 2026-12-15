@@ -1,0 +1,913 @@
+#include "view.hpp"
+#include "raster.hpp"
+#include <src/libs/thorvg/rapidjson/document.h>
+#include <src/libs/qrcode/qrcodegen.h>
+#include <cstdio>
+#include <new>
+
+extern "C" {
+LV_FONT_DECLARE(fredo22)
+LV_FONT_DECLARE(fredo34)
+LV_FONT_DECLARE(fredo48)
+LV_FONT_DECLARE(fredo68)
+}
+namespace fredo {
+namespace {
+using Json = rapidjson::Value;
+const Json &get(const Json &o, const char *key) {
+    static const Json none;
+    if (!o.IsObject())
+        return none;
+    auto i = o.FindMember(key);
+    return i == o.MemberEnd() ? none : i->value;
+}
+bool eq(const char *a, const char *b) {
+    return !std::strcmp(a, b);
+}
+const char *str(const Json &o, const char *key, const char *fallback = "") {
+    const auto &v = get(o, key);
+    return v.IsString() ? v.GetString() : fallback;
+}
+double num(const Json &o, const char *key, double fallback = 0) {
+    const auto &v = get(o, key);
+    return v.IsNumber() ? std::clamp(v.GetDouble(), -1.e12, 1.e12) : fallback;
+}
+bool flag(const Json &o, const char *key) {
+    const auto &v = get(o, key);
+    return v.IsBool() && v.GetBool();
+}
+int count(const Json &a) {
+    return a.IsArray() ? int(a.Size()) : 0;
+}
+constexpr Color white = 0xf3f8ff, grey = 0x9eb1c9, cyan = 0x71d9ff, mint = 0x75e6b9, coral = 0xff938e,
+                purple = 0xc0a2ff, gold = 0xffcf80, track = 0x1a2638;
+constexpr Color palette[] = {cyan, purple, mint, gold, coral, 0x6f8cfa};
+Color tone(const Json &p, Color fallback = cyan) {
+    auto t = str(p, "tone");
+    return eq(t, "good")      ? mint
+           : eq(t, "bad")     ? coral
+           : eq(t, "neutral") ? grey
+           : eq(t, "info")    ? cyan
+                              : fallback;
+}
+constexpr const char *types[] = {
+    "stack",        "center",    "ring",     "list",    "title",     "label",    "text",     "number",
+    "delta",        "sparkline", "tag",      "buttons", "icon",      "monogram", "row",      "panel",
+    "progressRing", "gauge",     "counter",  "timer",   "toggle",    "slider",   "barChart", "donutChart",
+    "calendar",     "timeline",  "carousel", "qrCode",  "checklist", "waveform"};
+enum Kind {
+    Stack,
+    Center,
+    Ring,
+    List,
+    Title,
+    Label,
+    Text,
+    Number,
+    Delta,
+    Sparkline,
+    Tag,
+    Buttons,
+    Icon,
+    Monogram,
+    Row,
+    Panel,
+    Progress,
+    Gauge,
+    Counter,
+    Timer,
+    Toggle,
+    Slider,
+    Bars,
+    Donut,
+    Calendar,
+    Timeline,
+    Carousel,
+    QR,
+    Checklist,
+    Wave
+};
+struct Box {
+    float x, y, w, h;
+    bool contains(float px, float py) const {
+        return std::abs(px - x) <= w / 2 && std::abs(py - y) <= h / 2;
+    }
+};
+struct Node {
+    const char *key = nullptr;
+    const Json *props = nullptr;
+    Kind type = Stack;
+    int n = 0, child[8]{};
+    float height = 0;
+    bool alignStart = false;
+    Box box{};
+    double value = 0;
+    uint32_t tick = 0;
+    bool running = false;
+    int code = -1;
+};
+constexpr int qrBytes = qrcodegen_BUFFER_LEN_FOR_VERSION(6);
+constexpr int heights[] = {0,   0,   244, 0,  37,  26, 48, 70,  29,  77,  32,  49,  48,  48,  65,
+                           174, 185, 170, 91, 110, 60, 78, 150, 172, 221, 182, 165, 188, 182, 109};
+static_assert(std::size(types) == std::size(heights));
+} // namespace
+} // namespace fredo
+namespace fredo {
+namespace {
+int monthDays(int y, int m) {
+    constexpr int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    return days[m - 1] + (m == 2 && y % 4 == 0 && (y % 100 != 0 || y % 400 == 0));
+}
+int firstDay(int year, int month) {
+    constexpr int offset[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+    int y = year - (month < 3);
+    return (y + y / 4 - y / 100 + y / 400 + offset[month - 1]) % 7;
+}
+int integer(const Json &o, const char *key, int fallback = 0) {
+    return int(std::clamp(num(o, key, fallback), -1000000., 1000000.));
+}
+float gap(const Json &p) {
+    return eq(str(p, "gap"), "sm") ? 5 : eq(str(p, "gap"), "lg") ? 16 : 9;
+}
+struct Painter {
+    Raster &r;
+    lv_obj_t *canvas;
+    float alpha, progress;
+    uint32_t now;
+    Color ink(Color c) { return mix(0, c, alpha); }
+    void pill(float x, float y, float w, float h, Color c) {
+        if (w < h || h < 1)
+            return;
+        const float radius = h / 2;
+        const float a = x - w / 2 + radius, b = x + w / 2 - radius;
+        r.circle(a, y, radius, ink(c));
+        r.circle(b, y, radius, ink(c));
+        const auto solid = pack(ink(c));
+        const int left = std::clamp(int(a * k + .5f), 0, Ui::size),
+                  right = std::clamp(int(b * k + .5f), 0, Ui::size);
+        for (int j = std::max(0, int((y - radius) * k + .5f));
+             j < std::min(Ui::size, int((y + radius) * k + .5f)); ++j)
+            std::fill(r.data + j * Ui::size + left, r.data + j * Ui::size + right, solid);
+    }
+    void text(const char *s, float x, float y, float width, Color color = white, int size = 22,
+              lv_text_align_t align = LV_TEXT_ALIGN_CENTER, int lines = 1) {
+        if (!s || !*s || width < 4)
+            return;
+        const lv_font_t *font = size >= 68   ? &fredo68
+                                : size >= 48 ? &fredo48
+                                : size >= 34 ? &fredo34
+                                             : &fredo22;
+        int limit = int(width * k);
+        char buf[256];
+        std::snprintf(buf, sizeof buf, "%s", s);
+        lv_point_t dim;
+        auto measure = [&]() { lv_text_get_size(&dim, buf, font, 0, 0, limit, LV_TEXT_FLAG_NONE); };
+        measure();
+        if (lines == 1 && dim.y > font->line_height && font != &fredo22) {
+            font = font == &fredo68 ? &fredo48 : font == &fredo48 ? &fredo34 : &fredo22;
+            measure();
+        }
+        int n = int(strlen(buf));
+        while (n > 0 && dim.y > lines * font->line_height) {
+            do {
+                --n;
+            } while (n > 0 && (buf[n] & 0xc0) == 0x80);
+            std::snprintf(buf + n, sizeof(buf) - n, "...");
+            measure();
+        }
+        lv_layer_t layer;
+        lv_canvas_init_layer(canvas, &layer);
+        lv_draw_label_dsc_t d;
+        lv_draw_label_dsc_init(&d);
+        d.text = buf;
+        d.font = font;
+        d.align = align;
+        d.color = lv_color_hex(ink(color));
+        const int left = int((x - width / 2) * k), top = int(y * k) - dim.y / 2;
+        lv_area_t area{left, top, left + limit - 1, top + dim.y - 1};
+        lv_draw_label(&layer, &d, &area);
+        lv_canvas_finish_layer(canvas, &layer);
+    }
+    void icon(const char *name, float x, float y, float size, Color c) {
+        if (auto *mask = iconMask(name))
+            r.mask(mask, x, y, size, ink(c));
+        else
+            text("?", x, y, size, grey);
+    }
+    void arc(float x, float y, float radius, float start, float end, float w, Color c) {
+        if (end > start)
+            r.arc(x, y, radius, start, end, w, ink(c));
+    }
+    void dot(float x, float y, float radius, Color c) { r.circle(x, y, radius, ink(c)); }
+    void line(float x, float y, float a, float b, float width, Color c) {
+        r.line(x, y, a, b, width, ink(c));
+    }
+};
+} // namespace
+struct View::Impl {
+    rapidjson::MemoryPoolAllocator<> pool{4096};
+    rapidjson::Document doc{&pool};
+    Node nodes[32]{};
+    int used = 0, codes = 0, held = -1;
+    float pressX = 0, pressY = 0;
+    uint8_t qr[2][qrBytes]{};
+    uint32_t start = 0, last = 0;
+    bool dirty = true;
+    int add(const char *id, int depth) {
+        if (used >= 32 || depth > 4 || !*id)
+            return -1;
+        for (int i = 0; i < used; i++)
+            if (eq(nodes[i].key, id))
+                return -1;
+        const auto &el = get(get(doc, "elements"), id), &p = get(el, "props"),
+                   &children = get(el, "children");
+        const auto name = str(el, "type");
+        int type = 0;
+        while (type < int(std::size(types)) && !eq(types[type], name))
+            ++type;
+        if (type == int(std::size(types)) || !(p.IsNull() || p.IsObject()) ||
+            !(children.IsNull() || children.IsArray()))
+            return -1;
+        int index = used++;
+        auto &node = nodes[index];
+        node.key = id;
+        node.type = Kind(type);
+        node.props = &p;
+        node.n = count(children);
+        node.height = heights[type];
+        node.value = num(p, "value");
+        const auto &items = get(p, "items");
+        const int n = count(items);
+        if (type <= List) {
+            if (node.n < 1 || node.n > (type == List ? 3 : type == Ring ? 8 : 6))
+                return -1;
+            bool horizontal = type == Stack && eq(str(p, "direction"), "row");
+            for (int i = 0; i < node.n; i++) {
+                const auto &key = children[unsigned(i)];
+                if (!key.IsString())
+                    return -1;
+                int child = add(key.GetString(), depth + 1);
+                if (child < 0)
+                    return -1;
+                node.child[i] = child;
+                if (type == Stack && eq(str(p, "align"), "start"))
+                    nodes[child].alignStart = true;
+                if (type == Ring && nodes[child].height > 76)
+                    return -1;
+                if (type != Ring)
+                    node.height = horizontal ? std::max(node.height, nodes[child].height)
+                                             : node.height + nodes[child].height + (i ? gap(p) : 0);
+            }
+        } else if (node.n)
+            return -1;
+        if ((type == Title || type == Text || type == Label || type == Tag || type == Monogram) &&
+            !*str(p, "text"))
+            return -1;
+        if ((type == Number || type == Delta) && !get(p, "value").IsNumber())
+            return -1;
+        if (type == Icon && !*str(p, "name"))
+            return -1;
+        if (type == Row && !*str(p, "title"))
+            return -1;
+        if (type == Number)
+            node.height = eq(str(p, "size"), "sm") ? 36 : eq(str(p, "size"), "md") ? 51 : 70;
+        if (type == Icon || type == Monogram)
+            node.height = eq(str(p, "size"), "sm") ? 28 : eq(str(p, "size"), "lg") ? 62 : 44;
+        if (type == Text && strlen(str(p, "text")) <= 23)
+            node.height = 28;
+        if (type == Buttons || type == Checklist || type == Timeline || type == Carousel || type == Panel) {
+            if (n < 1 || n > (type == Carousel ? 8 : 3))
+                return -1;
+            for (const auto &v : items.GetArray())
+                if (!v.IsString() && !v.IsObject())
+                    return -1;
+            if (type == Checklist || type == Timeline)
+                node.height = 58 * n;
+            if (type == Panel)
+                node.height = 39 * n + (*str(p, "title") ? 49 : 16);
+            if (type == Buttons) {
+                for (const auto &v : items.GetArray())
+                    if ((n == 3 && *str(v, "label")) || (!*str(v, "label") && !*str(v, "icon")))
+                        return -1;
+                node.value = -1;
+            }
+            if (type == Checklist) {
+                node.value = 0;
+                for (int i = 0; i < n; i++)
+                    if (flag(items[unsigned(i)], "checked"))
+                        node.value += 1 << i;
+            }
+            if (type == Carousel)
+                node.value = 0;
+        }
+        if (type == Sparkline || type == Bars || type == Donut || type == Wave) {
+            const auto &a = get(p, type == Sparkline ? "points" : "values");
+            if (count(a) < (type == Sparkline ? 2 : 1) || count(a) > (type == Bars    ? 12
+                                                                      : type == Donut ? 6
+                                                                                      : 120))
+                return -1;
+            double sum = 0;
+            for (auto &v : a.GetArray()) {
+                if (!v.IsNumber() || std::abs(v.GetDouble()) > 1.e9 ||
+                    (type == Donut && v.GetDouble() <= 0))
+                    return -1;
+                sum += v.GetDouble();
+            }
+            if (type == Donut && sum <= 0)
+                return -1;
+        }
+        if (type == Slider || type == Counter || type == Progress || type == Gauge) {
+            double lo = num(p, "min", 0), hi = num(p, "max", 100);
+            if (hi <= lo || num(p, "step", 1) < 1.e-6)
+                return -1;
+            node.value = std::clamp(node.value, lo, hi);
+        }
+        if (type == Toggle)
+            node.value = flag(p, "value");
+        if (type == Calendar) {
+            int m = integer(p, "month"), y = integer(p, "year");
+            if (m < 1 || m > 12 || y < 1900 || y > 9999)
+                return -1;
+            node.value = std::clamp(integer(p, "day", 1), 1, monthDays(y, m));
+        }
+        if (type == Timer) {
+            node.value = num(p, "seconds");
+            if (node.value <= 0 || node.value > 86400)
+                return -1;
+            node.running = flag(p, "running");
+            node.tick = start;
+        }
+        if (type == Wave) {
+            node.running = !flag(p, "paused");
+            node.value = node.running;
+        }
+        if (type == QR) {
+            if (codes >= 2 || !*str(p, "text"))
+                return -1;
+            uint8_t scratch[qrBytes];
+            node.code = codes++;
+            if (!qrcodegen_encodeText(str(p, "text"), scratch, qr[node.code], qrcodegen_Ecc_MEDIUM, 1, 6,
+                                      qrcodegen_Mask_AUTO, true))
+                return -1;
+        }
+        return index;
+    }
+    void paint(Painter &g, int id, Box b);
+};
+View::~View() {
+    delete impl;
+}
+bool View::load(const char *json, uint32_t now) {
+    if (!json || strlen(json) > 8192)
+        return false;
+    auto *candidate = new (std::nothrow) Impl;
+    if (!candidate)
+        return false;
+    candidate->start = now;
+    auto &doc = candidate->doc;
+    doc.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag>(json);
+    auto &elements = get(doc, "elements");
+    if (doc.HasParseError() || !elements.IsObject() || elements.MemberCount() > 32 ||
+        candidate->add(str(doc, "root"), 1) != 0 || candidate->nodes[0].height > 289) {
+        delete candidate;
+        return false;
+    }
+    delete impl;
+    impl = candidate;
+    navigation = 0;
+    return true;
+}
+bool View::setText(const char *key, const char *text) {
+    if (!impl || std::strlen(text) > 12) return false;
+    for (int i=0;i<impl->used;i++) {
+        const auto &n = impl->nodes[i];
+        if (n.type == Title && eq(n.key,key)) {
+            impl->doc["elements"][key]["props"]["text"].SetString(text,impl->pool);
+            impl->dirty = true;
+            return true;
+        }
+    }
+    return false;
+}
+bool View::redraw(uint32_t now) const {
+    if (!impl)
+        return false;
+    if (impl->dirty || now - impl->start < 480 || impl->last - impl->start < 480)
+        return true;
+    for (int i = 0; i < impl->used; i++) {
+        auto &n = impl->nodes[i];
+        if (n.running && now - impl->last >= (n.type == Wave ? 33u : 200u))
+            return true;
+    }
+    return false;
+}
+double View::value(const char *key) const {
+    if (impl)
+        for (int i = 0; i < impl->used; i++)
+            if (eq(key, impl->nodes[i].key))
+                return impl->nodes[i].value;
+    return 0;
+}
+
+void View::Impl::paint(Painter &g, int id, Box b) {
+    Node &node = nodes[id];
+    node.box = b;
+    const auto &p = *node.props, &items = get(p, "items");
+    const float x = b.x, y = b.y, w = b.w, h = b.h;
+    const int n = count(items);
+    const Color accent = tone(p);
+    const char *unit = str(p, "unit");
+    char buf[90];
+    auto alignment = node.alignStart ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER;
+    auto label = [&](const char *s, float cy, Color c = grey, int fs = 22) {
+        g.text(s, x, cy, w, c, fs, alignment);
+    };
+    auto fmt = [&](double v, int decimals) {
+        std::snprintf(buf, sizeof buf, "%s%.*f%s", str(p, "prefix"), std::clamp(decimals, 0, 6), v, unit);
+    };
+    const float val = float(node.value), lo = float(num(p, "min")), hi = float(num(p, "max", 100));
+    float pct = hi > lo ? sat((val - lo) / (hi - lo)) : 0;
+    auto ratio = pct * g.progress;
+    switch (node.type) {
+    case Center:
+    case Stack:
+    case List: {
+        bool row = node.type == Stack && eq(str(p, "direction"), "row");
+        float space = gap(p), each = (w - space * (node.n - 1)) / node.n, top = y - h / 2;
+        for (int j = 0; j < node.n; j++) {
+            int id2 = node.child[j];
+            float ch = nodes[id2].height;
+            float cy = row ? y : top + ch / 2;
+            const float safe =
+                2 * std::sqrt(std::max(0.f, 194 * 194 - std::pow(std::abs(cy - 202) + ch / 2, 2.f)));
+            float cw = row ? each : std::min(w, std::max(158.f, safe));
+            float cx = row ? x - w / 2 + each / 2 + j * (each + space) : x;
+            if (node.type == List && j)
+                g.line(x - cw * .4f, top - space / 2, x + cw * .4f, top - space / 2, .65f, track);
+            paint(g, id2, {cx, cy, cw, ch});
+            top += ch + space;
+        }
+        break;
+    }
+    case Ring: {
+        int hub = flag(p, "hub") ? 1 : 0;
+        for (int j = 0; j < node.n; j++) {
+            int child = node.child[j];
+            float a = -pi / 2 + 2 * pi * (j - hub) / std::max(1, node.n - hub);
+            float radius = j < hub ? 0 : std::min(96.f, w * .32f);
+            paint(g, child,
+                  {x + radius * std::cos(a), y + radius * std::sin(a), j < hub ? 118.f : 76.f,
+                   nodes[child].height});
+        }
+        break;
+    }
+    case Title:
+    case Label:
+    case Text:
+        g.text(str(p, "text"), x, y, w, node.type == Title ? white : grey, node.type == Title ? 34 : 22,
+               alignment, node.type == Text ? 2 : 1);
+        break;
+    case Number: {
+        int dec = integer(p, "decimals", 6);
+        fmt(node.value, dec);
+        if (!get(p, "decimals").IsNumber()) {
+            char *end = buf + strlen(buf) - strlen(unit);
+            while (end > buf && end[-1] == '0')
+                --end;
+            if (end > buf && end[-1] == '.')
+                --end;
+            std::snprintf(end, sizeof(buf) - (end - buf), "%s", unit);
+        }
+        label(buf, y, white, h < 40 ? 34 : h < 60 ? 48 : 68);
+        break;
+    }
+    case Delta: {
+        const bool up = val >= 0;
+        std::snprintf(buf, sizeof buf, "%+.*f%s", std::clamp(integer(p, "decimals", 1), 0, 4), node.value,
+                      eq(str(p, "format"), "number") ? "" : "%");
+        float ox = x - std::min(w * .43f, 12.f + float(strlen(buf)) * 5.5f);
+        Color c = up ? mint : coral;
+        g.line(ox - 4, y, ox + 4, y + (up ? -5 : 5), 1.3f, c);
+        g.line(ox + 4, y + (up ? -5 : 5), ox + 4, y, 1.3f, c);
+        g.text(buf, x + 7, y, w - 14, c);
+        break;
+    }
+    case Tag: {
+        auto s = str(p, "text");
+        g.pill(x, y, std::min(w, 28 + float(strlen(s)) * 11), 30, mix(0, accent, .18f));
+        label(s, y, accent);
+        break;
+    }
+    case Icon:
+        g.icon(str(p, "name"), x, y, std::min(w, h), accent);
+        break;
+    case Monogram:
+        g.dot(x, y, h * .5f, mix(0, accent, .22f));
+        label(str(p, "text"), y, accent);
+        break;
+    case Buttons: {
+        float bw = std::min(124.f, (w - 9 * (n - 1)) / n);
+        for (int j = 0; j < n; j++) {
+            const auto &a = items[unsigned(j)];
+            float cx = x + (j - (n - 1) * .5f) * (bw + 9);
+            auto name = str(a, "icon"), s = str(a, "label");
+            Color color = tone(a, accent);
+            g.pill(cx, y, *s ? bw : 46, 46, node.value == j ? color : mix(0, color, .2f));
+            Color fg = node.value == j ? 0x08101b : color;
+            if (*name)
+                g.icon(name, cx - (*s ? bw / 2 - 19 : 0), y, 23, fg);
+            if (*s)
+                g.text(s, cx + (*name ? 12 : 0), y, bw - (*name ? 30 : 8), fg);
+        }
+        break;
+    }
+    case Row: {
+        float start = x - w / 2 + 7;
+        const char *name = str(p, "icon"), *mono = str(p, "monogram");
+        if (*name || *mono) {
+            g.dot(start + 19, y, 19, mix(0, accent, .16f));
+            if (*name)
+                g.icon(name, start + 19, y, 22, accent);
+            else
+                g.text(mono, start + 19, y, 38, accent);
+            start += 49;
+        }
+        const char *sub = str(p, "subtitle"), *right = str(p, "trailing");
+        Color c = grey;
+        if (get(p, "delta").IsNumber()) {
+            std::snprintf(buf, sizeof buf, "%+.1f%%", num(p, "delta"));
+            right = buf;
+            c = num(p, "delta") >= 0 ? mint : coral;
+        }
+        float end = x + w / 2 - 7, tw = *right ? std::min(w * .35f, 10 + float(strlen(right)) * 11) : 0;
+        if (tw)
+            g.text(right, end - tw / 2, y, tw, c, 22, LV_TEXT_ALIGN_RIGHT);
+        float span = end - tw - start - 4;
+        g.text(str(p, "title"), start + span / 2, y - (*sub ? 11 : 0), span, flag(p,"dim") ? grey : white, 22, LV_TEXT_ALIGN_LEFT);
+        if (*sub)
+            g.text(sub, start + span / 2, y + 12, span, grey, 22, LV_TEXT_ALIGN_LEFT);
+        if (flag(p, "unread"))
+            g.dot(x - w / 2, y, 3, mint);
+        break;
+    }
+    case Panel: {
+        float left = x - w / 2 + 16, top = y - h / 2 + 22;
+        g.line(left, top - 9, left, y + h / 2 - 12, 1.4f, accent);
+        if (*str(p, "title")) {
+            if (*str(p, "icon"))
+                g.icon(str(p, "icon"), left + 23, top, 20, accent);
+            g.text(str(p, "title"), x + 32, top, w - 66, accent, 22, LV_TEXT_ALIGN_LEFT);
+            top += 36;
+        }
+        for (int j = 0; j < n; j++)
+            g.text(items[unsigned(j)].IsString() ? items[unsigned(j)].GetString() : "", x + 20,
+                   top + 39 * j, w - 42, white, 22, LV_TEXT_ALIGN_LEFT);
+        break;
+    }
+    case Progress:
+    case Gauge: {
+        bool full = node.type == Progress;
+        const float start = full ? -pi / 2 : .78f * pi, span = full ? 2 * pi : 1.44f * pi,
+                    cy = y + (full ? 0 : 12);
+        const float radius = std::min(full ? 81.f : 92.f, w * .45f);
+        g.arc(x, cy, radius, start, start + span, 7, track);
+        g.arc(x, cy, radius, start, start + span * ratio, 7, accent);
+        if (!full)
+            for (int i = 0; i <= 20; i++) {
+                float a = start + span * i / 20;
+                g.dot(x + (radius - 16) * std::cos(a), cy + (radius - 16) * std::sin(a), i % 5 ? 1 : 2,
+                      i < ratio * 20 ? accent : grey);
+            }
+        float a = start + span * ratio;
+        g.dot(x + radius * std::cos(a), cy + radius * std::sin(a), 4, white);
+        fmt(node.value, integer(p, "decimals"));
+        label(buf, cy - 5, white, 48);
+        g.text(str(p, "label"), x, cy + 29, 114, grey);
+        break;
+    }
+    case Counter: {
+        for (int sign : {-1, 1}) {
+            float cx = x + sign * std::min(w * .37f, 101.f);
+            g.dot(cx, y, 25, track);
+            g.line(cx - 9, y, cx + 9, y, 1.7f, accent);
+            if (sign > 0)
+                g.line(cx, y - 9, cx, y + 9, 1.7f, accent);
+        }
+        fmt(node.value, integer(p, "decimals"));
+        g.text(buf, x, y, w * .46f, white, 68);
+        break;
+    }
+    case Timer: {
+        if (node.running) {
+            node.value = std::max(0., node.value - (g.now - node.tick) / 1000.);
+            node.tick = g.now;
+            if (node.value <= 0)
+                node.running = false;
+        }
+        int sec = int(std::ceil(node.value));
+        std::snprintf(buf, sizeof buf, "%02d:%02d", sec / 60, sec % 60);
+        label(buf, y - 23, white, 68);
+        g.pill(x, y + 31, 125, 40, mix(0, accent, .18f));
+        label(!sec ? "Reiniciar" : node.running ? "Pausa" : "Iniciar", y + 31, accent);
+        break;
+    }
+    case Toggle: {
+        g.text(str(p, "label"), x - 42, y, w - 98, white, 22, LV_TEXT_ALIGN_LEFT);
+        float cx = x + w / 2 - 40;
+        g.pill(cx, y, 66, 37, val ? accent : track);
+        g.dot(cx + (val ? 14 : -14), y, 14, val ? 0x081624 : white);
+        break;
+    }
+    case Slider: {
+        float span = w - 36, at = x - span / 2 + pct * span;
+        g.text(str(p, "label"), x - 38, y - 18, w - 103, white, 22, LV_TEXT_ALIGN_LEFT);
+        fmt(node.value, integer(p, "decimals"));
+        g.text(buf, x + w / 2 - 51, y - 18, 76, accent, 22, LV_TEXT_ALIGN_RIGHT);
+        g.line(x - span / 2, y + 16, x + span / 2, y + 16, 4, track);
+        g.line(x - span / 2, y + 16, at, y + 16, 4, accent);
+        g.dot(at, y + 16, 10, white);
+        break;
+    }
+    case Sparkline:
+    case Bars:
+    case Wave:
+    case Donut: {
+        auto &a = get(p, node.type == Sparkline ? "points" : "values");
+        int len = count(a);
+        auto v = [&](int i) { return float(a[unsigned(i)].GetDouble()); };
+        float low = v(0), high = v(0), sum = 0;
+        for (int i = 0; i < len; i++) {
+            low = std::min(low, v(i));
+            high = std::max(high, v(i));
+            sum += v(i);
+        }
+        float span = w - 20;
+        if (node.type == Sparkline) {
+            Color c = tone(p, v(len - 1) >= v(0) ? mint : coral);
+            auto py = [&](int i) {
+                return y +
+                       (h - 14) * (.5f - (high == low ? .5f : (v(i) - low) / (high - low)) * g.progress);
+            };
+            float dx = span / (len - 1);
+            for (int i = 1; i < len; i++) {
+                float left = x - span / 2 + dx * (i - 1);
+                if (flag(p, "fill"))
+                    for (int j = 0; j < dx * k; j++) {
+                        float u = j / k;
+                        int col = int((left + u) * k);
+                        for (int row = int(lerp(py(i - 1), py(i), u / dx) * k); row < (y + h * .5f) * k;
+                             row++)
+                            g.r.pixel(col, row, g.ink(mix(0, c, .16f)));
+                    }
+                g.line(left, py(i - 1), left + dx, py(i), 1.6f, c);
+            }
+            if (flag(p, "dot"))
+                g.dot(x + span / 2, py(len - 1), 4, c);
+        } else if (node.type == Bars) {
+            float dx = span / len;
+            low = std::min(0.f, low);
+            high = std::max(0.f, high);
+            float scale = (h - 38) / std::max(.0001f, high - low), base = y + h / 2 - 28 + low * scale;
+            auto &labels = get(p, "labels");
+            for (int i = 0; i < len; i++) {
+                const float cx = x + (i - (len - 1) * .5f) * dx, bar = v(i) * scale * g.progress;
+                const float size = std::min(14.f, dx * .29f);
+                g.line(cx, base, cx, base - bar, size, v(i) == high ? accent : mix(0, accent, .46f));
+                if (i < count(labels) && labels[unsigned(i)].IsString())
+                    g.text(labels[unsigned(i)].GetString(), cx, y + h / 2 - 5, dx, grey);
+            }
+        } else if (node.type == Wave) {
+            for (int i = 0; i < len; i++) {
+                float cx = x + (i - (len - 1) * .5f) * span / len;
+                float mag = std::abs(v(i)) / std::max(.001f, std::max(std::abs(high), std::abs(low)));
+                float dy =
+                    2 + mag * 44 * (node.running ? .74f + .26f * std::sin(g.now * .009f + i * .46f) : .7f);
+                g.line(cx, y - dy, cx, y + dy, std::min(2.4f, span / (len * 3)),
+                       mix(purple, cyan, float(i) / len));
+            }
+        } else {
+            float start = -pi / 2;
+            for (int i = 0; i < len; i++) {
+                float end = start + 2 * pi * (v(i) / sum) * g.progress;
+                float space = std::min(.14f, (end - start) * .18f);
+                g.arc(x, y, 70, start + space, end - space, 8, palette[i]);
+                start = end;
+            }
+            g.text(str(p, "label"), x, y, 110, white, 34);
+        }
+        break;
+    }
+    case Calendar: {
+        static constexpr const char *months[] = {"Enero",      "Febrero", "Marzo",     "Abril",
+                                                 "Mayo",       "Junio",   "Julio",     "Agosto",
+                                                 "Septiembre", "Octubre", "Noviembre", "Diciembre"};
+        const int m = integer(p, "month"), year = integer(p, "year"), first = firstDay(year, m);
+        std::snprintf(buf, sizeof buf, "%s %d", months[m - 1], year);
+        label(buf, y - 97, white, 34);
+        float dx = std::min(37.f, w / 7);
+        for (int i = 0; i < 7; i++) {
+            char t[] = {"LMXJVSD"[i], 0};
+            g.text(t, x + (i - 3) * dx, y - 62, dx, grey);
+        }
+        for (int i = 0; i < monthDays(year, m); i++) {
+            int j = i + first;
+            float cx = x + (j % 7 - 3) * dx, cy = y - 34 + j / 7 * 27;
+            bool selected = int(val) == i + 1;
+            if (selected)
+                g.dot(cx, cy, 13, accent);
+            std::snprintf(buf, sizeof buf, "%d", i + 1);
+            g.text(buf, cx, cy, dx, selected ? 0x0a1526 : white);
+        }
+        break;
+    }
+    case Timeline:
+    case Checklist: {
+        bool list = node.type == Checklist;
+        float left = x - w / 2 + 23;
+        if (!list)
+            g.line(left, y - (n - 1) * 29, left, y + (n - 1) * 29, 1, track);
+        for (int i = 0; i < n; i++) {
+            const auto &a = items[unsigned(i)];
+            float cy = y + (i - (n - 1) * .5f) * 58;
+            bool done = list && (int(val) & (1 << i));
+            Color c = done ? mint : list ? grey : palette[i];
+            g.dot(left, cy, list ? 12 : 6, c);
+            if (list && !done)
+                g.dot(left, cy, 10, 0);
+            if (done) {
+                g.line(left - 5, cy, left - 1, cy + 4, 1.6f, 0x0d2527);
+                g.line(left - 1, cy + 4, left + 6, cy - 4, 1.6f, 0x0d2527);
+            }
+            if (!list)
+                g.text(str(a, "time"), left + 46, cy, 64, c);
+            float start = left + (list ? 26 : 85);
+            g.text(a.IsString() ? a.GetString() : str(a, "title"), (start + x + w / 2) * .5f, cy,
+                   x + w / 2 - start - 4, done ? grey : white, 22, LV_TEXT_ALIGN_LEFT);
+        }
+        break;
+    }
+    case Carousel: {
+        const auto &a = items[unsigned(int(val))];
+        g.icon(str(a, "icon", "music"), x, y - 48, 48, accent);
+        label(a.IsString() ? a.GetString() : str(a, "title"), y, white, 34);
+        label(str(a, "detail"), y + 34, grey);
+        for (int i = 0; i < n; i++)
+            g.dot(x + 14 * (i - (n - 1) * .5f), y + 69, i == int(val) ? 4 : 3,
+                  i == int(val) ? accent : track);
+        for (int sign : {-1, 1}) {
+            float cx = x + sign * (w / 2 - 11);
+            for (int d : {-1, 1})
+                g.line(cx, y, cx - sign * 6, y + d * 7, 1.4f, grey);
+        }
+        break;
+    }
+    case QR: {
+        auto *q = qr[node.code];
+        const int cells = qrcodegen_getSize(q), scale = std::max(1, int(std::min(w, h) * k) / (cells + 8));
+        int left = int(x * k) - (cells + 8) * scale / 2, top = int(y * k) - (cells + 8) * scale / 2;
+        for (int j = -4; j < cells + 4; j++)
+            for (int i = -4; i < cells + 4; i++) {
+                bool dark = i >= 0 && i < cells && j >= 0 && j < cells && qrcodegen_getModule(q, i, j);
+                if (!dark)
+                    for (int row = 0; row < scale; row++)
+                        for (int col = 0; col < scale; col++)
+                            g.r.pixel(left + (i + 4) * scale + col, top + (j + 4) * scale + row,
+                                      g.ink(0xffffff));
+            }
+        break;
+    }
+    }
+}
+
+void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
+    if (!impl)
+        return;
+    auto &v = *impl;
+    const float t = smooth((now - v.start) / 400.f);
+    Painter g{r, canvas, opacity, t, now};
+    v.paint(g, 0, {202, 207 + 9 * (1 - t), 304, v.nodes[0].height});
+    if (pages > 1) {
+        const float span = .86f;
+        float a = pi / 2 + span * .5f;
+        const float step = span / pages;
+        g.arc(202, 202, 189, a - span, a, 1.5f, track);
+        g.arc(202, 202, 189, a - step * (page + 1), a - step * page, 2.5f, cyan);
+    }
+    v.last = now;
+    v.dirty = false;
+}
+
+bool View::touch(Touch event, float x, float y, uint32_t now) {
+    if (!impl)
+        return false;
+    auto &v = *impl;
+    if (event == Touch::Down) {
+        v.pressX = x;
+        v.pressY = y;
+        v.held = -1;
+        for (int i = v.used - 1; i >= 0; --i) {
+            auto &n = v.nodes[i];
+            if (!n.box.contains(x, y))
+                continue;
+            switch (n.type) {
+            case Buttons:
+            case Counter:
+            case Slider:
+            case Timer:
+            case Toggle:
+            case Wave:
+            case Checklist:
+            case Calendar:
+            case Carousel:
+                v.held = i;
+                break;
+            default:
+                continue;
+            }
+            break;
+        }
+    }
+    if (v.held < 0)
+        return false;
+    Node &n = v.nodes[v.held];
+    auto &p = *n.props;
+    auto b = n.box;
+    if (event == Touch::Up) {
+        v.held = -1;
+        if (n.type != Slider && (std::abs(v.pressX - x) > 45 || std::abs(v.pressY - y) > 48)) {
+            if (n.type != Carousel || std::abs(v.pressY - y) > 48)
+                return false;
+            x = b.x + (x < v.pressX ? 1 : -1);
+            y = b.y;
+        }
+    }
+    if (n.type != Slider && (event != Touch::Up || !b.contains(x, y)))
+        return true;
+    double lo = num(p, "min"), hi = num(p, "max", 100), step = num(p, "step", 1);
+    int len = count(get(p, "items")), index = 0;
+    switch (n.type) {
+    case Slider:
+        if (b.w <= 36)
+            return true;
+        n.value = std::clamp(lo + std::round(sat(.5f + (x - b.x) / (b.w - 36)) * (hi - lo) / step) * step,
+                             lo, hi);
+        break;
+    case Counter:
+        if (std::abs(x - b.x) < b.w * .19f)
+            return true;
+        n.value = std::clamp(n.value + (x > b.x ? step : -step), lo, hi);
+        break;
+    case Toggle:
+        n.value = !n.value;
+        break;
+    case Wave:
+        n.running = !n.running;
+        n.value = n.running;
+        break;
+    case Timer:
+        if (n.value <= 0)
+            n.value = num(p, "seconds");
+        if (n.running)
+            n.value = std::max(0., n.value - (now - n.tick) / 1000.);
+        n.running = !n.running;
+        n.tick = now;
+        break;
+    case Buttons:
+        index = std::clamp(int((x - b.x) / std::min(133.f, (b.w + 9) / len) + len * .5f), 0, len - 1);
+        if (onChange) {
+            float bw = std::min(124.f, (b.w - 9*(len-1))/len);
+            float cx = b.x + (index-(len-1)*.5f)*(bw+9);
+            if (std::abs(x-cx)>bw/2 || std::abs(v.pressX-cx)>bw/2 ||
+                std::abs(y-b.y)>23 || std::abs(v.pressY-b.y)>23) return true;
+        }
+        n.value = index;
+        break;
+    case Carousel:
+        n.value = (int(n.value) + len + (x < b.x ? -1 : 1)) % len;
+        index = int(n.value);
+        break;
+    case Checklist:
+        index = std::clamp(int((y - b.y) / 58 + len * .5f), 0, len - 1);
+        n.value = int(n.value) ^ (1 << index);
+        break;
+    case Calendar: {
+        int col = int(std::floor((x - b.x) / std::min(37.f, b.w / 7) + 3.5f)),
+            row = int(std::floor((y - b.y + 47.5f) / 27));
+        if (col < 0 || col >= 7 || row < 0 || row >= 6)
+            return true;
+        int m = integer(p, "month"), yr = integer(p, "year");
+        int date = 1 + row * 7 + col - firstDay(yr, m);
+        if (date <= 0 || date > monthDays(yr, m))
+            return true;
+        n.value = date;
+        break;
+    }
+    default:
+        return false;
+    }
+    v.dirty = true;
+    if (onChange)
+        onChange(n.key, index, n.value, context);
+    return true;
+}
+} // namespace fredo

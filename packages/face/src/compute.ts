@@ -139,6 +139,18 @@ function computeComponent(
   return out;
 }
 
+// Keep the pupil inside the eye even when a pose already looks sideways.
+// Share this calculation with the pointer-only rendering path.
+export function pupilOffset(w: number, h: number, d: number, topPct: number, x: number, y: number): Pair {
+  const rx = Math.max(1, (w - d) / 2);
+  const ry = Math.max(1, (h - d) / 2);
+  const base = h * (topPct / 100 - .5);
+  const distance = Math.hypot(x / rx, (base + y) / ry);
+  if (distance <= .94) return [x, y];
+  const factor = distance / .94;
+  return [x / factor, (base + y) / factor - base];
+}
+
 export function computeFace(spec: FaceSpec, state: FaceState, props: AnyComponentProps = {}): FaceVisual {
   const { mode, style } = state;
   const m = spec.motion;
@@ -198,9 +210,12 @@ export function computeFace(spec: FaceSpec, state: FaceState, props: AnyComponen
     } else {
       const rest = mode === 'neutral' ? ps.restTopPctNeutral : ps.restTopPct;
       const visibleCenter = lidPose.topPct > spec.parts.lid.restTopPct ? (200 + lidPose.topPct) / 2 + ps.lidBiasPct : 0;
-      topPct = Math.max(rest, visibleCenter);
+      topPct = Math.max(rest, Math.min(64, visibleCenter));
     }
     const offset = emo ? emo.pupils.offset : [0, 0];
+    const [dx, dy] = emo
+      ? pupilOffset(body.w, body.h, d, topPct, px + offset[0]!, py + offset[1]!)
+      : [0, 0];
     const showInner = emo !== null && !emo.drowsy;
 
     return {
@@ -216,8 +231,7 @@ export function computeFace(spec: FaceSpec, state: FaceState, props: AnyComponen
       lowLid: { topPct: emo ? emo.lowLids[i] : spec.parts.lowLid.restTopPct, transition: m.transitions.lowLid },
       pupil: {
         d, topPct,
-        dx: px + (offset[0] ?? 0),
-        dy: py + (offset[1] ?? 0),
+        dx, dy,
         opacity: emo && ps.visible && !replaced ? 1 : 0,
         paint: ps.paint,
         look: emo?.lookAround && !hover ? m.animations.look : null,
@@ -237,7 +251,7 @@ export function computeFace(spec: FaceSpec, state: FaceState, props: AnyComponen
       x: pose.x, y: pose.y, w: browSet.w, rot: pose.rot,
       dx: px * m.gaze.browFactor, dy: py * m.gaze.browFactor,
       opacity: browOn ? spec.styles.brows.opacity : 0,
-      color: es.ink, shape: browShape,
+      color: mode === 'starry' ? spec.layers.sparks.color : es.ink, shape: browShape,
       shadow: style.shine && es.shine.brow ? es.shine.brow : [],
       transition: m.transitions.brow,
     };
@@ -247,7 +261,7 @@ export function computeFace(spec: FaceSpec, state: FaceState, props: AnyComponen
   const mouth: MouthVisual = {
     shape: emo ? emo.mouth : null,
     color: es.ink,
-    fill: es.mouthFill,
+    fill: mode === 'starry' ? spec.layers.sparks.color : es.mouthFill,
     crescent: spec.styles.mouthShapes.crescent,
     opacity: mouthShown ? 1 : 0,
     shadow: inkGlow(spec.parts.mouth.shine.blur, spec.parts.mouth.shine.alpha),
@@ -308,7 +322,12 @@ export function headPath(head: FaceSpec['layers']['head'], samples = 96, start =
     // Superellipse radius along this direction, then pinched at 0°, 90°, 180°, 270°.
     const r = 1 / ((Math.abs(c) / a) ** head.n + (Math.abs(s) / b) ** head.n) ** (1 / head.n);
     const k = 1 - head.pinch * (1 + Math.cos(4 * t)) / 2;
-    pts.push(`${(head.cx + r * k * c).toFixed(1)} ${(head.cy + r * k * s).toFixed(1)}`);
+    // A lifted right lobe and a softer left shoulder. Shape is periodic
+    // so the outline also works as the virtual robot's progress path.
+    const crest = (head.crest ?? 0) * Math.max(0, -s) ** 2 * Math.sin(2 * t);
+    const x = head.cx + r * k * c;
+    const y = head.cy + r * k * s + b * crest * (1 + c);
+    pts.push(`${x.toFixed(1)} ${y.toFixed(1)}`);
   }
   return `M${pts.join(' L')} Z`;
 }

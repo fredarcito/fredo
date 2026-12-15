@@ -1,0 +1,32 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "children": [
+        "a0",
+        "a1"
+      ],
+      "props": {}
+    },
+    "a0": {
+      "type": "title",
+      "props": {
+        "text": "Pendientes"
+      }
+    },
+    "a1": {
+      "type": "checklist",
+      "props": {
+        "items": [
+          {
+            "title": "Revisar mensajes",
+            "checked": true
+          },
+          "Preparar la demo",
+          "Enviar el resumen"
+        ]
+      }
+    }
+  }
+}
