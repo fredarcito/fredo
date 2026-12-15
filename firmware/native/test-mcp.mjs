@@ -77,9 +77,8 @@ try {
   await input('back');
   await input('back');
   for (const yes of [false,true]) {
+    // An approval opens by itself; cards wait behind the badge.
     const ask = tool('ask',{title:'¿Continuar?',detail:'Prueba local',timeoutMs:5000});
-    await expect(/^1 1 0 0/);
-    await input('tap 230 230');
     await expect(/^1 1 1 1/);
     await shot(5);
     await input('tap 233 293');
@@ -89,8 +88,7 @@ try {
     await expect(/^0 1 0 0/);
   }
   const expired = tool('ask',{title:'Prueba',timeoutMs:600});
-  await expect(/^1 1 0 0/);
-  await input('mail');
+  await expect(/^1 1 1 1/);
   assert.equal((await expired).approved,null);
   await expect(/^0 1 0 0/);
   await tool('ring',{value:.71,label:'Objetivo'});

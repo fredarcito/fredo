@@ -245,6 +245,14 @@ bool Robot::handle(const S &raw, uint32_t now) {
                             str(v,"label"),ask,field(v,"priority").IsTrue()});
         }
         bool arrived = next.size() > inbox.size();
+        // A new question (an approval from Claude or another agent) opens by itself;
+        // cards, like a chat message, wait behind the badge.
+        S question;
+        for (auto &item : next)
+            if (item.ask && std::none_of(inbox.begin(),inbox.end(),[&](auto &old){ return old.id==item.id; })) {
+                question = item.id;
+                break;
+            }
         // A card with the same source and title replaces the one being read (it gets a
         // new id): follow it from its first page instead of closing the mailbox.
         S source, title;
@@ -254,8 +262,14 @@ bool Robot::handle(const S &raw, uint32_t now) {
             if (current()<0 && !title.empty())
                 for (auto &item : inbox)
                     if (!item.ask && item.source==source && item.title==title) { opened=item.id; break; }
+            if (int i=current(); i>=0 && !inbox[i].ask && !question.empty()) opened = question;
             if (current()<0) closeMail();
             else showMail();
+        } else if (!question.empty()) {
+            under = ui.view_;
+            origin = ui.screen_;
+            opened = question;
+            showMail();
         } else if (arrived) {
             // Fredo's own move, not an emotion: the face keeps what it was doing.
             ui.attend();

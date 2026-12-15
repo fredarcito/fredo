@@ -53,7 +53,7 @@ export const AskMessage = z.object({
     .positive()
     .optional()
     .describe('Optional. ms from reception until the ask resolves with approved: null, reason: "timeout". Default: no limit, it waits in the mailbox until answered or cancelled.'),
-}).describe('A question. It goes to the top of the mailbox and waits there until the person answers on the robot or the caller cancels it.');
+}).describe('A question, such as an approval or a permission. It opens on the robot by itself and waits at the top of the mailbox until the person answers or the caller cancels it.');
 
 export const RingMessage = z.object({
   source,
