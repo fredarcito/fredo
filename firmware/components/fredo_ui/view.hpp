@@ -17,6 +17,9 @@ class View {
     ~View();
     bool load(const char *json, uint32_t now);
     bool setText(const char *key, const char *text);
+#ifdef FREDO_FLOATING
+    void measure(float &width, float &height) const;
+#endif
     bool redraw(uint32_t now) const;
     void draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity);
     bool touch(Touch event, float x, float y, uint32_t now);

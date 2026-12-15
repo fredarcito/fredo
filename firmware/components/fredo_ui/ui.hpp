@@ -4,6 +4,7 @@
 #include "motion.hpp"
 
 namespace fredo {
+struct Adaptive;
 class View;
 class Robot;
 // Call from the LVGL thread. Storage and monotonic time belong to the host.
@@ -13,6 +14,12 @@ class Ui {
     static constexpr int pixels = size * size;
     enum class Screen { Face, Menu, App };
     enum class Action { Menu, Back, Next, Previous, Up, Down, Select, NextExpression };
+#ifdef FREDO_FLOATING
+    void setAdaptive(Adaptive *frame) { adaptive_ = frame; dirty_ = true; }
+    Adaptive *adaptive() const { return adaptive_; }
+#else
+    constexpr Adaptive *adaptive() const { return nullptr; }
+#endif
     void mount(lv_obj_t *parent, uint16_t (&buffer)[pixels], uint32_t now);
     bool update(uint32_t now);
     void action(Action action);
@@ -43,6 +50,9 @@ class Ui {
 
   private:
     friend class Robot;
+#ifdef FREDO_FLOATING
+    Adaptive *adaptive_ = nullptr;
+#endif
     Robot *robot_ = nullptr;
     int menuCount() const;
     float scrollLimit() const;

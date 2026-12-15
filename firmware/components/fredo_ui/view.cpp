@@ -494,7 +494,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             float cy = row ? y : top + ch / 2;
             const float safe =
                 2 * std::sqrt(std::max(0.f, 194 * 194 - std::pow(std::abs(cy - 202) + ch / 2, 2.f)));
-            float cw = row ? each : std::min(w, std::max(158.f, safe));
+            float cw = row ? each : g.r.layout ? w : std::min(w, std::max(158.f, safe));
             float cx = row ? x - w / 2 + each / 2 + j * (each + space) : x;
             if (node.type == List && j)
                 g.line(x - cw * .4f, top - space / 2, x + cw * .4f, top - space / 2, .65f, track);
@@ -835,6 +835,33 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     }
 }
 
+#ifdef FREDO_FLOATING
+void View::measure(float &width, float &height) const {
+    if (!impl || open_) { width=350; height=396; return; }
+    const float content = impl->nodes[0].height;
+    height = std::clamp(content + 97.f, 180.f, 397.f);
+    width = 286;
+    for (int i=0; i<impl->used; ++i) {
+        const auto &node = impl->nodes[i];
+        switch (node.type) {
+        case Calendar:
+            width = std::max(width, 306.f);
+            break;
+        case Row: case List: case Checklist: case Timeline: case Panel:
+        case Buttons: case Slider: case Toggle: case Bars: case Ring:
+            width=354; break;
+        case Timer: case Progress: case Gauge: case QR: case Donut:
+            width=std::max(width,292.f); break;
+        case Text: case Sparkline: case Wave: case Number: case Carousel:
+            width=std::max(width,326.f); break;
+        case Title:
+            if (strlen(str(*node.props,"text"))>13) width=354;
+            break;
+        default: break;
+        }
+    }
+}
+#endif
 void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
     if (!impl)
         return;
@@ -842,10 +869,18 @@ void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
     const float t = smooth((now - v.start) / 400.f);
     Painter g{r, canvas, opacity, t, now};
     // The open panel stands alone: texts under it would peek out at its sides.
-    if (!open_)
+    if (r.layout && !open_) {
+        const float width=std::min(304.f,r.layout->width-50);
+        v.paint(g, 0, {202, 221 + 6 * (1-t), width, v.nodes[0].height});
+    } else if (!open_)
         // Centered, but never under the head: a tall view moves down into the free space.
         v.paint(g, 0, {202, std::max(207.f, 66 + v.nodes[0].height / 2) + 9 * (1 - t), 304, v.nodes[0].height});
-    if (pages > 1) {
+    if (pages > 1 && r.layout) {
+        float y = 202 + r.layout->height/2 - 16;
+        g.line(166,y,238,y,1.5f,track);
+        const float step=72.f/pages;
+        g.line(166+step*page,y,166+step*(page+1),y,2,cyan);
+    } else if (pages > 1) {
         const float span = .86f;
         float a = pi / 2 + span * .5f;
         const float step = span / pages;

@@ -502,6 +502,8 @@ bool Robot::tap(float x,float y) {
     // In the menu only the badge opens the mailbox: the rest of the small head
     // takes you back to the face, which is the menu's only way out.
     bool head = ui.screen_==Screen::Face || (ui.screen_==Screen::Menu ? x<58 && y>140 && y<190 : y<65);
+    if (ui.adaptive())
+        head=ui.screen_==Screen::Face || (std::abs(x-badgeX)<16 && std::abs(y-badgeY)<16);
     if (!head) return false;
     if (status=="alert") {
         send(R"({"type":"seen"})");
@@ -526,13 +528,24 @@ void Robot::update(uint32_t now) {
 void Robot::decorate(Raster &r) {
     const bool top=ui.screen_==Screen::App, left=ui.screen_==Screen::Menu;
     const float t=(ui.now_%60000)*.001f;
-    const float cx=left?28:202, cy=top?27:202;
+    const auto *frame = r.layout;
+    const float cx=frame ? frame->x : left?28:202, cy=frame ? frame->eyesY : top?27:202;
+    if (frame && status=="thinking") {
+        float a=std::fmod(t*4,2*pi);
+        r.arc(cx,cy,top||left ? 23:53,a,a+1.2f,1.6f,0x79deff);
+    }
     if (top && ui.view_==&content && progress>=0) {
+        if (frame) {
+            r.line(cx-25,cy+20,cx+25,cy+20,1.4f,0x21354a);
+            if (progress>0) r.line(cx-25,cy+20,cx-25+50*sat(progress),cy+20,1.4f,0x71e2cf);
+        } else {
         r.arc(202,202,198,-1.95f,-1.19f,1.5f,0x21354a);
         if (progress>0) r.arc(202,202,198,-1.95f,-1.95f+.76f*sat(progress),1.5f,0x71e2cf);
+        }
     }
     if (status=="listening") for (int side:{-1,1}) for(int j=0;j<3;j++) {
         float x=cx+side*((top?30:left?19:163)+j*(left?3:5));
+        if (frame) x=cx+side*((top||left?38:49)+j*4);
         float h=(top||left?4:10)*(1+.58f*std::sin(9*t+j*1.7f));
         r.line(x,cy-h,x,cy+h,left?1:1.6f,0x79eac0);
     }
@@ -543,6 +556,11 @@ void Robot::decorate(Raster &r) {
         // waits). Radius 14, like the old virtual robot's badge, on the head's
         // top-right corner: clear of the glint's arc and inside the round screen.
         float x=left?cx:top?cx+32:334, y=left?cy-32:top?cy:74;
+        if (frame) {
+            x = cx+(top||left ? 42:49);
+            y = cy-(top||left ? 0:43);
+            badgeX=x; badgeY=y;
+        }
         Color color=status=="alert" || (!inbox.empty()&&inbox.front().ask)?0xffb875:0x78e6cf;
         const bool small=top||left;
         float radius=mail?(small?9:14):small?4:8;

@@ -309,6 +309,10 @@ void Ui::pointerUp(int x, int y) {
         return;
     }
     if (robot_ && !dragging_ && !sleeping_ && robot_->tap(px,py)) return;
+    if (adaptive() && screen_!=Screen::Face && !dragging_ && adaptive()->head(px,py)) {
+        action(Action::Back);
+        return;
+    }
     if (screen_ == Screen::Face) {
         if (sleeping_) {
             play(0);
@@ -319,7 +323,7 @@ void Ui::pointerUp(int x, int y) {
         else if (!dragging_)
             action(Action::NextExpression);
     } else if (screen_ == Screen::App) {
-        if (dy > 48 || (!dragging_ && py < 72))
+        if (dy > 48 || (!adaptive() && !dragging_ && py < 72))
             action(Action::Back);
         else if (std::abs(dx) > 45)
             action(dx < 0 ? Action::Next : Action::Previous);
@@ -327,12 +331,13 @@ void Ui::pointerUp(int x, int y) {
         float v = now_ - moved_ > 90 ? 0 : std::clamp(speed_, -2.5f, 2.5f);
         target_ = std::clamp(std::round((offset_ + v * 155) / step) * step, 0.f, scrollLimit());
         selected_ = int(target_ / step) * 3 + 4;
-    } else if (px < 58 && std::abs(py - 202) < 45)
+    } else if (!adaptive() && px < 58 && std::abs(py - 202) < 45)
         action(Action::Back);
     else
         for (int i = 0; i < menuCount(); i++) {
             auto p = slot(i, offset_, menuCount());
-            if (p.y >= 48 && p.y < 352 && std::hypot(px - p.x, py - p.y) < 40) {
+            if (adaptive()) p.y+=22;
+            if (p.y >= (adaptive() ? 70 : 48) && p.y < (adaptive() ? 374 : 352) && std::hypot(px - p.x, py - p.y) < 40) {
                 open(i);
                 return;
             }
@@ -435,7 +440,16 @@ bool Ui::update(uint32_t now) {
     const bool stable = morph_ == 1 && ((screen_ == Screen::Menu && orbit_ == 0 && !down_ &&
                                          offset_ == target_ && now - scrolled_ > 760 && !pull_) ||
                                         (screen_ == Screen::App && orbit_ == 1 && now - paged_ > 500));
-    draw(stable && settled_ && (!view_ || !view_->redraw(now)));
+#ifdef FREDO_FLOATING
+    if (adaptive_) {
+        float w=350, h=screen_==Screen::Menu ? 394 : 300;
+        if (view_) view_->measure(w,h);
+        if (robot_ && view_==&robot_->content && !view_->expanded() &&
+            (robot_->mode=="focus" || robot_->mode=="record")) w=248;
+        adaptive_->advance(screen_!=Screen::Face,w,h,elapsed);
+    }
+#endif
+    draw(!adaptive() && stable && settled_ && (!view_ || !view_->redraw(now)));
     settled_ = stable;
     return true;
 }
@@ -567,6 +581,9 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
     const float ry = k * (151 * sx * std::abs(sn) + 166 * sy * std::abs(cs)) + 3;
     const int left = std::max(0, int(cx * k - rx)), right = std::min(Ui::size, int(cx * k + rx) + 1);
     const int top = std::max(0, int(cy * k - ry)), bottom = std::min(Ui::size, int(cy * k + ry) + 1);
+#ifdef FREDO_FLOATING
+    const float morph = r.layout ? smooth(r.layout->open.value) : 0;
+#endif
     const float coverageScale = .25f * k * std::min(sx, sy) / 1.85f;
     Color tinted[64];
     if (blue < 1)
@@ -582,7 +599,7 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
                 continue;
             const auto *a = headDistance + (v >> 12) * 169 + (u >> 12);
             int d = a[0];
-            if (d < 15)
+            if (d < 15 && !r.layout)
                 continue;
             // The inner area has no halo. Avoid three reads and two interpolations there.
             if (d < 200) {
@@ -591,13 +608,36 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
                 const int q = (256 - fx) * a[169] + fx * a[170];
                 d = ((256 - fy) * p + fy * q + 32768) >> 16;
             }
+#ifdef FREDO_FLOATING
+            if (r.layout) {
+                // Blend the baked silhouette into a soft rectangle. Keep a shallow
+                // waist and a raised right shoulder as the content grows.
+                const float u0 = (u / float(unit) - 84) / 66.4f;
+                const float v0 = (v / float(unit) - 84 + 5.5f) / 66.4f;
+                const float ax0 = std::abs(u0), ay0 = std::abs(v0);
+                const float hw = sx * 132.8f, hh = sy * 132.8f;
+                const float radius = std::min(48.f, std::min(hw,hh)*.48f);
+                const float waist = 1-sat(ay0*1.45f);
+                const float pinch = 1-sat(ax0*1.6f);
+                float qx = (ax0-1)*hw + radius + 4*waist*waist;
+                float qy = (ay0-1)*hh + radius + (v0<0 ? 9 : 5)*pinch*pinch;
+                if (v0<0) qy -= 3*u0;
+                const float dx=std::max(qx,0.f), dy0=std::max(qy,0.f);
+                const float card = radius - std::sqrt(dx*dx + dy0*dy0) - std::min(0.f,std::max(qx,qy));
+                const float scale = std::min(sx,sy);
+                const float distance = lerp((d-32)*.25f*scale,card,morph);
+                if (distance < -1) continue;
+                r.layout->alpha[y*Ui::size+x] = uint8_t(255*smooth(.5f+distance*k*.68f));
+                d=std::clamp(int(32+4*distance/lerp(scale,.72f,morph)),0,255);
+            }
+#endif
             const int glow = haloIndex[d];
             Color c = blueSurface[(((v + unit) >> 13) << 6) + glow];
             if (blue < 1)
                 c = blue <= 0 ? tinted[glow] : mix(tinted[glow], c, blue);
             if (relief < 1)
                 c = mix(body, c, relief);
-            if (d < 44)
+            if (d < 44 && !r.layout)
                 r.pixel(x, y, c, smooth(.5f + (d - 32) * coverageScale));
             else
                 row[x] = quantize(c, x, y);
@@ -616,6 +656,28 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     float ca = std::cos(angle), sa = std::sin(angle);
     float cx = 202 - (175 + 4 * pull) * m * ca + pose.x * (1 - m);
     float cy = lerp(188 + breath * 2 + pose.y, 202, m) - (175 + 4 * pull) * m * sa;
+#ifdef FREDO_FLOATING
+    if (auto *frame=r.layout) {
+        m=sat(frame->open.value);
+        const float free=1-m;
+        turn=pose.degrees*pi/180*free;
+        cs=std::cos(turn); sn=std::sin(turn);
+        const float scale=140.f/265.6f;
+        const float sx=frame->width/265.6f*lerp(pose.scale_x()*(1+.012f*breath),1,m);
+        const float sy=frame->height/265.6f*lerp(pose.scale_y()*(1+.012f*breath),1,m);
+        cx=202+pose.x*scale*free;
+        cy=202+11*sy+(pose.y+2*breath)*scale*free;
+        const Color body=mix(mix(prev.top,e.top,progress),mix(prev.core,e.core,progress),.36f);
+        const float blue=lerp(prev.top==expressions[0].top?1.f:0.f,e.top==expressions[0].top?1.f:0.f,progress);
+        litHead(r,cx,cy,sx,sy,cs,sn,body,mix(prev.rim,e.rim,progress),lerp(blue,1,m),1);
+        const float gx=lerp(85.5f*sx,frame->width/2-39,m);
+        const float gy=lerp(-107.5f*sy,-frame->height/2-11*sy+22,m);
+        const float shine=lerp(scale,.46f,m);
+        drawGlint(r,{cx+gx*cs-gy*sn,cy+gx*sn+gy*cs},shine,shine,cs,sn,mix(prev.glint,e.glint,progress),1);
+        s=lerp(scale*(1+.012f*breath),.235f,m);
+        cy=lerp(cy,frame->eyesY,m);
+    }
+#endif
     auto local = [&](float x, float y) -> Point {
         return {cx + (x * cs - y * sn) * s, cy + (x * sn + y * cs) * s};
     };
@@ -633,7 +695,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     const float stretch =
         lerp(1.02f, 1.f, cap) * (1 - .025f * breath + .12f * pull * (1 - cap) + .07f * flex);
     const float width = 1 + .025f * breath - .09f * pull - .04f * flex;
-    if (blend > 0) {
+    if (!r.layout && blend > 0) {
         for (int i = 0; i < 120; i++) {
             float dx = outline[i].x - 202, dy = outline[i].y - 188;
             auto p = local(dx * pose.scale_x(), dy * pose.scale_y());
@@ -666,12 +728,12 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     const Color faceColor = mix(mix(prev.top, e.top, progress), mix(prev.core, e.core, progress), .36f);
     const Color body = mix(faceColor, 0x092331, blend);
     const uint16_t solid = pack(body);
-    if (m <= .34f) {
+    if (!r.layout && m <= .34f) {
         const float blue = lerp(prev.top == expressions[0].top ? 1.f : 0.f,
                                 e.top == expressions[0].top ? 1.f : 0.f, progress);
         litHead(r, cx, cy, s * pose.scale_x(), s * pose.scale_y(), cs, sn, body,
                 mix(prev.rim, e.rim, progress), blue, relief);
-    } else {
+    } else if (!r.layout) {
         const Color base = unpack(solid);
         r.polygon(pts, 120, [&](int j, float left, float right) {
             const int first = int(std::ceil(left)), last = int(std::floor(right));
@@ -706,7 +768,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
             }
         });
     }
-    if (relief > 0) {
+    if (!r.layout && relief > 0) {
         const float sx = pose.scale_x(), sy = pose.scale_y();
         const auto center = local(85.5f * sx, -107.5f * sy);
         drawGlint(r, center, s * sx, s * sy, cs, sn, mix(prev.glint, e.glint, progress), relief);
@@ -981,6 +1043,10 @@ static void card(Raster &r, lv_obj_t *canvas, int i, float shift, float opacity)
 }
 void Ui::draw(bool staticContent) {
     Raster r{buffer_};
+#ifdef FREDO_FLOATING
+    r.layout=adaptive();
+    if (r.layout) std::memset(r.layout->alpha,0,pixels);
+#endif
     constexpr int band = 72;
     const bool top = screen_ == Screen::App;
     if (!staticContent)
@@ -991,18 +1057,36 @@ void Ui::draw(bool staticContent) {
         for (int y = 0; y < size; y++)
             std::fill_n(buffer_ + y * size, band, 0);
     const float m = morph_, o = orbit_;
-    const float menu = smooth((m - .21f) / .76f) * (1 - smooth(o / .53f));
+    const float menu = r.layout ? (screen_==Screen::Menu ? smooth(r.layout->reveal)*(1-smooth(o)) : 0) : smooth((m - .21f) / .76f) * (1 - smooth(o / .53f));
     const int extra = menuCount()-count;
     const float page = smooth((now_ - paged_) / 175.f);
     const float sway = direction_ * (1 - page);
+    auto face = [&]() {
+        const float blink = std::max(
+            mood_ == 0 && now_ - started_ > 300 ? smooth(1 - std::abs(int(now_ % 3530) - 3300) / 95.f) : 0.f,
+            attentionBlink());
+        const float t = now_ - paged_;
+        float react = o * smooth((t - 460) / 170) * (1 - smooth((t - 840) / 230));
+        const int sample = selected_-extra;
+        if (view_ || (sample != 0 && sample != 2 && sample != 6 && sample != 8 && sample != 12 &&
+            sample != 15 && sample != 18))
+            react = 0;
+        const float wave = direction_ * std::sin(sat(t / 440) * 2 * pi) * (1 - sat(t / 440));
+        drawFace(r, expressions[mood_], expressions[previous_], Mood(mood_), pose_, now_ - started_,
+                 (now_ % 8000) * pi / 4000, m, o * pi / 2 - .082f * wave, pull_, gazeX_, gazeY_, blink, react,
+                 blush_, startFeatures_, features_);
+    };
+    if (r.layout) face();
     if (!staticContent && menu > 0) {
         for (int i = 0; i < menuCount(); i++) {
             auto p = slot(i, offset_, menuCount());
+            if (r.layout) p.y+=22;
             if (p.y < -38 || p.y > 442)
                 continue;
             const auto *saved = i<extra ? &robot_->modules[i] : nullptr;
             const auto &app = apps[saved ? i%count : i-extra];
-            const float scale = menu * smooth((p.y + 18) / 70) * smooth((419 - p.y) / 67);
+            const float scale = r.layout ? menu*smooth((p.y-55)/44)*smooth((394-p.y)/44)
+                                          : menu * smooth((p.y + 18) / 70) * smooth((419 - p.y) / 67);
             if (scale < .025f)
                 continue;
             const float zoom = scale * (1 + .08f * smooth(1 - std::abs(p.y - 202) / step));
@@ -1024,10 +1108,13 @@ void Ui::draw(bool staticContent) {
         float show = menu * (1 - smooth((float(now_ - scrolled_) - 480) / 220));
         if (scrollLimit() > 0 && show > 0) {
             float a = (-35 + 67 * offset_ / scrollLimit()) * pi / 180;
-            r.arc(202, 202, 194, a, a + .196f, 1.45f, mix(0, 0x56e3dc, show));
+            if (r.layout) {
+                float y=108+155*offset_/scrollLimit();
+                r.line(357,y,357,y+37,1.5f,0x56e3dc,show);
+            } else r.arc(202, 202, 194, a, a + .196f, 1.45f, mix(0, 0x56e3dc, show));
         }
     }
-    const float appAlpha = smooth((o - .43f) / .41f);
+    const float appAlpha = r.layout ? (top ? smooth(r.layout->reveal)*smooth(o) : 0) : smooth((o - .43f) / .41f);
     if (!staticContent && view_ && appAlpha > 0) {
         view_->draw(r, canvas_, now_, appAlpha * smooth((now_ - paged_) / 195.f));
     } else if (!staticContent && appAlpha > 0 && selected_>=extra) {
@@ -1036,22 +1123,10 @@ void Ui::draw(bool staticContent) {
         card(r, canvas_, selected_-extra, 300 * sway, appAlpha * (direction_ ? page : 1.f));
         const float position = lerp(oldApp_, selected_, direction_ ? page : 1);
         float a = 1.998f - .768f * (position-extra) / (count - 1);
-        r.arc(202, 202, 191, 1.144f, 1.998f, 1.4f, mix(0, 0x222932, appAlpha));
-        r.arc(202, 202, 191, a - .0854f, a, 1.6f, mix(0, apps[selected_-extra].fg, appAlpha));
+        if (!r.layout) r.arc(202, 202, 191, 1.144f, 1.998f, 1.4f, mix(0, 0x222932, appAlpha));
+        if (!r.layout) r.arc(202, 202, 191, a - .0854f, a, 1.6f, mix(0, apps[selected_-extra].fg, appAlpha));
     }
-    const float blink = std::max(
-        mood_ == 0 && now_ - started_ > 300 ? smooth(1 - std::abs(int(now_ % 3530) - 3300) / 95.f) : 0.f,
-        attentionBlink());
-    const float t = now_ - paged_;
-    float react = o * smooth((t - 460) / 170) * (1 - smooth((t - 840) / 230));
-    const int sample = selected_-extra;
-    if (view_ || (sample != 0 && sample != 2 && sample != 6 && sample != 8 && sample != 12 &&
-        sample != 15 && sample != 18))
-        react = 0;
-    const float wave = direction_ * std::sin(sat(t / 440) * 2 * pi) * (1 - sat(t / 440));
-    drawFace(r, expressions[mood_], expressions[previous_], Mood(mood_), pose_, now_ - started_,
-             (now_ % 8000) * pi / 4000, m, o * pi / 2 - .082f * wave, pull_, gazeX_, gazeY_, blink, react,
-             blush_, startFeatures_, features_);
+    if (!r.layout) face();
     if (robot_) {
         robot_->decorate(r);
         if (!robot_->badge.empty()) {
@@ -1061,7 +1136,7 @@ void Ui::draw(bool staticContent) {
             lv_canvas_finish_layer(canvas_, &layer);
         }
     }
-    r.finishCircle();
+    if (!r.layout) r.finishCircle();
     if (staticContent) {
         lv_area_t area{0, 0, top ? size - 1 : band - 1, top ? band - 1 : size - 1};
         lv_obj_invalidate_area(canvas_, &area);

@@ -1,5 +1,6 @@
 #pragma once
 #include "ui.hpp"
+#include "adaptive.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -35,6 +36,11 @@ inline Color unpack(uint16_t c) {
 // Scanline drawing in the shared RGB565 canvas. No SDL or platform graphics calls.
 struct Raster {
     uint16_t *data;
+#ifdef FREDO_FLOATING
+    Adaptive *layout = nullptr;
+#else
+    static constexpr Adaptive *layout = nullptr;
+#endif
     static constexpr int N = Ui::size;
     void pixel(int x, int y, Color c, float a = 1) {
         if (unsigned(x) >= N || unsigned(y) >= N || a <= 0)
