@@ -404,8 +404,9 @@ void Ui::pointerUp(int x, int y) {
         }
 }
 void Ui::scroll(float delta) {
+    // Same direction as the menu: the host's sign already follows the trackpad.
     if (view_ && view_->expanded()) {
-        view_->scroll(-delta * .5f);
+        view_->scroll(delta * .5f);
         return;
     }
     if (screen_ != Screen::Menu)
