@@ -135,8 +135,18 @@ try {
   await expect(/ -$/);
   await input('step 18500');
   await expect(/ attend$/);
+  // A card replaced while it is being read keeps the mailbox open, and "Seguir" pages it.
+  await input('mail');
+  await expect(/^1 \d+ 1 1/);
+  await tool('show',{title:'Recordatorio',subtitle:'Una versión nueva y bastante más larga de este aviso para que tenga varias páginas'});
+  await input('step 600');
+  await expect(/^1 \d+ 1 1/);
+  await input('tap 233 302');
+  await expect(/^1 \d+ 1 1/);
+  await input('back');
+  await expect(/^1 \d+ 0/);
   assert.deepEqual(sent,new Set((await client.listTools()).tools.map(t=>t.name)));
-  console.log('PASS',sent.size,'MCP tools, mailbox priority, dismiss, both answers, expiration, saved app and attention reminders');
+  console.log('PASS',sent.size,'MCP tools, mailbox priority, dismiss, both answers, expiration, saved app, attention reminders and a card replaced while read');
 } finally {
   clearTimeout(guard);
   child.stdin.end();

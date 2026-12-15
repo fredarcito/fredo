@@ -227,8 +227,15 @@ bool Robot::handle(const S &raw, uint32_t now) {
                             str(v,"label"),ask,field(v,"priority").IsTrue()});
         }
         bool arrived = next.size() > inbox.size();
+        // A card with the same source and title replaces the one being read (it gets a
+        // new id): follow it from its first page instead of closing the mailbox.
+        S source, title;
+        if (int i=current(); i>=0) { source=inbox[i].source; title=inbox[i].title; }
         inbox.swap(next);
         if (reading()) {
+            if (current()<0 && !title.empty())
+                for (auto &item : inbox)
+                    if (!item.ask && item.source==source && item.title==title) { opened=item.id; part=0; break; }
             if (current()<0) closeMail();
             else showMail();
         } else if (arrived) {
