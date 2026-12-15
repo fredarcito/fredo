@@ -40,6 +40,7 @@ class Robot {
     uint32_t start = 0, duration = 0, lastSecond = 0, reaction = 0, reactionMs = 0;
     S badge;
     float badgeX = 0, badgeY = 0;
+    bool badgeSmall = false;
     uint32_t remindAt = 0;
     int reminded = 0;
     void schedule(uint32_t now);

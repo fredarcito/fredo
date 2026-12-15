@@ -26,6 +26,7 @@ struct App {
 #include "assets.hpp"
 
 extern "C" {
+LV_FONT_DECLARE(fredo14)
 LV_FONT_DECLARE(fredo22)
 LV_FONT_DECLARE(fredo34)
 LV_FONT_DECLARE(fredo48)
@@ -1052,7 +1053,7 @@ void Ui::draw(bool staticContent) {
         if (!robot_->badge.empty()) {
             lv_layer_t layer;
             lv_canvas_init_layer(canvas_, &layer);
-            label(layer, robot_->badge.c_str(), &fredo22, robot_->badgeX, robot_->badgeY, 0x000000, 1);
+            label(layer, robot_->badge.c_str(), robot_->badgeSmall ? &fredo14 : &fredo22, robot_->badgeX, robot_->badgeY, 0x000000, 1);
             lv_canvas_finish_layer(canvas_, &layer);
         }
     }

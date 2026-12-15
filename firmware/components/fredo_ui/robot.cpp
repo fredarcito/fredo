@@ -473,13 +473,15 @@ void Robot::decorate(Raster &r) {
         // top-right corner: clear of the glint's arc and inside the round screen.
         float x=left?cx:top?cx+32:334, y=left?cy-32:top?cy:74;
         Color color=status=="alert" || (!inbox.empty()&&inbox.front().ask)?0xffb875:0x78e6cf;
-        float radius=mail?14:top||left?4:8;
+        const bool small=top||left;
+        float radius=mail?(small?9:14):small?4:8;
         r.circle(x,y,radius+2+1.5f*std::sin(t*5),color,.22f);
         r.circle(x,y,radius,color);
         if (mail) {
             badge=unread()>9?"9+":std::to_string(unread());
             badgeX=x;
             badgeY=y;
+            badgeSmall=small;
         }
         // The pulse when Fredo calls for attention: face.json's ripple, as a ring.
         float out, opacity;
