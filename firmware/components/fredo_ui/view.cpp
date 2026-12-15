@@ -183,8 +183,9 @@ struct Painter {
                                 : size >= 34 ? &fredo34
                                              : &fredo22;
         int limit = int(width * k);
-        char buf[256];
-        std::snprintf(buf, sizeof buf, "%s", s);
+        // Room for 8 lines of accented text; a longer one counts as cut.
+        char buf[1024];
+        const bool overflow = std::snprintf(buf, sizeof buf, "%s", s) >= int(sizeof buf);
         lv_point_t dim;
         const auto flags = recolor ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE;
         auto measure = [&]() { lv_text_get_size(&dim, buf, font, 0, 0, limit, flags); };
@@ -194,7 +195,7 @@ struct Painter {
             measure();
         }
         int n = int(strlen(buf));
-        const bool cut = dim.y > lines * font->line_height;
+        const bool cut = overflow || dim.y > lines * font->line_height;
         char tail[64] = "...";
         if (cut && more && *more) {
             // LVGL colors "#rrggbb text#": drop '#' from the text itself.

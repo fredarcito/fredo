@@ -74,8 +74,9 @@ async function codex(question: string): Promise<Answer> {
   }
 }
 
-// An answer shows up to ANSWER_LINES lines on the card; "Ver más" opens the rest.
-const ANSWER_LINES = 6;
+// An answer shows up to ANSWER_LINES lines on the card, the most a view text
+// takes and as tall as the Mac pet grows; "Ver más" opens the rest.
+const ANSWER_LINES = 8;
 const text = (value: string, expand = false) =>
   ({ type: 'text', props: expand ? { text: value, expand, lines: ANSWER_LINES } : { text: value } });
 const title = (value: string) => ({ type: 'title', props: { text: value } });

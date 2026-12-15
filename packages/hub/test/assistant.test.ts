@@ -66,7 +66,7 @@ it('starts Claude Code as the user\'s own Claude and returns the whole answer', 
   const body = await (await app.request('/question', question)).json();
   const node = Object.values(body.view.elements as Record<string, {type: string; props: {text?: string; expand?: boolean}}>)
     .find(n => n.type === 'text')!;
-  expect(node.props).toEqual({text: long.trim(), expand: true, lines: 6});
+  expect(node.props).toEqual({text: long.trim(), expand: true, lines: 8});
 });
 it('shows Responder on every Claude answer', async () => {
   const app = assistant(home, async a => a === 'claude' ? 'ready' : 'missing', async () => ({text: '¿Cuál?'}));

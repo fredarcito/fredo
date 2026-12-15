@@ -329,6 +329,15 @@ static void test(bool capture, bool review) {
         "custom row");
     step(600);
     shot("custom-row");
+    // A text longer than the drawing buffer still ends with "Ver más" (agent answers, 8 lines).
+    std::string answer;
+    for (int i = 0; i < 14; ++i)
+        answer += "El último comentario del ticket dice que el deploy de staging quedó listo. ";
+    check(live.load(("{\"root\":\"b\",\"elements\":{\"b\":{\"type\":\"text\",\"props\":{\"text\":\"" + answer +
+                     "\",\"expand\":true,\"lines\":8}}}}").c_str(), ticks),
+          "long answer");
+    step(600);
+    check(live.cutText("b"), "long answer offers Ver más");
     ui.action(Action::Back);
     step(520);
     check(!ui.showingView() && ui.screen() == Screen::Menu, "gallery exit");
