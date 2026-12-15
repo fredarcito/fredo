@@ -58,7 +58,10 @@ static NSColor *rgbColor(uint32_t c) {
     return [NSColor colorWithSRGBRed:(c >> 16 & 255) / 255. green:(c >> 8 & 255) / 255. blue:(c & 255) / 255. alpha:1];
 }
 // The composer's text over the pill of its "field" text, in view points (404 × 404).
-constexpr CGFloat fieldWidth = 240, fieldHeight = 66, fieldX = 202 - fieldWidth / 2, fieldY = 128;
+// The box is the view's only element, centered at 221 (top-down) and 88 tall; the
+// text starts 12 below its top edge, like its side padding.
+constexpr CGFloat fieldWidth = 240, fieldHeight = 64, fieldX = 202 - fieldWidth / 2,
+                  fieldY = 404 - (221 - 88 / 2 + 12) - fieldHeight;
 
 static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NSDictionary *)) {
     const char *port = std::getenv("FREDO_PORT");
