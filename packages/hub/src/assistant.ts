@@ -1,6 +1,8 @@
-// Local, one-shot conversations. Claude Code starts as the user's own Claude:
-// their settings, permission mode, hooks, connectors, skills and CLAUDE.md, in
-// their home folder. Codex still runs with only the submitted question.
+// Local conversations. Claude Code starts as the user's own Claude: their
+// settings, permission mode, hooks, connectors, skills and CLAUDE.md, in their
+// home folder. "Responder" continues the last Claude conversation (--resume) for
+// REPLY_MS; it is a real session, so it also shows in `claude --resume`.
+// Codex still runs one-shot with only the submitted question.
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -54,15 +56,24 @@ ${weatherRule}`;
 const codexRule = `Sos Fredo. Contestá en español en texto plano, máximo 110 caracteres. No ejecutes acciones.
 ${weatherRule}`;
 
-export const claudeArgs = ['-p','--output-format','text','--no-session-persistence','--append-system-prompt',fredoRule];
+export const claudeArgs = ['-p','--output-format','json','--append-system-prompt',fredoRule];
+/** How long after an answer "Responder" still continues that conversation. */
+export const REPLY_MS = 10 * 60_000;
 
-async function query(agent: Agent, question: string) {
-  if (agent === 'claude') return run(agent, claudeArgs, homedir(), question);
+export interface Answer { text: string; session?: string }
+
+async function query(agent: Agent, question: string, session?: string): Promise<Answer> {
+  if (agent === 'claude') {
+    const out = await run(agent, session ? [...claudeArgs, '--resume', session] : claudeArgs, homedir(), question);
+    const json = JSON.parse(out) as { result?: unknown; session_id?: unknown; is_error?: unknown };
+    if (json.is_error === true || typeof json.result !== 'string') throw Error('claude');
+    return { text: json.result, ...(typeof json.session_id === 'string' && { session: json.session_id }) };
+  }
   const cwd = await mkdtemp(join(tmpdir(), 'fredo-chat-'));
   try {
     const args = ['exec','--ephemeral','--skip-git-repo-check','--ignore-user-config','--ignore-rules',
       '--sandbox','read-only','-c','features.shell_tool=false','-'];
-    return await run(agent, args, cwd, codexRule + '\n\nPregunta: ' + question);
+    return { text: await run(agent, args, cwd, codexRule + '\n\nPregunta: ' + question) };
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -70,8 +81,11 @@ async function query(agent: Agent, question: string) {
 
 const text = (value: string, expand = false) => ({ type: 'text', props: expand ? { text: value, expand } : { text: value } });
 const title = (value: string) => ({ type: 'title', props: { text: value } });
-function card(...nodes: {type: string; props: object}[]) {
-  const entries = nodes.map((node, i) => ['n' + i, { ...node, children: [] }] as const);
+/** Key of the answer card's "Responder" button, for the host to open its composer. */
+export const REPLY_KEY = 'reply';
+const replyButton = { key: REPLY_KEY, type: 'buttons', props: { items: [{ label: 'Responder', tone: 'info' }] } };
+function card(...nodes: {key?: string; type: string; props: object}[]) {
+  const entries = nodes.map(({key, ...node}, i) => [key ?? 'n' + i, { ...node, children: [] }] as const);
   const root = { type: 'center', props: {}, children: entries.map(([key]) => key) };
   const view = { root: 'root', elements: { root, ...Object.fromEntries(entries) } };
   return { type: 'view', view: MESSAGES.view.parse({ source: 'Fredo', view }).view };
@@ -100,10 +114,11 @@ async function weather(city: string, country: string) {
     text('Open-Meteo · ' + time.slice(11,16)));
 }
 
-export function assistant(home = fredoHome(), probe = detect, ask = query) {
+export function assistant(home = fredoHome(), probe = detect, ask: typeof query = query, now = Date.now) {
   const app = new Hono();
   const file = join(home, 'agent.json');
   let busy = false;
+  let last: {agent: Agent; session: string; at: number} | undefined;
   let pending: Promise<{claude: State; codex: State}> | undefined;
   async function agents() {
     pending ??= Promise.all([probe('claude'), probe('codex')])
@@ -131,7 +146,9 @@ export function assistant(home = fredoHome(), probe = detect, ask = query) {
     return c.json(await agents());
   });
   app.post('/question', async c => {
-    const question: unknown = (await c.req.json().catch(() => null))?.question;
+    const body = await c.req.json().catch(() => null);
+    const question: unknown = body?.question;
+    const reply = body?.reply === true;
     if (typeof question !== 'string' || !question.trim() || question.length > 1000)
       return c.json({error:'invalid'},400);
     if (busy) return c.json(card(title('Fredo'), text('Hay una pregunta en curso.')));
@@ -141,7 +158,11 @@ export function assistant(home = fredoHome(), probe = detect, ask = query) {
       const agent = state.selected;
       if (!agent) return c.json(card(title('Elegí un agente'), text('Clic derecho · Configuración · IA')));
       if (state[agent] !== 'ready') return c.json(card(title(names[agent]), text('Revisá tu sesión o cambiá de agente.')));
-      const answer = (await ask(agent, question.trim())).trim();
+      const thread = reply && last && last.agent === agent && now() - last.at < REPLY_MS ? last.session : undefined;
+      if (reply && !thread) return c.json(card(title(names[agent]), text('Esa conversación ya terminó. Preguntá de nuevo.')));
+      const result = await ask(agent, question.trim(), thread);
+      last = result.session ? { agent, session: result.session, at: now() } : undefined;
+      const answer = result.text.trim();
       const match = /^CLIMA\|([^|\n]{1,60})\|([A-Z]{2})$/iu.exec(answer);
       if (match) {
         try { return c.json(await weather(match[1]!.trim(), match[2]!.toUpperCase())); }
@@ -150,7 +171,8 @@ export function assistant(home = fredoHome(), probe = detect, ask = query) {
       if (!answer) throw Error('empty');
       // The whole answer in one text: the card shows its start, "Ver más" opens the rest.
       const full = answer.replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n');
-      return c.json(card(title(names[agent]), text(full.length > 2000 ? full.slice(0,1999) + '…' : full, true)));
+      const body = text(full.length > 2000 ? full.slice(0,1999) + '…' : full, true);
+      return c.json(last ? card(title(names[agent]), body, replyButton) : card(title(names[agent]), body));
     } catch {
       return c.json(card(title('Fredo'), text('El agente no respondió. Revisá tu sesión.')));
     } finally { busy = false; }

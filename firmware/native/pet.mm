@@ -95,6 +95,7 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     NSTextField *field;
     fredo::View composer;
     BOOL waiting;
+    BOOL replying; // the composer continues the last answer ("Responder")
     NSUInteger generation;
 }
 @end
@@ -163,14 +164,24 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     field = nil;
     [self.window resignKeyWindow];
 }
+- (void)replyFredo {
+    [self openComposer:YES];
+}
 - (void)askFredo {
+    [self openComposer:NO];
+}
+- (void)openComposer:(BOOL)reply {
     if (robot->reading() || field || waiting) return;
-    if (!composer.load(R"({"root":"r","elements":{"r":{"type":"center","children":["a","b"]},"a":{"type":"title","props":{"text":"Preguntale a Fredo"}},"b":{"type":"text","props":{"text":" ","field":true}}}})", 0)) return;
+    replying = reply;
+    const char *json = reply
+        ? R"({"root":"r","elements":{"r":{"type":"center","children":["a","b"]},"a":{"type":"title","props":{"text":"Responder"}},"b":{"type":"text","props":{"text":" ","field":true}}}})"
+        : R"({"root":"r","elements":{"r":{"type":"center","children":["a","b"]},"a":{"type":"title","props":{"text":"Preguntale a Fredo"}},"b":{"type":"text","props":{"text":" ","field":true}}}})";
+    if (!composer.load(json, 0)) return;
     ui->showView(composer);
     // Only the text and the caret: the pill under it is the shared view's (a "field" text).
     field = [[NSTextField alloc] initWithFrame:NSMakeRect(fieldX, fieldY, fieldWidth, fieldHeight)];
     field.font = [NSFont systemFontOfSize:17];
-    field.placeholderAttributedString = [[NSAttributedString alloc] initWithString:@"Escribí tu pregunta…"
+    field.placeholderAttributedString = [[NSAttributedString alloc] initWithString:reply ? @"Escribí tu respuesta…" : @"Escribí tu pregunta…"
         attributes:@{NSForegroundColorAttributeName: rgbColor(0x9eb1c9), NSFontAttributeName: field.font}];
     field.textColor = rgbColor(0xf3f8ff);
     field.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
@@ -204,7 +215,7 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     // Back to the face: while it thinks, only the eyes show it (face.json motion.thinking).
     robot->handle(R"({"type":"clear"})", 0);
     robot->handle(R"({"type":"status","state":"thinking"})", 0);
-    requestAssistant(@"question", @{@"question":question}, ^(NSDictionary *result) {
+    requestAssistant(@"question", @{@"question":question, @"reply":@(replying)}, ^(NSDictionary *result) {
         if (ticket != self->generation) return;
         self->waiting = NO;
         auto *bot = self->robot;
@@ -485,6 +496,13 @@ int runPet(fredo::Ui &ui, const fredo::Ui::Pixel *rgb, bool (*render)(uint32_t))
         auto surface = [[FredoPetView alloc] initWithFrame:panel.contentView.bounds];
         surface->ui = &ui;
         surface->robot = &robot;
+        // "Responder" on an agent's answer card (the hub's REPLY_KEY button).
+        robot.tapContext = (__bridge void *)surface;
+        robot.onViewTap = [](const char *key, int, void *context) {
+            if (std::string(key) != "reply") return;
+            FredoPetView *view = (__bridge FredoPetView *)context;
+            dispatch_async(dispatch_get_main_queue(), ^{ [view replyFredo]; });
+        };
         surface->renderFrame = render;
         surface->rgb = rgb;
         surface->epoch = CACurrentMediaTime();

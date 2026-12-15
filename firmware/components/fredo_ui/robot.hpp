@@ -21,6 +21,11 @@ class Robot {
     bool receivedScreen() const { return screenCommand; }
     bool reading() const { return !opened.empty(); }
     const std::string &state() const { return status; }
+    // A tap on a button of a view (mode "view"): the host may act on it, such as
+    // the Mac pet's "Responder" on an agent's answer. Index is the button's.
+    using Tap = void (*)(const char *key, int index, void *context);
+    Tap onViewTap = nullptr;
+    void *tapContext = nullptr;
 
   private:
     friend class Ui;

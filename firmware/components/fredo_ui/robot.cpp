@@ -94,13 +94,15 @@ Robot::Robot(Ui &owner, Sender fn) : ui(owner), send(fn) {
     // A cut text on a ring, list or timer opens its whole text; in a view, the
     // tapped title or text opens its own.
     content.context = this;
-    content.onChange = [](const char *key,int,double,void *ctx) {
+    content.onChange = [](const char *key,int index,double,void *ctx) {
         auto *robot = static_cast<Robot *>(ctx);
         if ((robot->mode=="ring" || robot->mode=="list" || robot->mode=="focus" || robot->mode=="record") &&
             !robot->detail.empty())
             robot->content.expand(robot->detail.c_str());
         else if (const char *text = robot->content.cutText(key))
             robot->content.expand(text);
+        else if (robot->mode=="view" && robot->onViewTap)
+            robot->onViewTap(key, index, robot->tapContext);
     };
 }
 Robot::~Robot() {
