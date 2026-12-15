@@ -1,0 +1,149 @@
+// Local, one-shot conversations. The CLIs own their login and receive only the
+// submitted question, in an empty working directory outside the user's project.
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MESSAGES } from '@fredo/protocol';
+import { Hono } from 'hono';
+import { fredoHome } from './modules.ts';
+
+type Agent = 'claude' | 'codex';
+type State = 'ready' | 'login' | 'missing' | 'unknown';
+const isAgent = (x: unknown): x is Agent => x === 'claude' || x === 'codex';
+const names = { claude: 'Claude Code', codex: 'Codex' };
+
+function run(agent: Agent, args: string[], cwd: string, input?: string) {
+  const env = { ...process.env };
+  for (const key of ['ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN','OPENAI_API_KEY','CODEX_API_KEY','CLAUDECODE'])
+    delete env[key];
+  return new Promise<string>((resolve, reject) => {
+    const child = execFile(agent, args, { cwd, env, timeout: input ? 60000 : 8000, maxBuffer: 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) reject(err);
+        else resolve((input ? stdout : stdout + stderr).trim());
+      });
+    child.stdin?.on('error', () => {}).end(input);
+  });
+}
+
+async function detect(agent: Agent): Promise<State> {
+  try {
+    const result = await run(agent, agent === 'claude' ? ['auth','status','--json'] : ['login','status'], tmpdir());
+    if (agent === 'claude') {
+      const auth = JSON.parse(result);
+      return auth.loggedIn && auth.authMethod === 'claude.ai' ? 'ready' : 'login';
+    }
+    return /logged in using chatgpt/i.test(result) ? 'ready' : 'login';
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' ? 'missing' : String(code) === '1' ? 'login' : 'unknown';
+  }
+}
+
+const instructions = `Sos Fredo. Contestá en español en texto plano, máximo 110 caracteres. No ejecutes acciones.
+Para el clima actual de una ciudad devolvé únicamente CLIMA|ciudad|código ISO de país de dos letras.
+El hub consultará los datos actuales. Nunca inventes datos en vivo. Si falta la ciudad, pedila.`;
+
+async function query(agent: Agent, question: string) {
+  const cwd = await mkdtemp(join(tmpdir(), 'fredo-chat-'));
+  try {
+    const args = agent === 'claude'
+      ? ['-p','--output-format','text','--no-session-persistence','--tools','','--strict-mcp-config',
+         '--disable-slash-commands','--setting-sources','','--system-prompt',instructions]
+      : ['exec','--ephemeral','--skip-git-repo-check','--ignore-user-config','--ignore-rules',
+         '--sandbox','read-only','-c','features.shell_tool=false','-'];
+    return await run(agent, args, cwd, agent === 'claude' ? question : instructions + '\n\nPregunta: ' + question);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+const text = (value: string) => ({ type: 'text', props: { text: value } });
+const title = (value: string) => ({ type: 'title', props: { text: value } });
+function card(...nodes: {type: string; props: object}[]) {
+  const entries = nodes.map((node, i) => ['n' + i, { ...node, children: [] }] as const);
+  const root = { type: 'center', props: {}, children: entries.map(([key]) => key) };
+  const view = { root: 'root', elements: { root, ...Object.fromEntries(entries) } };
+  return { type: 'view', view: MESSAGES.view.parse({ source: 'Fredo', view }).view };
+}
+
+async function weather(city: string, country: string) {
+  const get = async (url: string) => {
+    const res = await fetch(url, {signal: AbortSignal.timeout(8000)});
+    if (!res.ok) throw Error('weather');
+    return res.json();
+  };
+  const geo = await get('https://geocoding-api.open-meteo.com/v1/search?' +
+    new URLSearchParams({ name: city, countryCode: country, count: '1', language: 'es' }));
+  const place = geo.results?.[0];
+  if (!place) return card(title('Clima'), text('No encontré esa ciudad.'));
+  const data = await get('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({
+    latitude: String(place.latitude), longitude: String(place.longitude), timezone:'auto',
+    current:'temperature_2m,relative_humidity_2m,weather_code',
+  }));
+  const {temperature_2m: value, relative_humidity_2m: humidity, weather_code: code, time} = data.current;
+  if (![value,humidity,code].every(Number.isFinite)) throw Error('weather');
+  const sky = ['Despejado','Casi despejado','Algo nublado','Nublado'][code] ??
+    (code < 50 ? 'Niebla' : code >= 95 ? 'Tormenta' : code >= 71 && code <= 77 || code >= 85 ? 'Nieve' : 'Lluvia');
+  return card(title(place.name), {type:'number', props:{value, unit:'°C'}},
+    {type:'tag', props:{text:sky, tone:'info'}}, text('Humedad ' + humidity + ' %'),
+    text('Open-Meteo · ' + time.slice(11,16)));
+}
+
+export function assistant(home = fredoHome(), probe = detect, ask = query) {
+  const app = new Hono();
+  const file = join(home, 'agent.json');
+  let busy = false;
+  let pending: Promise<{claude: State; codex: State}> | undefined;
+  async function agents() {
+    pending ??= Promise.all([probe('claude'), probe('codex')])
+      .then(([claude, codex]) => ({claude, codex})).finally(() => { pending = undefined; });
+    const states = await pending;
+    const saved = await readFile(file, 'utf8').catch(() => '');
+    const favorite: unknown = saved ? JSON.parse(saved) : null;
+    const ready = (['claude','codex'] as const).filter(key => states[key] === 'ready');
+    return { ...states, favorite: isAgent(favorite) ? favorite : null,
+      selected: isAgent(favorite) ? favorite : ready.length === 1 ? ready[0]! : null };
+  }
+  app.use('*', async (c,next) => {
+    if (c.req.header('origin') || !/^127\.0\.0\.1(:\d+)?$/.test(c.req.header('host') ?? ''))
+      return c.json({error:'local_only'},403);
+    return next();
+  });
+  app.get('/agents', async c => c.json(await agents()));
+  app.post('/agents', async c => {
+    const agent: unknown = (await c.req.json().catch(() => null))?.favorite;
+    if (!isAgent(agent) && agent !== null) return c.json({error:'invalid'},400);
+    await mkdir(home, {recursive:true});
+    const tmp = file + '.' + crypto.randomUUID();
+    await writeFile(tmp, JSON.stringify(agent), {mode:0o600});
+    await rename(tmp, file);
+    return c.json(await agents());
+  });
+  app.post('/question', async c => {
+    const question: unknown = (await c.req.json().catch(() => null))?.question;
+    if (typeof question !== 'string' || !question.trim() || question.length > 1000)
+      return c.json({error:'invalid'},400);
+    if (busy) return c.json(card(title('Fredo'), text('Hay una pregunta en curso.')));
+    busy = true;
+    try {
+      const state = await agents();
+      const agent = state.selected;
+      if (!agent) return c.json(card(title('Elegí un agente'), text('Clic derecho · Configuración · IA')));
+      if (state[agent] !== 'ready') return c.json(card(title(names[agent]), text('Revisá tu sesión o cambiá de agente.')));
+      const answer = (await ask(agent, question.trim())).trim();
+      const match = /^CLIMA\|([^|\n]{1,60})\|([A-Z]{2})$/iu.exec(answer);
+      if (match) {
+        try { return c.json(await weather(match[1]!.trim(), match[2]!.toUpperCase())); }
+        catch { return c.json(card(title('Clima'), text('No pude consultar Open-Meteo.'))); }
+      }
+      if (!answer) throw Error('empty');
+      const lines = answer.replace(/\s+/g,' ').match(/.{1,42}(?:\s|$)|.{1,42}/gu) ?? [];
+      return c.json(card(title(names[agent]), ...lines.slice(0,4).map(s => text(s.trim()))));
+    } catch {
+      return c.json(card(title('Fredo'), text('El agente no respondió. Revisá tu sesión.')));
+    } finally { busy = false; }
+  });
+  return app;
+}

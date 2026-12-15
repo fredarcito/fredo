@@ -8,6 +8,7 @@ import {
   MESSAGES, ModuleInput, PROTOCOL_VERSION, RobotEvent, type ErrorResult, type InboxItem, type RobotCommand, type StatusState,
 } from '@fredo/protocol';
 import { Hono, type Context } from 'hono';
+import { assistant } from './assistant.ts';
 import { Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './dispatcher.ts';
 import { ConflictError, Inbox } from './inbox.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
@@ -81,6 +82,7 @@ export function createApp(
   status: StatusBoard = new StatusBoard(() => {}),
   inbox: Inbox = new Inbox(items => dispatcher.sync(inboxCommand(items))),
   robotDir?: string,
+  localAssistant = false,
 ) {
   const app = new Hono();
   const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
@@ -95,6 +97,7 @@ export function createApp(
     await next();
   });
 
+  if (localAssistant) app.route('/assistant', assistant());
   if (robotDir) {
     app.get('/robot', c => c.redirect('/robot/'));
     app.get('/robot/*', serveStatic({
@@ -301,8 +304,8 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const inbox = new Inbox(items => dispatcher.sync(inboxCommand(items)), {
     ...(opts.inboxFile !== undefined && { file: opts.inboxFile }),
   });
-  const { app, injectWebSocket, closeSockets } = createApp(dispatcher, modules, status, inbox, opts.robotDir);
   const host = opts.host ?? DEFAULT_HOST;
+  const { app, injectWebSocket, closeSockets } = createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST);
   return new Promise(resolve => {
     let server: ServerType;
     server = serve({ fetch: app.fetch, port: opts.port ?? DEFAULT_PORT, hostname: host }, info => {

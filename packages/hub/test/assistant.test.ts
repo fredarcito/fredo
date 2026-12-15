@@ -1,0 +1,46 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { assistant } from '../src/assistant.ts';
+
+let home: string;
+beforeEach(async () => { home = await mkdtemp(join(tmpdir(), 'fredo-test-')); });
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await rm(home, {recursive:true, force:true});
+});
+const post = (data: object) => ({
+  method:'POST', headers:{host:'127.0.0.1:7777','content-type':'application/json'}, body:JSON.stringify(data),
+});
+const ready = async () => 'ready' as const;
+const question = post({question:'¿Qué hora es?'});
+
+it('waits for a choice, persists it and never silently sends to the other agent', async () => {
+  const ask = vi.fn(async () => 'Respuesta de prueba');
+  const app = assistant(home, ready, ask);
+  await app.request('/question', question);
+  expect(ask).not.toHaveBeenCalled();
+  await app.request('/agents', post({favorite:'codex'}));
+  const result = await assistant(home, ready, ask).request('/question', question);
+  expect(await result.text()).toContain('Respuesta de prueba');
+  expect(ask).toHaveBeenCalledWith('codex','¿Qué hora es?');
+  await assistant(home, async a => a === 'codex' ? 'login' : 'ready', ask).request('/question', question);
+  expect(ask).toHaveBeenCalledTimes(1);
+});
+it('uses the sole logged-in agent and current weather observations', async () => {
+  const ask = vi.fn(async () => 'CLIMA|Cúcuta|CO');
+  const app = assistant(home, async a => a === 'claude' ? 'ready' : 'missing', ask);
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({results:[{name:'Cúcuta', latitude:7.89, longitude:-72.5}]}))
+    .mockResolvedValueOnce(Response.json({current:{temperature_2m:31.5,relative_humidity_2m:47,weather_code:1,time:'2026-12-15T09:15'}})));
+  const result = await app.request('/question', post({question:'clima de Cúcuta'}));
+  expect(ask).toHaveBeenCalledWith('claude','clima de Cúcuta');
+  expect(await result.text()).toContain('31.5');
+});
+it('rejects browsers, invalid choices and empty prompts', async () => {
+  const app = assistant(home, ready);
+  expect((await app.request('/agents', {headers:{host:'127.0.0.1',origin:'http://localhost'}})).status).toBe(403);
+  expect((await app.request('/agents', post({favorite:'shell'}))).status).toBe(400);
+  expect((await app.request('/question', post({question:' '}))).status).toBe(400);
+});
