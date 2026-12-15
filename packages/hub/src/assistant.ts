@@ -1,7 +1,8 @@
 // Local conversations. Claude Code starts as the user's own Claude: their
 // settings, permission mode, hooks, connectors, skills and CLAUDE.md, in their
 // home folder. It is one warm conversation (warm.ts): every question, and every
-// "Responder", continues it, also after the hub restarts. It is a real session,
+// "Responder", continues it, also after the hub restarts, until two hours
+// without questions start a new one. It is a real session,
 // so it also shows in `claude --resume`.
 // Codex still runs one-shot with only the submitted question.
 import { execFile } from 'node:child_process';
@@ -116,7 +117,7 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask) {
   const file = join(home, 'agent.json');
   let busy = false;
   // Without a given ask (tests), Claude is the one warm session of this hub.
-  const session = given ? undefined : new ClaudeSession(home, claudeArgs, ANSWER_MS);
+  const session = given ? undefined : new ClaudeSession(home, claudeArgs, { answerMs: ANSWER_MS });
   const ask: Ask = given ?? ((agent, question) => agent === 'claude' ? session!.ask(question) : codex(question));
   /** Starts the warm session as soon as Claude is the agent in use. */
   const warm = (state: {selected: Agent | null; claude: State}) => {

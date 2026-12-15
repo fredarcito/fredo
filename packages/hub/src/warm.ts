@@ -1,7 +1,8 @@
 // One Claude Code conversation for Fredo, kept warm. Claude Code starts once in
 // stream mode (settings, hooks and MCP connectors load before the first
-// question) and every question goes to the same session. Its id is saved, so a
-// restarted hub resumes the same conversation instead of starting a new one.
+// question) and every question goes to the same session. Its id and the time of
+// its last answer are saved, so a restarted hub resumes it. After IDLE_MS without
+// questions it ends: the next one starts a new conversation, already warm.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -9,6 +10,9 @@ import { join } from 'node:path';
 
 export interface Answer { text: string; session?: string }
 type Spawn = (args: string[]) => ChildProcessWithoutNullStreams;
+/** How long without questions before Fredo starts a new conversation. */
+export const IDLE_MS = 2 * 60 * 60_000;
+interface Options { answerMs: number; idleMs?: number; start?: Spawn; now?: () => number }
 
 /** Claude Code's env without API keys: only the person's own sign-in, no extra billing. */
 export function cleanEnv(): NodeJS.ProcessEnv {
@@ -18,6 +22,10 @@ export function cleanEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+// Claude Code goes with the hub.
+const live = new Set<ChildProcessWithoutNullStreams>();
+process.once('exit', () => { for (const child of live) child.kill(); });
+
 const spawnClaude: Spawn = args => spawn('claude', args, { cwd: homedir(), env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
 
 export class ClaudeSession {
@@ -25,29 +33,43 @@ export class ClaudeSession {
   private buffer = '';
   private waiting: { resolve: (a: Answer) => void; reject: (e: Error) => void; timer: NodeJS.Timeout } | undefined;
   private session: string | undefined;
+  /** When the conversation last answered. */
+  private at = 0;
+  private idle: NodeJS.Timeout | undefined;
   private loaded = false;
+  /** Writes to the session file, one after another. */
+  private writes: Promise<void> = Promise.resolve();
   /** The saved session this process resumed, until it answers once. */
   private resuming: string | undefined;
   private lastError = '';
   private readonly file: string;
   private readonly args: string[];
   private readonly answerMs: number;
+  private readonly idleMs: number;
   private readonly start: Spawn;
+  private readonly now: () => number;
 
-  constructor(home: string, args: string[], answerMs: number, start: Spawn = spawnClaude) {
+  constructor(home: string, args: string[], { answerMs, idleMs = IDLE_MS, start = spawnClaude, now = Date.now }: Options) {
     this.file = join(home, 'claude-session.json');
     this.args = args;
     this.answerMs = answerMs;
+    this.idleMs = idleMs;
     this.start = start;
+    this.now = now;
   }
 
-  /** Starts Claude Code now, resuming the saved conversation, so the first question is fast. */
+  /** Starts Claude Code now, resuming the saved conversation if it is recent, so the first question is fast. */
   async warm(): Promise<void> {
     if (this.child) return;
     if (!this.loaded) {
       this.loaded = true;
       const saved = await readFile(this.file, 'utf8').then(t => JSON.parse(t) as unknown, () => null);
-      if (typeof saved === 'string') this.session = saved;
+      const { session, at } = (saved ?? {}) as { session?: unknown; at?: unknown };
+      if (typeof session === 'string' && typeof at === 'number' && this.now() - at < this.idleMs) {
+        this.session = session;
+        this.at = at;
+        this.armIdle();
+      }
     }
     if (this.child) return;
     const child = this.start(this.session ? [...this.args, '--resume', this.session] : this.args);
@@ -59,14 +81,14 @@ export class ClaudeSession {
     child.stderr.on('data', (chunk: string) => { this.lastError = chunk.trim().slice(-300); });
     child.stdin.on('error', () => {});
     child.on('error', err => this.ended(child, err));
-    // Claude Code goes with the hub.
-    const kill = () => child.kill();
-    process.once('exit', kill);
-    child.on('exit', () => { process.off('exit', kill); this.ended(child, new Error('claude exited')); });
+    live.add(child);
+    child.on('exit', () => { live.delete(child); this.ended(child, new Error('claude exited')); });
   }
 
   /** Sends a question to the conversation and resolves with its answer. */
   async ask(question: string): Promise<Answer> {
+    // Checked against the clock too: timers stand still while the Mac sleeps.
+    if (this.session && !this.waiting && this.now() - this.at >= this.idleMs) await this.renew();
     await this.warm();
     if (this.waiting) throw new Error('busy');
     return new Promise<Answer>((resolve, reject) => {
@@ -82,6 +104,7 @@ export class ClaudeSession {
   }
 
   stop(): void {
+    clearTimeout(this.idle);
     const child = this.child;
     this.child = undefined;
     this.buffer = '';
@@ -101,10 +124,10 @@ export class ClaudeSession {
       // Only a conversation that answered is saved: Claude Code writes it then.
       if (ok && typeof message.session_id === 'string') {
         this.resuming = undefined;
-        if (message.session_id !== this.session) {
-          this.session = message.session_id;
-          void this.save(message.session_id);
-        }
+        this.session = message.session_id;
+        this.at = this.now();
+        void this.save(message.session_id, this.at);
+        this.armIdle();
       }
       if (!this.waiting) continue;
       const { resolve, reject, timer } = this.waiting;
@@ -122,7 +145,7 @@ export class ClaudeSession {
     // forget it, so the next start is a new one instead of failing forever.
     if (this.resuming && this.resuming === this.session) {
       this.session = undefined;
-      void rm(this.file, { force: true });
+      void this.write(() => rm(this.file, { force: true }));
     }
     this.resuming = undefined;
     this.buffer = '';
@@ -134,10 +157,34 @@ export class ClaudeSession {
     }
   }
 
-  private async save(session: string): Promise<void> {
-    await mkdir(join(this.file, '..'), { recursive: true });
-    const tmp = `${this.file}.${process.pid}`;
-    await writeFile(tmp, JSON.stringify(session), { mode: 0o600 });
-    await rename(tmp, this.file);
+  /** Ends the conversation after IDLE_MS without questions and warms a new one. */
+  private armIdle(): void {
+    clearTimeout(this.idle);
+    this.idle = setTimeout(() => {
+      if (this.waiting) this.armIdle();
+      else void this.renew().then(() => this.warm()).catch(() => {});
+    }, Math.max(0, this.at + this.idleMs - this.now()));
+    this.idle.unref();
+  }
+
+  private async renew(): Promise<void> {
+    this.stop();
+    this.session = undefined;
+    this.at = 0;
+    await this.write(() => rm(this.file, { force: true }));
+  }
+
+  private save(session: string, at: number): Promise<void> {
+    return this.write(async () => {
+      await mkdir(join(this.file, '..'), { recursive: true });
+      const tmp = `${this.file}.${process.pid}`;
+      await writeFile(tmp, JSON.stringify({ session, at }), { mode: 0o600 });
+      await rename(tmp, this.file);
+    });
+  }
+
+  private write(op: () => Promise<unknown>): Promise<void> {
+    this.writes = this.writes.then(op).then(() => {}, () => {});
+    return this.writes;
   }
 }

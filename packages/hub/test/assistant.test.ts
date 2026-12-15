@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REPLY_KEY, assistant, claudeArgs } from '../src/assistant.ts';
-import { ClaudeSession } from '../src/warm.ts';
+import { ClaudeSession, IDLE_MS } from '../src/warm.ts';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -88,20 +88,20 @@ it('keeps one warm Claude session, saved and resumed after a restart', async () 
     });
     return child as never;
   };
-  const one = new ClaudeSession(home, claudeArgs, 1000, fake);
+  const one = new ClaudeSession(home, claudeArgs, {answerMs: 1000, start: fake});
   expect(await one.ask('hola')).toEqual({text:'re: hola', session:'s1'});
   expect((await one.ask('¿y?')).text).toBe('re: ¿y?');
   expect(starts).toHaveLength(1);
-  await vi.waitFor(async () => expect(JSON.parse(await readFile(join(home, 'claude-session.json'), 'utf8'))).toBe('s1'));
+  await vi.waitFor(async () => expect(JSON.parse(await readFile(join(home, 'claude-session.json'), 'utf8')).session).toBe('s1'));
   one.stop();
-  const two = new ClaudeSession(home, claudeArgs, 1000, fake);
+  const two = new ClaudeSession(home, claudeArgs, {answerMs: 1000, start: fake});
   await two.ask('sigo');
   expect(starts[1]).toEqual([...claudeArgs, '--resume', 's1']);
   expect(sent).toEqual(['hola', '¿y?', 'sigo']);
   two.stop();
 });
 it('starts a new conversation when the saved one cannot be resumed', async () => {
-  await writeFile(join(home, 'claude-session.json'), JSON.stringify('gone'));
+  await writeFile(join(home, 'claude-session.json'), JSON.stringify({session: 'gone', at: Date.now()}));
   const starts: string[][] = [];
   const fake = (args: string[]) => {
     starts.push(args);
@@ -115,12 +115,45 @@ it('starts a new conversation when the saved one cannot be resumed', async () =>
     });
     return child as never;
   };
-  const session = new ClaudeSession(home, claudeArgs, 1000, fake);
+  const session = new ClaudeSession(home, claudeArgs, {answerMs: 1000, start: fake});
   await expect(session.ask('hola')).rejects.toThrow('No conversation found');
   await vi.waitFor(() => expect(starts).toHaveLength(1));
   await new Promise(r => setImmediate(r));
   expect((await session.ask('hola')).text).toBe('ok');
   expect(starts[1]).toEqual(claudeArgs);
-  await vi.waitFor(async () => expect(JSON.parse(await readFile(join(home, 'claude-session.json'), 'utf8'))).toBe('new'));
+  await vi.waitFor(async () => expect(JSON.parse(await readFile(join(home, 'claude-session.json'), 'utf8')).session).toBe('new'));
   session.stop();
+});
+it('starts a new conversation after two hours without questions', async () => {
+  let clock = 1_000_000;
+  let id = 0;
+  const starts: string[][] = [];
+  const fake = (args: string[]) => {
+    starts.push(args);
+    const child = fakeChild();
+    const session = args.includes('--resume') ? args.at(-1)! : 's' + ++id;
+    child.stdin.on('data', () => child.stdout.write(JSON.stringify({type:'result', session_id: session, result:'ok'}) + '\n'));
+    return child as never;
+  };
+  const one = new ClaudeSession(home, claudeArgs, {answerMs: 1000, idleMs: IDLE_MS, start: fake, now: () => clock});
+  expect((await one.ask('hola')).session).toBe('s1');
+  clock += IDLE_MS - 1;
+  expect((await one.ask('sigo')).session).toBe('s1');
+  one.stop();
+  // A restarted hub resumes it while it is recent...
+  await vi.waitFor(async () => expect(JSON.parse(await readFile(join(home, 'claude-session.json'), 'utf8')).at).toBe(clock));
+  const two = new ClaudeSession(home, claudeArgs, {answerMs: 1000, idleMs: IDLE_MS, start: fake, now: () => clock});
+  expect((await two.ask('otra')).session).toBe('s1');
+  expect(starts[1]).toEqual([...claudeArgs, '--resume', 's1']);
+  // ...and after two hours of silence (a sleeping Mac included) starts a new one.
+  clock += IDLE_MS;
+  expect((await two.ask('nueva')).session).toBe('s2');
+  expect(starts[2]).toEqual(claudeArgs);
+  two.stop();
+  clock += IDLE_MS;
+  const three = new ClaudeSession(home, claudeArgs, {answerMs: 1000, idleMs: IDLE_MS, start: fake, now: () => clock});
+  await three.ask('mañana');
+  expect(starts[3]).toEqual(claudeArgs);
+  await vi.waitFor(async () => expect(JSON.parse(await readFile(join(home, 'claude-session.json'), 'utf8')).session).toBe('s3'));
+  three.stop();
 });
