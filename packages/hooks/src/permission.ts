@@ -72,6 +72,31 @@ export function describePermission(input: PermissionRequestInput, locale: Locale
   return { label: LABEL, title, ...(detail && { detail }) };
 }
 
+const ASKS = { en: 'Claude asks you', es: 'Claude te pregunta' } as const;
+
+/**
+ * AskUserQuestion is a question with options, not a permission: approve or
+ * reject cannot answer it. Fredo shows the question and the numbered options as
+ * a card (the whole text behind "Ver más"), and the person picks in the terminal.
+ */
+export function describeQuestion(input: PermissionRequestInput, locale: Locale): MessageInput<'show'> | null {
+  if (input.tool_name !== 'AskUserQuestion') return null;
+  const questions = Array.isArray(input.tool_input?.questions) ? input.tool_input.questions : [];
+  const parts = questions.flatMap(q => {
+    if (!q || typeof q !== 'object') return [];
+    const { question, options } = q as { question?: unknown; options?: unknown };
+    const lines = typeof question === 'string' ? [question] : [];
+    if (Array.isArray(options))
+      options.forEach((o, i) => {
+        const { label, description } = (o ?? {}) as { label?: unknown; description?: unknown };
+        if (typeof label === 'string')
+          lines.push(`${i + 1}. ${label}${typeof description === 'string' && description ? ` — ${description}` : ''}`);
+      });
+    return lines.length ? [lines.join('\n')] : [];
+  });
+  return { title: ASKS[locale], ...(parts.length && { subtitle: parts.join('\n\n') }) };
+}
+
 /** Hook output for an answer; null = print nothing, so Claude Code asks in the terminal. */
 export function decisionFor(result: Pick<AskResult, 'approved'>): PermissionDecisionOutput | null {
   if (result.approved === null) return null;

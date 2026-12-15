@@ -46,3 +46,17 @@ describe('helpers', () => {
     expect(sourceFor(req('Bash', {}))).toBe('claude-code:abc');
   });
 });
+
+it('shows AskUserQuestion as a card with its options, for the terminal to answer', async () => {
+  const { describeQuestion } = await import('../src/permission.ts');
+  const input = {
+    hook_event_name: 'PermissionRequest', tool_name: 'AskUserQuestion',
+    tool_input: { questions: [{ question: '¿Dónde están los comentarios?', header: 'Fuente',
+      options: [{ label: 'GitHub', description: 'Un PR' }, { label: 'Linear' }] }] },
+  };
+  expect(describeQuestion(input, 'es')).toEqual({
+    title: 'Claude te pregunta',
+    subtitle: '¿Dónde están los comentarios?\n1. GitHub — Un PR\n2. Linear',
+  });
+  expect(describeQuestion({ ...input, tool_name: 'Bash' }, 'es')).toBeNull();
+});

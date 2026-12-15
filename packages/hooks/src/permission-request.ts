@@ -12,7 +12,7 @@
 
 import { createFredo, FredoError } from '@fredo/sdk';
 import { addPending, removePending } from './pending.ts';
-import { askIdFor, decisionFor, describePermission, localeFrom, sourceFor, type PermissionRequestInput } from './permission.ts';
+import { askIdFor, decisionFor, describePermission, describeQuestion, localeFrom, sourceFor, type PermissionRequestInput } from './permission.ts';
 
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
@@ -23,6 +23,15 @@ async function readStdin(): Promise<string> {
 async function main(): Promise<void> {
   const input = JSON.parse(await readStdin()) as PermissionRequestInput;
   if (input.hook_event_name !== 'PermissionRequest' || typeof input.tool_name !== 'string') return;
+  const locale = localeFrom(process.env.FREDO_LANG ?? process.env.LANG);
+
+  // A question with options: Fredo shows it, the terminal takes the answer.
+  const question = describeQuestion(input, locale);
+  if (question) {
+    const fredo = createFredo({ ...(process.env.FREDO_URL && { url: process.env.FREDO_URL }), source: sourceFor(input) });
+    await fredo.show(question);
+    return;
+  }
 
   // If the user answers in the terminal, Claude Code leaves this hook running:
   // the withdraw hook (withdraw.ts) cancels the ask by its id, and this process
@@ -40,7 +49,7 @@ async function main(): Promise<void> {
 
   const fredo = createFredo({ ...(process.env.FREDO_URL && { url: process.env.FREDO_URL }), source: sourceFor(input) });
   const timeout = Number(process.env.FREDO_ASK_TIMEOUT_MS);
-  const ask = describePermission(input, localeFrom(process.env.FREDO_LANG ?? process.env.LANG));
+  const ask = describePermission(input, locale);
   const message = { ...ask, id, ...(Number.isInteger(timeout) && timeout > 0 && { timeoutMs: timeout }) };
   addPending(input.session_id, id);
   let result;
