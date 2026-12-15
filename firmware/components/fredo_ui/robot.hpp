@@ -38,6 +38,7 @@ class Robot {
     S opened, module, status, mode, caption, back, mood;
     int listPage = 0;
     S full, fullId; // the open item's whole text, for "Ver más"
+    S detail;       // the shown ring, list or timer's whole text, for "Ver más"
     uint32_t start = 0, duration = 0, lastSecond = 0, reaction = 0, reactionMs = 0;
     S badge;
     float badgeX = 0, badgeY = 0;

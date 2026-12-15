@@ -73,7 +73,7 @@ La cara y sus pantallas existían dos veces: en TypeScript (`packages/face` y `p
 4. `npm run virtual` carga el WebAssembly (`packages/virtual/src/wasm`, en el repo para no necesitar Emscripten).
 5. Se retiró la cara en TypeScript. `packages/face` queda con la especificación y sus tipos; los datos que lee el generador del firmware viven en `firmware/components/fredo_ui/data`.
 
-Pendiente: el panel "Ver más" ya existe en C++ (`View::expand`) y lo usa el buzón; falta conectarlo al anillo, la lista y el foco.
+El panel "Ver más" (`View::expand`) lo usan el buzón, el anillo, la lista y el foco.
 
 ## Fase 1 — Llega la placa
 

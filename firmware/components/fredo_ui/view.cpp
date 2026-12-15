@@ -99,7 +99,7 @@ struct Node {
     Kind type = Stack;
     int n = 0, child[8]{};
     float height = 0;
-    bool alignStart = false;
+    bool alignStart = false, cut = false;
     Box box{};
     double value = 0;
     uint32_t tick = 0;
@@ -149,10 +149,13 @@ struct Painter {
              j < std::min(Ui::size, int((y + radius) * k + .5f)); ++j)
             std::fill(r.data + j * Ui::size + left, r.data + j * Ui::size + right, solid);
     }
-    void text(const char *s, float x, float y, float width, Color color = white, int size = 22,
-              lv_text_align_t align = LV_TEXT_ALIGN_CENTER, int lines = 1, bool recolor = false) {
+    // Draws s in up to `lines` lines, cut with "...". With `more`, a cut text ends with
+    // "… more" in the accent color instead. Returns whether the text was cut.
+    bool text(const char *s, float x, float y, float width, Color color = white, int size = 22,
+              lv_text_align_t align = LV_TEXT_ALIGN_CENTER, int lines = 1, bool recolor = false,
+              const char *more = nullptr) {
         if (!s || !*s || width < 4)
-            return;
+            return false;
         const lv_font_t *font = size >= 68   ? &fredo68
                                 : size >= 48 ? &fredo48
                                 : size >= 34 ? &fredo34
@@ -169,12 +172,33 @@ struct Painter {
             measure();
         }
         int n = int(strlen(buf));
-        while (n > 0 && dim.y > lines * font->line_height) {
+        const bool cut = dim.y > lines * font->line_height;
+        char tail[64] = "...";
+        if (cut && more && *more) {
+            // LVGL colors "#rrggbb text#": drop '#' from the text itself.
+            char *o = buf;
+            for (const char *i = buf; *i; ++i)
+                if (*i != '#')
+                    *o++ = *i;
+            *o = 0;
+            n = int(strlen(buf));
+            std::snprintf(tail, sizeof tail, "…  #%06x %s#", unsigned(ink(cyan)), more);
+            recolor = true;
+        }
+        const auto cutFlags = recolor ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE;
+        auto fits = [&]() {
+            lv_text_get_size(&dim, buf, font, 0, 0, limit, cutFlags);
+            return dim.y <= lines * font->line_height;
+        };
+        if (cut) {
             do {
-                --n;
-            } while (n > 0 && (buf[n] & 0xc0) == 0x80);
-            std::snprintf(buf + n, sizeof(buf) - n, "...");
-            measure();
+                do {
+                    --n;
+                } while (n > 0 && (buf[n] & 0xc0) == 0x80);
+                while (n > 0 && buf[n - 1] == ' ')
+                    --n;
+                std::snprintf(buf + n, sizeof(buf) - n, "%s", tail);
+            } while (n > 0 && !fits());
         }
         lv_layer_t layer;
         lv_canvas_init_layer(canvas, &layer);
@@ -184,11 +208,12 @@ struct Painter {
         d.font = font;
         d.align = align;
         d.color = lv_color_hex(ink(color));
-        d.flag = flags;
+        d.flag = cutFlags;
         const int left = int((x - width / 2) * k), top = int(y * k) - dim.y / 2;
         lv_area_t area{left, top, left + limit - 1, top + dim.y - 1};
         lv_draw_label(&layer, &d, &area);
         lv_canvas_finish_layer(canvas, &layer);
+        return cut;
     }
     void icon(const char *name, float x, float y, float size, Color c) {
         if (auto *mask = iconMask(name))
@@ -473,8 +498,11 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             std::snprintf(line, sizeof line, "%s  #%06x %s#", str(p, "text"), unsigned(g.ink(cyan)), str(p, "more"));
             g.text(line, x, y, w, grey, 22, alignment, node.type == Text ? 2 : 1, true);
         } else
-            g.text(str(p, "text"), x, y, w, node.type == Title ? white : grey, node.type == Title ? 34 : 22,
-                   alignment, node.type == Text ? 2 : 1);
+            // "expand": a cut text ends with "… Ver más" and opens the full text when tapped.
+            node.cut = g.text(str(p, "text"), x, y, w, node.type == Title ? white : grey,
+                              node.type == Title ? 34 : 22, alignment, node.type == Text ? 2 : 1, false,
+                              flag(p, "expand") ? "Ver más" : nullptr) &&
+                       flag(p, "expand");
         break;
     case Number: {
         int dec = integer(p, "decimals", 6);
@@ -552,7 +580,9 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         if (tw)
             g.text(right, end - tw / 2, y, tw, c, 22, LV_TEXT_ALIGN_RIGHT);
         float span = end - tw - start - 4;
-        g.text(str(p, "title"), start + span / 2, y - (*sub ? 11 : 0), span, flag(p,"dim") ? grey : white, 22, LV_TEXT_ALIGN_LEFT);
+        node.cut = g.text(str(p, "title"), start + span / 2, y - (*sub ? 11 : 0), span, flag(p,"dim") ? grey : white, 22,
+                          LV_TEXT_ALIGN_LEFT, 1, false, flag(p, "expand") ? "Ver más" : nullptr) &&
+                   flag(p, "expand");
         if (*sub)
             g.text(sub, start + span / 2, y + 12, span, grey, 22, LV_TEXT_ALIGN_LEFT);
         if (flag(p, "unread"))
@@ -794,7 +824,9 @@ void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
     auto &v = *impl;
     const float t = smooth((now - v.start) / 400.f);
     Painter g{r, canvas, opacity, t, now};
-    v.paint(g, 0, {202, 207 + 9 * (1 - t), 304, v.nodes[0].height});
+    // The open panel stands alone: texts under it would peek out at its sides.
+    if (!open_)
+        v.paint(g, 0, {202, 207 + 9 * (1 - t), 304, v.nodes[0].height});
     if (pages > 1) {
         const float span = .86f;
         float a = pi / 2 + span * .5f;
@@ -927,7 +959,9 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
                 break;
             case Label:
             case Text:
-                if (!flag(*n.props, "press") && !*str(*n.props, "more"))
+            case Title:
+            case Row:
+                if (!n.cut && !flag(*n.props, "press") && !*str(*n.props, "more"))
                     continue;
                 v.held = i;
                 break;
@@ -1012,8 +1046,10 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
         n.value = date;
         break;
     }
-    case Label: // a link such as "Ver más"
+    case Label: // a link such as "Ver más", or a cut text
     case Text:
+    case Title:
+    case Row:
         break;
     default:
         return false;

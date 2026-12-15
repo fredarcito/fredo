@@ -91,6 +91,14 @@ Robot::Robot(Ui &owner, Sender fn) : ui(owner), send(fn) {
     mail.onChange = [](const char *key,int i,double,void *ctx) {
         static_cast<Robot *>(ctx)->changed(key,i);
     };
+    // A cut text on a ring, list or timer opens its whole text.
+    content.context = this;
+    content.onChange = [](const char *,int,double,void *ctx) {
+        auto *robot = static_cast<Robot *>(ctx);
+        if ((robot->mode=="ring" || robot->mode=="list" || robot->mode=="focus" || robot->mode=="record") &&
+            !robot->detail.empty())
+            robot->content.expand(robot->detail.c_str());
+    };
 }
 Robot::~Robot() {
     ui.robot_ = nullptr;
@@ -111,6 +119,7 @@ void Robot::home() {
 }
 bool Robot::display(const S &spec, const S &emotion) {
     if (!content.load(spec.c_str(),ui.now_)) return false;
+    content.collapse();
     mood = emotion;
     content.navigation = 0;
     if (reading()) {
@@ -143,9 +152,9 @@ void Robot::showList() {
     Page p;
     int pages = (int(rows.size())+2)/3;
     listPage = (listPage+pages)%pages;
-    p.text("heading","title",caption);
+    if (!caption.empty()) p.add("heading","title","\"text\":"+quote(caption)+",\"expand\":true");
     for (int i = 3*listPage; i < std::min(int(rows.size()),3*listPage+3); ++i)
-        p.add("r"+std::to_string(i),"row",rows[i]);
+        p.add("r"+std::to_string(i),"row",rows[i]+",\"expand\":true");
     if (pages > 1) p.text("page","label",std::to_string(listPage+1)+" / "+std::to_string(pages));
     display(p.build());
 }
@@ -161,7 +170,7 @@ void Robot::clock(uint32_t now) {
     if (started && ui.view_ == &content && content.setText("clock",time)) return;
     Page p;
     p.add("icon","icon",focus ? R"("name":"clock")" : R"("name":"mic","tone":"bad")");
-    p.text("title","title",caption);
+    if (!caption.empty()) p.add("title","title","\"text\":"+quote(caption)+",\"expand\":true");
     p.text("clock","title",time);
     if (!focus) p.add("rec","tag",R"("text":"Grabando","tone":"bad")");
     display(p.build());
@@ -285,7 +294,9 @@ bool Robot::handle(const S &raw, uint32_t now) {
     }
     if (type == "ring") {
         Page p;
-        p.text("label","title",first(str(d,"label"),64));
+        detail = first(str(d,"label"),600);
+        const S label = first(detail,64);
+        if (!label.empty()) p.add("label","title","\"text\":"+quote(label)+",\"expand\":true");
         p.add("progress","progressRing","\"unit\":\"%\",\"tone\":\"good\",\"value\":"+std::to_string(100*number(d,"value")));
         return display(p.build());
     }
@@ -293,8 +304,12 @@ bool Robot::handle(const S &raw, uint32_t now) {
         auto &items = field(d,"items");
         if (!items.IsArray() || items.Empty()) return false;
         caption = first(str(d,"title"),64);
+        detail = first(str(d,"title"),600);
+        if (!detail.empty()) detail += "\n";
         rows.clear();
         for (auto &v:items.GetArray()) {
+            const S time = first(str(v,"time"),20), label = first(str(v,"label"),600);
+            detail += (detail.empty() ? "" : "\n") + (time.empty() ? label : time + "  " + label);
             rows.push_back("\"title\":"+quote(first(str(v,"label"),80))+",\"trailing\":"+quote(first(str(v,"time"),20))+
                            (field(v,"dim").IsTrue()?",\"dim\":true":""));
         }
@@ -305,7 +320,8 @@ bool Robot::handle(const S &raw, uint32_t now) {
     start = now;
     duration = uint32_t(std::clamp(number(d,"seconds"),0.,4294967295.));
     lastSecond = UINT32_MAX;
-    caption = first(str(d,"label",type=="focus"?"Concentración":"Nota de voz"),64);
+    detail = first(str(d,"label",type=="focus"?"Concentración":"Nota de voz"),600);
+    caption = first(detail,64);
     // A new timer must replace the previous title and icon even at the same second.
     clock(now);
     return true;
@@ -448,6 +464,12 @@ bool Robot::action(Action a) {
             opened=inbox[(current()+dir+n)%n].id;
             showMail();
         }
+        return true;
+    }
+    if (ui.view_ == &content && content.expanded()) {
+        // The open panel takes back to close and the arrows to scroll.
+        if (a==Action::Back) content.collapse();
+        else if (a==Action::Up || a==Action::Down) content.scroll(dir*60.f);
         return true;
     }
     if (ui.view_ == &content) {
