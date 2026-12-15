@@ -15,6 +15,22 @@ npm ci
 npm run native
 ```
 
+### Floating pet on macOS
+
+Run `npm run pet` from the repository root. Fredo starts near the bottom right
+of the desktop at 140 × 140 points. Drag the face to move it. Double-click
+to open apps, scroll through the grid and click an icon. Drag the eyes to move
+an open view or click them to go back. Right-click for the mailbox (when
+available) or to quit.
+
+For MCP, use one native window at a time and keep `npm run hub` running in
+another terminal. Both modes use the same robot, views and animation code.
+AppKit handles the transparent panel and sends pointer input to the shared UI.
+Only the floating window allocates the extra coverage plane. Run
+`npm run native -- --test-pet` for the headless interaction and layout checks.
+
+### Circular simulator
+
 Swipe up from the face to open the menu. Drag or scroll vertically and click
 an icon. Swipe sideways to switch apps. Swipe down in an app to return to the
 menu, then tap Fredo on the left edge to go home.

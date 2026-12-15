@@ -1,3 +1,4 @@
+#include "pet.hpp"
 #include "robot.hpp"
 #include "hub.hpp"
 #include "raster.hpp"
@@ -488,8 +489,85 @@ static void testHub() {
     }
 }
 
+static void testPet(bool capture) {
+    std::vector<uint8_t> mask(Ui::pixels);
+    fredo::Adaptive frame{mask.data()};
+    ui.setAdaptive(&frame);
+    fredo::Robot robot(ui, [](const std::string &) {});
+    std::vector<double> draws;
+    auto settle = [&](const char *name) {
+        for (int i = 0; i < 47; ++i) {
+            robot.update(ticks);
+            auto start = Clock::now();
+            if (render(ticks + 17))
+                draws.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+            check(frame.width <= 360 && frame.height <= 420, "pet bounds");
+        }
+        check(mask[0] == 0 && mask[size * size / 2 + size / 2] == 255, "pet coverage");
+        std::printf("%s %.0fx%.0f\n", name, frame.width, frame.height);
+        if (!capture)
+            return;
+        auto *f = fopen(("pet-" + std::string(name) + ".pam").c_str(), "wb");
+        check(f, "pet capture");
+        fprintf(f, "P7\nWIDTH %d\nHEIGHT %d\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", size, size);
+        for (int i = 0; i < Ui::pixels; ++i) {
+            auto rgb = fredo::unpack(panel[i]);
+            for (int shift : {16, 8, 0})
+                fputc((rgb >> shift) & 255, f);
+            fputc(mask[i], f);
+        }
+        fclose(f);
+    };
+    auto send = [&](const std::string &json) { check(robot.handle(json, ticks), "pet command"); };
+    settle("idle");
+    check(frame.width == 140 && frame.height == 140, "pet resting size");
+    ui.action(Action::Menu);
+    settle("menu");
+    check(frame.reveal == 1 && ui.screen() == Screen::Menu, "pet menu");
+    ui.pointerDown(122, 115);
+    ui.pointerUp(122, 115);
+    check(ui.screen() == Screen::App, "pet menu hit");
+    settle("app");
+    send(R"({"type":"focus","seconds":1500,"label":"Concentración"})");
+    settle("timer");
+    const float timer = frame.width;
+    send(R"({"type":"view","view":{"root":"r","elements":{
+        "r":{"type":"center","props":{},"children":["city","temp","state"]},
+        "city":{"type":"title","props":{"text":"Cúcuta"}},
+        "temp":{"type":"number","props":{"value":32,"unit":"°C"}},
+        "state":{"type":"tag","props":{"text":"Despejado","tone":"good"}}}}})");
+    settle("weather");
+    check(frame.width > timer, "pet width by content");
+    const float weather = frame.height;
+    send(std::string(R"({"type":"view","view":)") + gallery[8] + "}");
+    settle("calendar");
+    check(frame.height > weather, "pet height by content");
+    ui.pointerDown(size / 2, int(frame.eyesY * fredo::k));
+    ui.pointerUp(size / 2, int(frame.eyesY * fredo::k));
+    check(ui.screen() == Screen::Face, "pet header back");
+    const float expanded = frame.height;
+    for (int i = 0; i < 4; ++i)
+        render(ticks + 17);
+    check(frame.height > 140 && frame.height < expanded, "pet collapse in progress");
+    send(
+        R"({"type":"inbox","items":[{"id":"q","kind":"ask","title":"¿Continuar?","source":"Fredo","detail":"Prueba local"}]})");
+    settle("mail");
+    check(robot.reading(), "pet question");
+    send(R"({"type":"inbox","items":[]})");
+    send(R"({"type":"clear"})");
+    settle("home");
+    check(frame.width == 140 && frame.height == 140, "pet collapse");
+    std::sort(draws.begin(), draws.end());
+    printf("PASS floating render p95 %.2f ms\n", draws[draws.size() * 95 / 100]);
+    ui.setAdaptive(nullptr);
+}
 int main(int argc, char **argv) {
     init();
+    if (argc > 1 && (!strcmp(argv[1], "--test-pet") || !strcmp(argv[1], "--capture-pet"))) {
+        testPet(!strcmp(argv[1], "--capture-pet"));
+        lv_deinit();
+        return 0;
+    }
     if (argc>1 && !strcmp(argv[1],"--test-hub")) {
         testHub();
         lv_deinit();
@@ -501,6 +579,7 @@ int main(int argc, char **argv) {
         lv_deinit();
         return 0;
     }
+    if (argc > 1 && !strcmp(argv[1], "--pet")) return runPet(ui, panel, render);
     check(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0, "SDL");
     auto win =
         SDL_CreateWindow("Fredo  ·  ESP32-S3  ·  466 × 466", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,

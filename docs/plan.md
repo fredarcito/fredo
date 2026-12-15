@@ -121,7 +121,7 @@ El mismo hub con instalador, para personas que no son desarrolladoras.
 3. Configuración inicial: encuentra a Fredo por Bluetooth y le pasa el Wi-Fi.
 4. Un interruptor por cada agente instalado (Claude Desktop, ChatGPT, Cursor, Claude Code) que escribe su configuración. Revisar las extensiones de Claude Desktop que se instalan con un clic.
 5. Voz a texto local y gratis (por ejemplo, whisper.cpp). Notificaciones de la PC en Windows.
-6. Sin robot, el simulador en una ventana.
+6. Sin robot, el simulador en una ventana. **Prototipo nativo en macOS** disponible con `npm run pet`. La mascota flotante adapta su cuerpo al contenido y comparte la UI C++/LVGL con el ESP32-S3. Para validar la pantalla circular se usa `npm run native`. Falta distribuir la mascota con el instalador.
 
 ### Paso D3 — App móvil
 1. Configuración por Bluetooth desde el teléfono, y Fredo funciona sin la compu.

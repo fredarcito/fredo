@@ -25,7 +25,8 @@
     "check:s3": "sh firmware/native/check-s3.sh",
     "build:usefredo": "npm run build -w @fredo/cli",
     "pack:usefredo": "npm run build:usefredo && npm pack ./packages/cli/dist --pack-destination packages/cli/dist",
-    "demo:usefredo": "npm run build:usefredo && node packages/cli/dist/packages/cli/src/main.js"
+    "demo:usefredo": "npm run build:usefredo && node packages/cli/dist/packages/cli/src/main.js",
+    "pet": "npm run native -- --pet"
   },
   "engines": {
     "node": ">=22.6"
