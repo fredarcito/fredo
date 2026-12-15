@@ -12,11 +12,17 @@ After publication, npx can fetch the package directly.
 
 ```sh
 npx usefredo setup       # register Claude Code's MCP server and hooks
-npx usefredo             # start the hub, open the simulator if no robot connects
+npx usefredo             # start the hub; with no robot, open the pet (Mac) or the simulator
+npx usefredo --sim       # open the browser simulator, also on a Mac
 npx usefredo --no-sim    # start only the hub
+npx usefredo pet         # open the Mac pet
 npx usefredo status      # check the hub, robots, MCP and hooks
 npx usefredo uninstall   # remove Fredo's Claude Code integration
 ```
+
+On macOS, npm also installs `@fredo/pet-darwin`: Fredo's floating pet, the
+same interface as the device in a native window (macOS 13 or later). Ctrl+C
+closes the pet together with the hub this command started.
 
 The hub listens on `http://127.0.0.1:7777`. It serves the simulator at
 `/robot/` and its WebSocket at `/ws`. Set `FREDO_PORT` to change the port.

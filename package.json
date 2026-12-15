@@ -26,7 +26,8 @@
     "build:usefredo": "npm run build -w @fredo/cli",
     "pack:usefredo": "npm run build:usefredo && npm pack ./packages/cli/dist --pack-destination packages/cli/dist",
     "demo:usefredo": "npm run build:usefredo && node packages/cli/dist/packages/cli/src/main.js",
-    "pet": "npm run native -- --pet"
+    "pet": "npm run native -- --pet",
+    "pack:pet": "sh firmware/native/run.sh --pack-pet && npm pack ./packages/pet-darwin --pack-destination packages/pet-darwin"
   },
   "engines": {
     "node": ">=22.6"

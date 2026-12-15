@@ -12,7 +12,8 @@ let home: string;
 beforeEach(async () => { home = await mkdtemp(join(tmpdir(), 'fredo-test-')); });
 afterEach(async () => {
   vi.unstubAllGlobals();
-  await rm(home, {recursive:true, force:true});
+  // A session may still be saving its file when a test ends.
+  await rm(home, {recursive:true, force:true, maxRetries:5, retryDelay:20});
 });
 const post = (data: object) => ({
   method:'POST', headers:{host:'127.0.0.1:7777','content-type':'application/json'}, body:JSON.stringify(data),

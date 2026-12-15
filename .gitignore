@@ -4,3 +4,7 @@ dist/
 *.log
 .claude/settings.local.json
 /firmware/native/build/
+/packages/pet-darwin/bin/
+/packages/pet-darwin/LICENSE
+/packages/pet-darwin/THIRD_PARTY_NOTICES.md
+/packages/pet-darwin/*.tgz

@@ -1,0 +1,27 @@
+{
+  "name": "@fredo/pet-darwin",
+  "version": "0.1.0",
+  "description": "Fredo's floating pet for macOS: the device's C++/LVGL interface in a native window.",
+  "license": "MIT",
+  "homepage": "https://usefredo.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fredarcito/fredo.git",
+    "directory": "packages/pet-darwin"
+  },
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64",
+    "x64"
+  ],
+  "files": [
+    "bin/fredo_pet",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "prepack": "test -x bin/fredo_pet && cp ../../LICENSE ../../THIRD_PARTY_NOTICES.md ."
+  }
+}

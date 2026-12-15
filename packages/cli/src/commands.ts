@@ -4,7 +4,8 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   addHooks, addMcp, hasHooks, hasMcp, readSettings, removeHooks, removeMcp, runClaude, updateSettings, type Run,
 } from './claude.ts';
@@ -66,13 +67,39 @@ export function hubUrl(): string {
 const up = (url: string) => fetch(url).then(r => r.ok, () => false);
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 
-/** Starts the hub (unless one is running) and, with no robot, the simulator. */
-export async function start(env: Env & { simulator?: boolean }): Promise<void> {
+/**
+ * The macOS pet, if there is one: from npm (@fredo/pet-darwin, an optional
+ * dependency of usefredo) or, in a checkout, built by `npm run pack:pet` or `npm run pet`.
+ */
+export function findPet(root: string, platform = process.platform,
+  resolve: (id: string) => string = id => import.meta.resolve(id)): string | undefined {
+  if (platform !== 'darwin') return undefined;
+  const candidates = [
+    join(root, 'packages', 'pet-darwin', 'bin', 'fredo_pet'),
+    join(root, 'firmware', 'native', 'build', 'fredo_pet'),
+  ];
+  try {
+    candidates.unshift(join(dirname(fileURLToPath(resolve('@fredo/pet-darwin/package.json'))), 'bin', 'fredo_pet'));
+  } catch { /* not installed: not a Mac, or a checkout */ }
+  return candidates.find(path => existsSync(path));
+}
+
+/** Opens the pet on its own: it outlives this command and reconnects to the hub. */
+export function openPet(path: string): number | undefined {
+  const pet = spawn(path, [], { stdio: 'ignore', detached: true });
+  pet.on('error', () => console.error(`No pude abrir la mascota (${path}).`));
+  pet.unref();
+  return pet.pid;
+}
+
+/** Starts the hub (unless one is running) and, with no robot, the pet on a Mac or else the simulator. */
+export async function start(env: Env & { simulator?: boolean; browser?: boolean }): Promise<void> {
   const log = env.log ?? console.log;
   const url = hubUrl();
   const robotDir = join(env.root, 'packages', 'virtual', 'dist');
   const simulator = new URL('/robot/', url).href;
   let close: (() => Promise<void>) | undefined;
+  let pet: number | undefined;
 
   if (await up(`${url}/health`)) {
     log(`Ya hay un hub corriendo en ${url}.`);
@@ -99,8 +126,12 @@ export async function start(env: Env & { simulator?: boolean }): Promise<void> {
   if (env.simulator !== false) {
     await wait(1500); // a board or an open simulator tab reconnects in this time
     const health = await fetch(`${url}/health`).then(r => r.json() as Promise<{ robots: number }>).catch(() => ({ robots: 0 }));
+    const petPath = env.browser ? undefined : findPet(env.root);
     if (health.robots > 0) {
       log('Robot conectado.');
+    } else if (petPath) {
+      log('Sin robot: abro la mascota.');
+      pet = openPet(petPath);
     } else if (await up(simulator)) {
       log(`Sin robot: abro el simulador (${simulator}).`);
       openBrowser(simulator);
@@ -112,6 +143,8 @@ export async function start(env: Env & { simulator?: boolean }): Promise<void> {
   if (!close) return;
   log('Ctrl+C para apagar.');
   const stop = async () => {
+    // The pet this command opened goes with its hub.
+    if (pet) try { process.kill(pet); } catch { /* already closed */ }
     await close?.();
     process.exit(0);
   };

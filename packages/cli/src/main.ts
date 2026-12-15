@@ -3,15 +3,17 @@
 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { setup, start, status, uninstall } from './commands.ts';
+import { findPet, openPet, setup, start, status, uninstall } from './commands.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const [cmd = 'start', ...rest] = process.argv.slice(2);
 
 const HELP = `Uso: fredo [comando]
 
-  fredo, fredo start   Levanta el hub. Sin robot conectado, abre el simulador.
-                       --no-sim: solo el hub.
+  fredo, fredo start   Levanta el hub. Sin robot conectado, abre la mascota
+                       (Mac) o el simulador en el navegador.
+                       --sim: el simulador también en Mac. --no-sim: solo el hub.
+  fredo pet            Abre la mascota de Mac.
   fredo setup          Conecta Claude Code a Fredo en todos tus proyectos:
                        el MCP y los hooks (permisos, "terminé", "te necesito").
   fredo uninstall      Quita lo que agregó setup.
@@ -20,8 +22,15 @@ const HELP = `Uso: fredo [comando]
 
 try {
   switch (cmd) {
-    case 'start': await start({ root, simulator: !rest.includes('--no-sim') }); break;
+    case 'start': await start({ root, simulator: !rest.includes('--no-sim'), browser: rest.includes('--sim') }); break;
     case '--no-sim': await start({ root, simulator: false }); break;
+    case '--sim': await start({ root, browser: true }); break;
+    case 'pet': {
+      const pet = findPet(root);
+      if (pet) openPet(pet);
+      else { console.error('La mascota es solo para macOS y no está instalada.'); process.exitCode = 1; }
+      break;
+    }
     case 'setup': await setup({ root }); break;
     case 'uninstall': await uninstall({ root }); break;
     case 'status': await status({ root }); break;

@@ -117,3 +117,20 @@ it('migrates linked hooks to installed JavaScript and removes either form', asyn
   expect(removeHooks(installed)).toEqual(theirs);
   expect(addHooks(installed, ROOT)).toEqual(addHooks(theirs, ROOT));
 });
+
+describe('findPet', () => {
+  it('prefers the npm package, then the checkout builds, and only on macOS', async () => {
+    const { findPet } = await import('../src/commands.ts');
+    const root = await mkdtemp(join(tmpdir(), 'fredo-pet-'));
+    const none = () => { throw new Error('not installed'); };
+    expect(findPet(root, 'darwin', none)).toBeUndefined();
+    await mkdir(join(root, 'firmware/native/build'), { recursive: true });
+    await writeFile(join(root, 'firmware/native/build/fredo_pet'), '');
+    expect(findPet(root, 'darwin', none)).toBe(join(root, 'firmware/native/build/fredo_pet'));
+    await mkdir(join(root, 'node_modules/@fredo/pet-darwin/bin'), { recursive: true });
+    await writeFile(join(root, 'node_modules/@fredo/pet-darwin/bin/fredo_pet'), '');
+    const installed = () => 'file://' + join(root, 'node_modules/@fredo/pet-darwin/package.json');
+    expect(findPet(root, 'darwin', installed)).toBe(join(root, 'node_modules/@fredo/pet-darwin/bin/fredo_pet'));
+    expect(findPet(root, 'linux', installed)).toBeUndefined();
+  });
+});
