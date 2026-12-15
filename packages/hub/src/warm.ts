@@ -1,8 +1,9 @@
-// One Claude Code conversation for Fredo, kept warm. Claude Code starts once in
-// stream mode (settings, hooks and MCP connectors load before the first
-// question) and every question goes to the same session. Its id and the time of
-// its last answer are saved, so a restarted hub resumes it. After IDLE_MS without
-// questions it ends: the next one starts a new conversation, already warm.
+// One Claude Code conversation for Fredo, kept warm. Claude Code starts with the
+// first question, in stream mode, and stays open: the next questions skip loading
+// settings, hooks and MCP connectors and go to the same session. Its id and the
+// time of its last answer are saved, so a restarted hub resumes it. After IDLE_MS
+// without questions it ends and Claude Code closes, freeing its memory; the next
+// question starts a new conversation.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -58,7 +59,7 @@ export class ClaudeSession {
     this.now = now;
   }
 
-  /** Starts Claude Code now, resuming the saved conversation if it is recent, so the first question is fast. */
+  /** Starts Claude Code, resuming the saved conversation if it is recent. */
   async warm(): Promise<void> {
     if (this.child) return;
     if (!this.loaded) {
@@ -157,12 +158,12 @@ export class ClaudeSession {
     }
   }
 
-  /** Ends the conversation after IDLE_MS without questions and warms a new one. */
+  /** Ends the conversation, and closes Claude Code, after IDLE_MS without questions. */
   private armIdle(): void {
     clearTimeout(this.idle);
     this.idle = setTimeout(() => {
       if (this.waiting) this.armIdle();
-      else void this.renew().then(() => this.warm()).catch(() => {});
+      else void this.renew();
     }, Math.max(0, this.at + this.idleMs - this.now()));
     this.idle.unref();
   }

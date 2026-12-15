@@ -157,3 +157,22 @@ it('starts a new conversation after two hours without questions', async () => {
   await vi.waitFor(async () => expect(JSON.parse(await readFile(join(home, 'claude-session.json'), 'utf8')).session).toBe('s3'));
   three.stop();
 });
+it('closes Claude Code after the idle time and does not start it again on its own', async () => {
+  const starts: string[][] = [];
+  let killed = 0;
+  const fake = (args: string[]) => {
+    starts.push(args);
+    const child = fakeChild();
+    const kill = child.kill;
+    child.kill = () => { killed++; return kill(); };
+    child.stdin.on('data', () => child.stdout.write(JSON.stringify({type:'result', session_id:'s1', result:'ok'}) + '\n'));
+    return child as never;
+  };
+  const session = new ClaudeSession(home, claudeArgs, {answerMs: 1000, idleMs: 30, start: fake});
+  expect(starts).toHaveLength(0);
+  await session.ask('hola');
+  await vi.waitFor(() => expect(killed).toBe(1));
+  await new Promise(r => setTimeout(r, 60));
+  expect(starts).toHaveLength(1);
+  await expect(readFile(join(home, 'claude-session.json'), 'utf8')).rejects.toThrow();
+});
