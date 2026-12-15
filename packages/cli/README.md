@@ -61,8 +61,13 @@ that npm can clear at any time. To try Fredo once without installing it,
   hours without questions, the next one starts a new conversation.
 
 The pet's labels are in Spanish for now. Right-click the pet for its menu:
-apps, the mailbox, and settings (size and opacity at rest, and which AI
-answers your questions).
+apps, the mailbox, settings (size and opacity at rest, and which AI answers
+your questions) and "Cerrar Fredo".
+
+To close the pet, right-click it and choose "Cerrar Fredo". The hub keeps
+running, so Claude Code's prompts still reach the mailbox; `fredo pet` opens
+the pet again. Ctrl+C in the terminal where `fredo` runs closes the hub and
+the pet it opened. The pet has no Dock icon, so Cmd+Q doesn't apply.
 
 ## Commands
 
