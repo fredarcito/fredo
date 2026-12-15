@@ -210,7 +210,7 @@ void Ui::applyThinking() {
         aimY_ = thinking.lookY;
     }
 }
-float Ui::questionIn() const {
+float Ui::gearsIn() const {
     return thinking_ ? smooth(float(now_ - thinkStart_) / thinking.inMs) : 0;
 }
 float Ui::thinkingBlink() const {
@@ -222,29 +222,28 @@ float Ui::thinkingBlink() const {
     const float p = float(at) / thinking.blinkMs;
     return smooth(1 - std::abs(2 * p - 1));
 }
-// Thinking's question mark (face.json motion.thinking.question): a hook, its
-// stem and the dot, inside the head where the eyes look. Grows in, then bobs.
-void Ui::drawQuestion(Raster &r) const {
+// Thinking's gears (face.json motion.thinking.gears, shapes from layers.gears):
+// inside the head where the eyes look. They grow in, then turn without stopping.
+void Ui::drawGears(Raster &r) const {
     if (!thinking_)
         return;
-    const float t = float(now_ - thinkStart_), in = questionIn();
-    const float s = features_.scale * lerp(.5f, 1, in);
-    const float bob = thinking.bobPx * std::sin(2 * pi * t / thinking.bobMs);
-    const float x = features_.cx + thinking.x * features_.scale,
-                y = features_.cy + (thinking.y + bob) * features_.scale;
-    const float R = thinking.radius * s, w = thinking.width * s / 2;
-    const Color c = thinking.color;
-    // The hook: from the left, over the top, down the right side.
-    Point last{x - R, y - R};
-    for (int i = 1; i <= 16; ++i) {
-        const float a = pi + 1.45f * pi * i / 16;
-        const Point p{x + R * std::cos(a), y - R + R * std::sin(a)};
-        r.line(last.x, last.y, p.x, p.y, w, c, in);
-        last = p;
+    const float t = float(now_ - thinkStart_), in = gearsIn();
+    const float s = features_.scale * lerp(.5f, 1, in) * thinking.size / 72;
+    const float x0 = features_.cx + thinking.x * features_.scale, y0 = features_.cy + thinking.y * features_.scale;
+    for (const auto &gear : thinkingGears) {
+        const float a = 2 * pi * t / gear.turnMs, cs = std::cos(a), sn = std::sin(a);
+        const float cx = x0 + gear.x * s, cy = y0 + gear.y * s;
+        Point pts[std::size(gear.pts)];
+        for (int i = 0; i < gear.n; ++i) {
+            const Point p = gear.pts[i];
+            pts[i] = {cx + (p.x * cs - p.y * sn) * s, cy + (p.x * sn + p.y * cs) * s};
+        }
+        r.polygon(pts, gear.n, [&](int j, float left, float right) {
+            for (int i = int(std::ceil(left - .5f)); i <= right + .5f; i++)
+                r.pixel(i, j, thinking.color, in * sat(std::min(i - left, right - i) + .5f));
+        });
+        r.circle(cx, cy, gear.hole * s, thinking.hole, in);
     }
-    r.line(last.x, last.y, x, y + .35f * R, w, c, in);
-    r.line(x, y + .35f * R, x, y + .7f * R, w, c, in);
-    r.circle(x, y + 1.25f * R, w * 1.25f, c, in);
 }
 void Ui::open(int i, int dir) {
     oldApp_ = selected_;
@@ -1158,7 +1157,7 @@ void Ui::draw(bool staticContent) {
             sample != 15 && sample != 18))
             react = 0;
         const float wave = direction_ * std::sin(sat(t / 440) * 2 * pi) * (1 - sat(t / 440));
-        features_.glint = 1 - questionIn();
+        features_.glint = 1 - gearsIn();
         drawFace(r, expressions[mood_], expressions[previous_], Mood(mood_), pose_, now_ - started_,
                  (now_ % 8000) * pi / 4000, m, o * pi / 2 - .082f * wave, pull_, gazeX_, gazeY_, blink, react,
                  blush_, startFeatures_, features_);

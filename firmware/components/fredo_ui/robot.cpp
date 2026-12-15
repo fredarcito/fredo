@@ -557,7 +557,7 @@ void Robot::decorate(Raster &r) {
     const auto *frame = r.layout;
     const float cx=frame ? frame->x : left?28:202, cy=frame ? frame->eyesY : top?27:202;
     // Thinking: the curious face and a question mark the eyes look at (Ui::applyThinking).
-    if (ui.screen_==Ui::Screen::Face && !ui.view_) ui.drawQuestion(r);
+    if (ui.screen_==Ui::Screen::Face && !ui.view_) ui.drawGears(r);
     if (top && ui.view_==&content && progress>=0) {
         if (frame) {
             r.line(cx-25,cy+20,cx+25,cy+20,1.4f,0x21354a);

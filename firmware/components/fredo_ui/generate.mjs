@@ -57,14 +57,25 @@ lines.push('constexpr int displaySize = '+displaySize+';');
     a.lookMs,f(a.tiltDeg),a.blinks,a.blinkMs,a.blinkGapMs,a.badge.ms,f(end.scale),f(start.opacity),
     f((face.motion.squash.scale[1]-1)*100),a.remind.askMs,'{'+a.remind.cardMs.slice(0,3)+'}']+'};');
 }
-// Thinking (motion.thinking): the curious face, a bobbing question mark, a look at it and a slow blink.
+// Thinking (motion.thinking): the curious face, the turning gears, a look at them and a slow blink.
 {
   const t = face.motion.thinking, f = n => Number(n).toFixed(3)+'f';
-  const q = t.question;
+  const g = t.gears, layer = face.layers.gears, hex = c => '0x' + c.slice(1).toLowerCase();
   lines.push('constexpr struct { float lookX, lookY; int blinkEveryMs, blinkMs; const char *emotion;',
-    '  float x, y, radius, width; uint32_t color; int inMs; float bobPx; int bobMs; } thinking = {'+
-    [f(t.look[0]),f(t.look[1]),t.blinkEveryMs,t.blinkMs,JSON.stringify(t.emotion),f(q.at[0]),f(q.at[1]),
-     f(q.radius),f(q.width),'0x'+q.color.slice(1).toLowerCase(),q.inMs,f(q.bobPx),q.bobMs]+'};');
+    '  float x, y, size; int inMs; uint32_t color, hole; } thinking = {'+
+    [f(t.look[0]),f(t.look[1]),t.blinkEveryMs,t.blinkMs,JSON.stringify(t.emotion),f(g.at[0]),f(g.at[1]),
+     f(g.size),g.inMs,hex(layer.color),hex(layer.holeColor)]+'};');
+  // Each gear (layers.gears): its outline around its own center, its center from
+  // the middle of the 72-unit box, its hole and one turn's time (negative: reverse).
+  const box = layer.size / 2;
+  const gears = layer.gears.map(gear => {
+    const [x, y] = gear.center, turn = face.motion.keyframes[gear.animation.keyframes].at(-1).rotate;
+    const pts = gear.polygon.map(([a, b]) => '{'+f(a-x)+','+f(b-y)+'}');
+    return '{'+[f(x-box),f(y-box),f(gear.hole),Math.sign(turn)*gear.animation.ms,gear.polygon.length]+',{'+pts+'}}';
+  });
+  const most = Math.max(...layer.gears.map(gear => gear.polygon.length));
+  lines.push('struct ThinkingGear { float x, y, hole; int turnMs, n; Point pts['+most+']; };',
+    'constexpr ThinkingGear thinkingGears[] = {'+gears.join(',')+'};');
 }
 const stars = face.layers.stars.polygons.map((poly, i) => {
   const { x, y, w, h } = face.emotions.starry.eyes[i];

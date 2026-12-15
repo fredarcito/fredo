@@ -92,7 +92,7 @@ La cabeza muestra en qué anda el agente, sin tapar la pantalla: igual en
 reposo, arriba de una app y en el dial. Detrás de un componente (pregunta,
 tarjeta) el estado espera y vuelve cuando el componente se va.
 
-- **Pensando:** sin texto. Cara pensativa (`curious`) y un signo "?" cian dentro de la cabeza, arriba a la derecha, que aparece creciendo y sube y baja suave; los ojos lo miran y parpadean lento (`motion.thinking` de `face.json`). La pantalla vuelve a la cara mientras espera.
+- **Pensando:** sin texto. Cara pensativa (`curious`) y los engranajes (`layers.gears`) girando dentro de la cabeza, arriba a la derecha; aparecen creciendo y giran sin parar, en sentidos opuestos. Los ojos los miran y parpadean lento (`motion.thinking` de `face.json`). La pantalla vuelve a la cara mientras espera.
 - **Escuchando:** tres barritas a cada lado, que suben y bajan (las barras de `record`).
 - **Respondiendo:** ojos ^^ un momento y vuelta al reposo (`happy`, como una reacción).
 - **Aviso:** un punto cian arriba a la derecha que late (`recBlink`). Un toque lo borra.

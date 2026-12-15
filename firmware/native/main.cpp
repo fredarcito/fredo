@@ -591,6 +591,11 @@ static void testPet(bool capture) {
     send(R"({"type":"clear"})");
     settle("home");
     check(frame.width == 140 && frame.height == 140, "pet collapse");
+    // Thinking: the gears turn inside the resting head.
+    send(R"({"type":"status","state":"thinking"})");
+    settle("thinking");
+    check(frame.width == 140 && frame.height == 140, "pet thinking stays at rest");
+    send(R"({"type":"status","state":"idle"})");
     std::sort(draws.begin(), draws.end());
     printf("PASS floating render p95 %.2f ms\n", draws[draws.size() * 95 / 100]);
     ui.setAdaptive(nullptr);

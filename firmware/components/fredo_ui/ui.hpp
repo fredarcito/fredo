@@ -76,8 +76,8 @@ class Ui {
         float closed[2]{}, lid[2]{}, slope[2]{};
         float bend = -.28f, emblem = 0, gx = 0, gy = 0;
         float mouthW = 0, mouthH = 0;
-        float scale = 1, cx = 202, cy = 188; // the head's center and scale, for the question mark
-        float glint = 1;                      // the head's glint gives way to the question mark
+        float scale = 1, cx = 202, cy = 188; // the head's center and scale, for the gears
+        float glint = 1;                      // the head's glint gives way to the gears
     };
     Features features_{}, startFeatures_{};
     float blush_ = 0;
@@ -100,8 +100,8 @@ class Ui {
     float thinkBackX_ = 0, thinkBackY_ = 0;
     void applyThinking();
     float thinkingBlink() const;
-    void drawQuestion(Raster &r) const;
-    float questionIn() const;
+    void drawGears(Raster &r) const;
+    float gearsIn() const;
     bool keyboardFocus_ = false;
     bool settled_ = false;
 };

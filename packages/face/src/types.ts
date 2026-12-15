@@ -129,14 +129,14 @@ export interface MotionSpec {
     remind: { askMs: number; cardMs: number[] };
   };
   /**
-   * Thinking (status "thinking"), PROVISIONAL: the `emotion` face, a question
-   * mark inside the head that bobs, and the eyes looking at it (`look`, gaze
-   * -1..1) with a slow blink of `blinkMs` every `blinkEveryMs`.
+   * Thinking (status "thinking"), PROVISIONAL: the `emotion` face, the gears
+   * (`layers.gears`) turning inside the head, and the eyes looking at them
+   * (`look`, gaze -1..1) with a slow blink of `blinkMs` every `blinkEveryMs`.
    */
   thinking: {
     provisional?: boolean; look: Pair; blinkEveryMs: number; blinkMs: number; emotion: Emotion;
-    /** The question mark: center from the head's center, hook radius and stroke, bob in px and ms. */
-    question: { at: Pair; radius: number; width: number; color: string; inMs: number; bobPx: number; bobMs: number };
+    /** The gears: center from the head's center, size of the layer's 72-unit box, grow-in time. */
+    gears: { at: Pair; size: number; inMs: number };
   };
   gaze: { pupilX: number; pupilY: number; browFactor: number };
   hiddenEyeScale: number;
