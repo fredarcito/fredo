@@ -430,7 +430,9 @@ bool Robot::action(Action a) {
     return false;
 }
 bool Robot::tap(float x,float y) {
-    bool head = ui.screen_==Screen::Face || (ui.screen_==Screen::Menu ? x<58 && std::abs(y-202)<65 : y<65);
+    // In the menu only the badge opens the mailbox: the rest of the small head
+    // takes you back to the face, which is the menu's only way out.
+    bool head = ui.screen_==Screen::Face || (ui.screen_==Screen::Menu ? x<58 && y>140 && y<190 : y<65);
     if (!head) return false;
     if (status=="alert") {
         send(R"({"type":"seen"})");
