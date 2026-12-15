@@ -975,7 +975,10 @@ void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
     // The full text, then the hint, scrolled inside the padding.
     const int width = int((x1 - x0 - 2 * padX) * k);
     const int innerTop = int((y0 + padY) * k), innerBottom = int((y1 - padY) * k);
-    const int lineSpace = int(fredo22.line_height * (lineHeight - 1) + .5f);
+    // lineHeight is CSS-like: the line pitch is that times the font size (22 at the
+    // 466 design canvas, generated at Ui::size), not times LVGL's own line height.
+    const float fontPx = 22.f * Ui::size / 466;
+    const int lineSpace = std::max(0, int(lineHeight * fontPx - fredo22.line_height + .5f));
     lv_point_t body, tip;
     lv_text_get_size(&body, full_.c_str(), &fredo22, 0, lineSpace, width, LV_TEXT_FLAG_NONE);
     const char *back = "Tocá para volver";
