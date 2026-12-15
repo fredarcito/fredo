@@ -22,6 +22,7 @@ ESP32-S3 build use the same C++ code. The web robot remains a reference and hub 
 | `packages/sdk` | `@fredo/sdk`: thin TypeScript client of the hub |
 | `packages/mcp` | MCP server (stdio): `fredo_show`, `fredo_ask`… Registered for this repo in `.mcp.json` |
 | `packages/hooks` | Integrations: the Claude Code `PermissionRequest` hook |
+| `packages/cli` | The `fredo` command: starts the hub and connects Claude Code |
 | `firmware` | ESP32-S3 firmware in C with ESP-IDF and LVGL (planned) |
 | `design` | `fredo-cara-prototipo.html` (approved prototype, open it directly) and `prototipo-cara.dc.html` (its source, with every value in `renderVals()`) |
 
@@ -41,6 +42,24 @@ npm run hub          # hub only
 npm test             # unit tests (vitest)
 npm run typecheck
 ```
+
+## The `fredo` command
+
+`npm link -w @fredo/cli` once puts `fredo` in your terminal, pointing at this checkout:
+
+```sh
+fredo            # hub; with no robot connected, the simulator opens in the browser
+fredo --no-sim   # hub only
+fredo setup      # Claude Code in every project: Fredo's MCP server and hooks
+fredo status     # hub, robot, and whether Claude Code is set up
+fredo uninstall  # takes out exactly what setup added
+```
+
+`setup` registers the MCP server with `claude mcp add --scope user` and adds the
+hooks to `~/.claude/settings.json` with absolute paths, leaving your other
+settings alone. It also takes the hooks out of this repo's
+`.claude/settings.local.json`, so they do not fire twice here. Run it again if
+you move the checkout.
 
 ## Try the virtual robot
 
@@ -94,9 +113,8 @@ A third hook (`notify.ts`) tells you on Fredo when Claude needs you:
   `agent_needs_input`). Permission prompts have their own hook; the 60 s idle
   reminder and subagents are left out on purpose.
 
-For this repo all three are registered in `.claude/settings.local.json` (not committed).
-To use them in every project, add this to `~/.claude/settings.json`, with the
-absolute path of your checkout:
+`fredo setup` registers all three for every project. To do it by hand, add this
+to `~/.claude/settings.json`, with the absolute path of your checkout:
 
 ```json
 {

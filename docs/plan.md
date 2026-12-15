@@ -104,6 +104,7 @@ Principios:
 - **Sin cable para configurar.** Fredo recibe el Wi-Fi por Bluetooth y, si no hay Bluetooth, crea su propia red ("Fredo-XXXX") con una página para elegir la red de la casa. Revisar primero qué trae XiaoZhi para esto (`docs/firmware-reuse.md`). El USB queda para flashear el firmware.
 
 ### Paso D1 — Desarrolladores
+Adelanto hecho (uso local, sin publicar): `packages/cli`, el comando `fredo` (`npm link -w @fredo/cli`). `fredo` levanta el hub y, sin robot, el simulador; `fredo setup` registra el MCP (`claude mcp add --scope user`) y los hooks en `~/.claude/settings.json` con rutas absolutas a este repo; `fredo uninstall` los quita; `fredo status` muestra qué anda. Falta para `npx`: compilar a JavaScript, servir el simulador desde el hub y publicar.
 1. Plugin de Claude Code `fredo`: el MCP y los hooks juntos, con rutas que no dependen de este repo.
 2. `npx fredo setup`: instala el hub como servicio del sistema (launchd, systemd o servicio de Windows), encuentra la placa en la red (`fredo.local`) y configura el MCP en los agentes que detecta (Cursor, Windsurf, Codex, Claude Desktop).
 3. Instrucciones en el servidor MCP para que el agente sepa cuándo usar Fredo sin que se lo pidan (por ejemplo, `fredo_ask` antes de algo destructivo, `fredo_show` al terminar una tarea larga).

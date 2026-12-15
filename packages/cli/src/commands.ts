@@ -1,0 +1,121 @@
+// The fredo subcommands. Paths and Claude's CLI come in as options so tests
+// can point them at a temporary folder.
+
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import {
+  addHooks, addMcp, hasHooks, hasMcp, readSettings, removeHooks, removeMcp, runClaude, updateSettings, type Run,
+} from './claude.ts';
+
+export interface Env {
+  /** The Fredo checkout or install: the folder that holds packages/. */
+  root: string;
+  /** Claude Code's user settings file. */
+  settings?: string;
+  run?: Run;
+  log?: (line: string) => void;
+}
+
+const userSettings = (env: Env) => env.settings ?? join(homedir(), '.claude', 'settings.json');
+/** The repo's own hooks, kept for working on Fredo before the fredo command existed. */
+const repoSettings = (env: Env) => join(env.root, '.claude', 'settings.local.json');
+
+export async function setup(env: Env): Promise<void> {
+  const log = env.log ?? console.log;
+  await addMcp(env.root, env.run ?? runClaude);
+  log('✓ MCP de Fredo registrado para todos tus proyectos (claude mcp, scope user)');
+  await updateSettings(userSettings(env), s => addHooks(s, env.root));
+  log(`✓ Hooks de Fredo en ${userSettings(env)}: permisos, "terminé" y "te necesito"`);
+  if (existsSync(repoSettings(env)) && (await updateSettings(repoSettings(env), removeHooks))) {
+    log(`✓ Saqué los hooks de ${repoSettings(env)} para que no lleguen dos veces`);
+  }
+  log('Abrí una sesión nueva de Claude Code para que tome los cambios.');
+}
+
+export async function uninstall(env: Env): Promise<void> {
+  const log = env.log ?? console.log;
+  log((await removeMcp(env.run ?? runClaude)) ? '✓ MCP de Fredo quitado' : '· El MCP de Fredo no estaba registrado');
+  log((await updateSettings(userSettings(env), removeHooks)) ? `✓ Hooks de Fredo quitados de ${userSettings(env)}` : '· No había hooks de Fredo');
+}
+
+export interface Report { hub: boolean; robots: number; url: string; hooks: boolean; mcp: boolean }
+
+export async function status(env: Env & { url?: string }): Promise<Report> {
+  const url = env.url ?? hubUrl();
+  const health = await fetch(`${url}/health`).then(r => r.json() as Promise<{ robots: number }>).catch(() => null);
+  const report: Report = {
+    hub: !!health, robots: health?.robots ?? 0, url,
+    hooks: hasHooks(await readSettings(userSettings(env))),
+    mcp: await hasMcp(env.run ?? runClaude),
+  };
+  const log = env.log ?? console.log;
+  const mark = (ok: boolean) => (ok ? '✓' : '✗');
+  log(`${mark(report.hub)} Hub ${report.hub ? `corriendo en ${url}` : `apagado (iniciá con: fredo)`}`);
+  if (report.hub) log(`${mark(report.robots > 0)} ${report.robots > 0 ? `${report.robots} robot(s) conectado(s)` : 'Ningún robot conectado'}`);
+  log(`${mark(report.mcp)} MCP en Claude Code${report.mcp ? '' : ' (configurá con: fredo setup)'}`);
+  log(`${mark(report.hooks)} Hooks en Claude Code${report.hooks ? '' : ' (configurá con: fredo setup)'}`);
+  return report;
+}
+
+export function hubUrl(): string {
+  return process.env.FREDO_URL ?? `http://${process.env.FREDO_HOST ?? '127.0.0.1'}:${process.env.FREDO_PORT ?? '7777'}`;
+}
+
+const SIMULATOR = 'http://localhost:5174';
+const up = (url: string) => fetch(url).then(() => true, () => false);
+const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+/** Starts the hub (unless one is running) and, with no robot, the simulator. */
+export async function start(env: Env & { simulator?: boolean }): Promise<void> {
+  const log = env.log ?? console.log;
+  const url = hubUrl();
+  const children: ChildProcess[] = [];
+  let close: (() => Promise<void>) | undefined;
+
+  if (await up(`${url}/health`)) {
+    log(`Ya hay un hub corriendo en ${url}.`);
+  } else {
+    const { FileModuleStore, fredoHome, startHub, DEFAULT_HOST, DEFAULT_PORT } = await import('@fredo/hub');
+    const hub = await startHub({
+      port: Number(process.env.FREDO_PORT ?? DEFAULT_PORT),
+      host: process.env.FREDO_HOST ?? DEFAULT_HOST,
+      modules: new FileModuleStore(),
+      inboxFile: join(fredoHome(), 'inbox.json'),
+    });
+    close = () => hub.close();
+    log(`Hub de Fredo en ${hub.url}`);
+  }
+
+  if (env.simulator !== false) {
+    await wait(1500); // a board or an open simulator tab reconnects in this time
+    const health = await fetch(`${url}/health`).then(r => r.json() as Promise<{ robots: number }>).catch(() => ({ robots: 0 }));
+    if (health.robots > 0) {
+      log('Robot conectado.');
+    } else if (await up(SIMULATOR)) {
+      log(`Sin robot: abro el simulador (${SIMULATOR}).`);
+      openBrowser(SIMULATOR);
+    } else {
+      log(`Sin robot: abro el simulador (${SIMULATOR}).`);
+      const vite = join(env.root, 'node_modules', '.bin', 'vite');
+      children.push(spawn(vite, [], { cwd: join(env.root, 'packages', 'virtual'), stdio: ['ignore', 'ignore', 'inherit'] }));
+    }
+  }
+
+  if (!close && !children.length) return; // nothing of ours to keep alive
+  log('Ctrl+C para apagar.');
+  const stop = async () => {
+    for (const c of children) c.kill();
+    await close?.();
+    process.exit(0);
+  };
+  process.on('SIGINT', () => void stop());
+  process.on('SIGTERM', () => void stop());
+}
+
+function openBrowser(url: string): void {
+  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
+  const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
+  spawn(cmd, args, { stdio: 'ignore', detached: true }).unref();
+}

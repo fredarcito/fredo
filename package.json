@@ -10,7 +10,8 @@
     "packages/virtual",
     "packages/sdk",
     "packages/mcp",
-    "packages/hooks"
+    "packages/hooks",
+    "packages/cli"
   ],
   "scripts": {
     "demo:apps": "node --experimental-strip-types --no-warnings packages/mcp/demo/apps.ts",

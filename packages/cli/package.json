@@ -1,0 +1,16 @@
+{
+  "name": "@fredo/cli",
+  "version": "0.1.0",
+  "description": "The fredo command: start the hub and connect Claude Code to Fredo.",
+  "type": "module",
+  "bin": {
+    "fredo": "./src/main.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@fredo/hub": "0.1.0"
+  }
+}
