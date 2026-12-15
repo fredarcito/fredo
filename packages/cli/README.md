@@ -30,7 +30,7 @@ fredo
    registers Fredo's MCP server and adds Fredo's hooks to
    `~/.claude/settings.json`, leaving your other settings alone. Run it once.
 3. `fredo` starts Fredo's local service (the hub) and opens the pet. Keep that
-   terminal open. Ctrl+C closes the hub and the pet.
+   terminal open: Ctrl+C, or closing the terminal, closes the hub and the pet.
 
 Then start a new Claude Code session, so it picks up the changes.
 
@@ -66,8 +66,8 @@ your questions) and "Cerrar Fredo".
 
 To close the pet, right-click it and choose "Cerrar Fredo". The hub keeps
 running, so Claude Code's prompts still reach the mailbox; `fredo pet` opens
-the pet again. Ctrl+C in the terminal where `fredo` runs closes the hub and
-the pet it opened. The pet has no Dock icon, so Cmd+Q doesn't apply.
+the pet again. Ctrl+C in the terminal where `fredo` runs, or closing that
+terminal, closes the hub and the pet it opened. The pet has no Dock icon, so Cmd+Q doesn't apply.
 
 ## Commands
 

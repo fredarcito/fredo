@@ -150,6 +150,8 @@ export async function start(env: Env & { simulator?: boolean; browser?: boolean 
   };
   process.on('SIGINT', () => void stop());
   process.on('SIGTERM', () => void stop());
+  // Closing the terminal window: same as Ctrl+C.
+  process.on('SIGHUP', () => void stop());
 }
 
 function openBrowser(url: string): void {
