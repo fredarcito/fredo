@@ -60,3 +60,13 @@ it('shows AskUserQuestion as a card with its options, for the terminal to answer
   });
   expect(describeQuestion({ ...input, tool_name: 'Bash' }, 'es')).toBeNull();
 });
+
+it('reads the language from FREDO_LANG, a real locale or the system, never from C', async () => {
+  const { detectLocale } = await import('../src/permission.ts');
+  const spanishMac = () => 'es-419';
+  expect(detectLocale({ LANG: 'C.UTF-8' }, spanishMac)).toBe('es');
+  expect(detectLocale({ LANG: 'C.UTF-8' }, () => 'en-US')).toBe('en');
+  expect(detectLocale({ LANG: 'en_US.UTF-8' }, spanishMac)).toBe('en');
+  expect(detectLocale({ FREDO_LANG: 'en', LANG: 'es_AR.UTF-8' }, spanishMac)).toBe('en');
+  expect(detectLocale({}, () => undefined)).toBe('en');
+});

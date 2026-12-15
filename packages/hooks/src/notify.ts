@@ -8,13 +8,13 @@
 //     and a "Claude has a question" card.
 // The status on the head is EXPERIMENTAL.
 // Always silent and exit 0: it never affects Claude Code.
-// Env: FREDO_URL (hub), FREDO_LANG (en|es; default from LANG),
+// Env: FREDO_URL (hub), FREDO_LANG (en|es; default: the locale, else the system language),
 //      FREDO_NOTIFY_MIN_MS (shortest turn that gets a card; default 30000).
 
 import { createFredo } from '@fredo/sdk';
 import type { MessageInput } from '@fredo/protocol';
 import { MIN_TURN_MS, describeNotification, describeStop, statusFor, type NotifyInput } from './notify-text.ts';
-import { localeFrom, sourceFor } from './permission.ts';
+import { detectLocale, sourceFor } from './permission.ts';
 import { markTurnStart, takeTurnStart } from './turns.ts';
 
 async function readStdin(): Promise<string> {
@@ -29,7 +29,7 @@ function minTurnMs(): number {
 }
 
 function cardFor(input: NotifyInput): MessageInput<'show'> | null {
-  const locale = localeFrom(process.env.FREDO_LANG ?? process.env.LANG);
+  const locale = detectLocale();
   switch (input.hook_event_name) {
     case 'UserPromptSubmit':
       markTurnStart(input.session_id);

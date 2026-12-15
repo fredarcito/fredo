@@ -2,6 +2,7 @@
 // and the hook output for each answer. Pure functions; the CLI is in
 // permission-request.ts. Rules: CLAUDE.md, "Comportamiento del contrato".
 
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import type { AskResult, MessageInput } from '@fredo/protocol';
 
@@ -36,6 +37,31 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 /** es for Spanish locales (es, es_AR.UTF-8, es-MX…), en otherwise. */
 export function localeFrom(tag: string | undefined): Locale {
   return tag?.toLowerCase().startsWith('es') ? 'es' : 'en';
+}
+
+/** A locale variable that names no language (C, POSIX, C.UTF-8). */
+const neutral = (tag: string | undefined) => !tag || /^(c|posix)(\.|$)/i.test(tag);
+
+/**
+ * The person's language: FREDO_LANG, else the first of LC_ALL, LC_MESSAGES and
+ * LANG that names a language, else the system's (macOS: the first preferred
+ * language, which terminals often leave out of LANG), else English.
+ */
+export function detectLocale(env: Record<string, string | undefined> = process.env,
+  system: () => string | undefined = systemLanguage): Locale {
+  if (env.FREDO_LANG) return localeFrom(env.FREDO_LANG);
+  const tag = [env.LC_ALL, env.LC_MESSAGES, env.LANG].find(t => !neutral(t));
+  return localeFrom(tag ?? system());
+}
+
+function systemLanguage(): string | undefined {
+  if (process.platform !== 'darwin') return undefined;
+  try {
+    const out = execFileSync('defaults', ['read', '-g', 'AppleLanguages'], { encoding: 'utf8', timeout: 1000 });
+    return /"?([A-Za-z]{2,3}[-_A-Za-z0-9]*)"?/.exec(out.replace(/[()\s,]/g, ' '))?.[1];
+  } catch {
+    return undefined;
+  }
 }
 
 /** mcp__server__tool → tool */

@@ -1,5 +1,5 @@
 export {
-  DENY_MESSAGE, LABEL, askIdFor, decisionFor, describePermission, localeFrom, sourceFor,
+  DENY_MESSAGE, LABEL, askIdFor, decisionFor, describePermission, detectLocale, localeFrom, sourceFor,
   type Locale, type PermissionDecisionOutput, type PermissionRequestInput, type ToolCallInput,
 } from './permission.ts';
 export {

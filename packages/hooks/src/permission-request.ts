@@ -7,12 +7,12 @@
 // be away for a while): it leaves when you answer on Fredo or in the terminal,
 // or when the turn or session ends. Claude Code's own hook timeout must be long
 // for that (settings: "timeout" in seconds).
-// Env: FREDO_URL (hub), FREDO_LANG (en|es; default from LANG),
+// Env: FREDO_URL (hub), FREDO_LANG (en|es; default: the locale, else the system language),
 //      FREDO_ASK_TIMEOUT_MS (optional limit; default none).
 
 import { createFredo, FredoError } from '@fredo/sdk';
 import { addPending, removePending } from './pending.ts';
-import { askIdFor, decisionFor, describePermission, describeQuestion, localeFrom, sourceFor, type PermissionRequestInput } from './permission.ts';
+import { askIdFor, decisionFor, describePermission, describeQuestion, detectLocale, sourceFor, type PermissionRequestInput } from './permission.ts';
 
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
@@ -23,7 +23,7 @@ async function readStdin(): Promise<string> {
 async function main(): Promise<void> {
   const input = JSON.parse(await readStdin()) as PermissionRequestInput;
   if (input.hook_event_name !== 'PermissionRequest' || typeof input.tool_name !== 'string') return;
-  const locale = localeFrom(process.env.FREDO_LANG ?? process.env.LANG);
+  const locale = detectLocale();
 
   // A question with options: Fredo shows it, the terminal takes the answer.
   const question = describeQuestion(input, locale);
