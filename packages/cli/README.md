@@ -16,28 +16,60 @@ to use it.
   Claude Code integration.
 - For the pet: macOS 13 or later, on Apple silicon or Intel.
 
-## Install
+## Get started
+
+### 1. Install Fredo (once)
 
 ```sh
 npm install -g usefredo
+```
+
+This adds the `fredo` command to your terminal. On a Mac, npm also installs
+the pet (`@usefredo/pet-darwin`).
+
+### 2. Connect Claude Code (once)
+
+```sh
 fredo setup
+```
+
+This tells Claude Code, in all your projects, to send its prompts to Fredo. It
+registers Fredo's MCP server and adds Fredo's hooks to
+`~/.claude/settings.json`, leaving your other settings alone. Then start a new
+Claude Code session, so it picks up the change.
+
+### 3. Start Fredo (every time you use it)
+
+```sh
 fredo
 ```
 
-1. `npm install -g usefredo` installs the `fredo` command. On a Mac, npm also
-   installs the pet (`@usefredo/pet-darwin`).
-2. `fredo setup` connects Claude Code to Fredo, for all your projects. It
-   registers Fredo's MCP server and adds Fredo's hooks to
-   `~/.claude/settings.json`, leaving your other settings alone. Run it once.
-3. `fredo` starts Fredo's local service (the hub) and opens the pet. Keep that
-   terminal open: Ctrl+C, or closing the terminal, closes the hub and the pet.
+This starts Fredo and opens the pet. Keep that terminal open while you work.
+Ctrl+C, or closing the terminal, closes Fredo.
 
-Then start a new Claude Code session, so it picks up the changes.
+That's all. From now on, `fredo` is the only command you need each day.
 
-Install it globally rather than with `npx`. `setup` saves the paths of the
-installed files in Claude Code's settings, and npx keeps its files in a cache
-that npm can clear at any time. To try Fredo once without installing it,
-`npx usefredo` works.
+### Try it without installing
+
+`npx usefredo` downloads Fredo and runs it once, with nothing to install.
+Use it to try Fredo, not every day: `setup` saves the paths of Fredo's files
+in Claude Code's settings, and npx keeps those files in a cache that npm can
+clear at any time. If that happens, Claude Code's prompts silently stop
+reaching Fredo until you run setup again.
+
+## How Fredo fits together
+
+Fredo has three parts:
+
+- **The hub:** a local service on your computer. Claude Code sends it
+  permission prompts, questions and messages, and it keeps them in Fredo's
+  mailbox. Without the hub, nothing arrives.
+- **The pet:** the small window with Fredo's face. It shows what the hub has
+  and lets you answer. Without a hub, it sleeps.
+- **The Claude Code connection:** the settings `fredo setup` adds, so Claude
+  Code sends everything to the hub.
+
+`fredo` starts the hub and opens the pet together.
 
 ## What you get
 
@@ -71,17 +103,17 @@ terminal, closes the hub and the pet it opened. The pet has no Dock icon, so Cmd
 
 ## Commands
 
-```sh
-fredo              # start the hub; with no robot, open the pet (Mac) or the browser
-fredo --sim        # open the browser version, also on a Mac
-fredo --no-sim     # start only the hub
-fredo pet          # open only the Mac pet; it wakes up when a hub runs
-fredo setup        # connect Claude Code to Fredo
-fredo status       # check the hub, the robot or pet, the MCP server and the hooks
-fredo uninstall    # remove what setup added
-```
+| Command | What it does | When |
+| --- | --- | --- |
+| `fredo setup` | Connects Claude Code to Fredo | Once, after installing |
+| `fredo` | Starts the hub and opens the pet (Mac) or the browser | Every day |
+| `fredo pet` | Opens only the pet; it wakes up when a hub runs | After closing the pet, while the hub runs |
+| `fredo --no-sim` | Starts only the hub | Prompts without the pet, or with the Fredo robot |
+| `fredo --sim` | Starts the hub and opens Fredo in the browser, also on a Mac | To try the browser version |
+| `fredo status` | Checks the hub, the pet or robot, the MCP server and the hooks | When something doesn't arrive |
+| `fredo uninstall` | Removes what `fredo setup` added | Before uninstalling |
 
-`usefredo` is also a command name for the same thing, so `npx usefredo setup`
+`usefredo` is another name for the same command, so `npx usefredo setup`
 works too.
 
 ## Good to know

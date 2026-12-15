@@ -7,17 +7,17 @@ progress, lists, recording and focus mode.
 
 ## Install
 
-With Node.js 22.6+ and npm:
+With Node.js 22.6+ and npm, first install Fredo, then run it:
 
 ```sh
-npm install -g usefredo
-fredo setup   # connect Claude Code to Fredo, once (requires the Claude Code CLI)
-fredo         # start the hub; with no robot, open the pet (Mac) or the browser
+npm install -g usefredo   # 1. install the fredo command (once)
+fredo setup               # 2. connect Claude Code to Fredo (once)
+fredo                     # 3. start Fredo and open the pet (every time)
 ```
 
 Start a new Claude Code session after setup. On a Mac, npm also installs
-Fredo's floating pet (`@usefredo/pet-darwin`). Keep the terminal open; Ctrl+C
-closes the hub and the pet. The [usefredo README](packages/cli/README.md)
+Fredo's floating pet (`@usefredo/pet-darwin`). Keep the terminal open; Ctrl+C,
+or closing it, closes Fredo. The [usefredo README](packages/cli/README.md)
 covers what you get, every command and how to uninstall.
 
 ## Native device UI
