@@ -323,10 +323,7 @@ void Robot::showMail() {
     auto &item = inbox[i];
     Page p;
     S heading = item.ask ? "Pregunta" : "Aviso";
-    if (inbox.size()>1) heading += "  " + std::to_string(i+1) + " / " + std::to_string(unread());
-    p.add("kind","tag","\"text\":"+quote(heading)+",\"tone\":\"info\"");
-    S source = item.label.empty()?item.source:item.label;
-    p.text("source","label",first(source,24));
+    if (inbox.size()>1) heading += " " + std::to_string(i+1) + "/" + std::to_string(unread());
     // Split long questions into readable pages. Only the final page can submit.
     S body = item.detail;
     S title = first(item.title,14);
@@ -337,7 +334,7 @@ void Robot::showMail() {
     for (auto &ch:body) if ((unsigned char)ch < 32) ch=' ';
     std::vector<S> lines;
     for (size_t pos=0; pos<body.size();) {
-        auto line = first(body.substr(pos,100),14);
+        auto line = first(body.substr(pos,100),20);
         // Break after a space, or after / - _ in paths and commands (never mid-word).
         auto word = line.find_last_of(" /-_");
         if (word!=S::npos && word>5 && pos+line.size()<body.size()) line.resize(word+1);
@@ -347,6 +344,11 @@ void Robot::showMail() {
     const int batch = title.empty()?3:2;
     parts=std::max(1,(int(lines.size())+batch-1)/batch);
     part=std::clamp(part,0,parts-1);
+    // The page you are on, so each "Seguir" shows progress.
+    if (parts>1) heading += " · pág. " + std::to_string(part+1) + "/" + std::to_string(parts);
+    p.add("kind","tag","\"text\":"+quote(heading)+",\"tone\":\"info\"");
+    S source = item.label.empty()?item.source:item.label;
+    p.text("source","label",first(source,24));
     p.text("title","title",title);
     int j=part*batch, end=std::min((part+1)*batch,int(lines.size()));
     if (j+1<end) p.text("body","text",lines[j]+"\n"+lines[j+1]);
