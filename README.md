@@ -45,8 +45,9 @@ npm run typecheck
 
 ## Try the virtual robot
 
-Run `npm run virtual`; a browser tab opens with Fredo (sleepy and dimmed until it
-connects). Then, from another terminal:
+Run `npm run virtual`; a browser tab opens with Fredo. The virtual robot is the
+board's own UI (`firmware/components/fredo_ui`) compiled to WebAssembly, so it
+looks and behaves like the board. Then, from another terminal:
 
 ```sh
 H='content-type: application/json'
@@ -62,14 +63,14 @@ curl -X POST localhost:7777/clear -H "$H" -d '{}'
 curl -X POST localhost:7777/cancel -H "$H" -d '{"id":"<ask id>"}'
 ```
 
-Cards and questions go to Fredo's mailbox: the head shows how many and Fredo calls
-for your attention; tap the head (or press `i`) to open it, tap an item to open it,
-hold an item to put its source "always first", swipe down to close it.
-`curl localhost:7777/inbox` lists it.
+Cards and questions go to Fredo's mailbox: a dot on the head shows something is
+waiting and Fredo calls for your attention; tap the head (or press `i`) to open the
+first item, use the arrow keys to move between items, and Escape to close it.
+"Priorizar" puts its source "always first". `curl localhost:7777/inbox` lists it.
 
 The hub only listens on 127.0.0.1 and has no authentication yet. Message shapes:
 `packages/protocol` (`schema/protocol.json`). Behavior rules: `CLAUDE.md`,
-"Comportamiento del contrato". Open the robot with `?lang=en|es` or `?hub=ws://…/ws`.
+"Comportamiento del contrato". Open the robot with `?hub=ws://…/ws` to use another hub.
 
 ## Approve Claude Code permissions on Fredo
 

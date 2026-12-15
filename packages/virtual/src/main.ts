@@ -1,82 +1,82 @@
-// Virtual robot page: the face at the board's size, connected to the hub.
-// Query params: ?hub=ws://127.0.0.1:7777/ws  ?lang=es|en
-// EXPERIMENTAL: swipe up from the resting face for the dial of saved apps
-// Hold, or swipe down from an app, to go back to the face.
-// (keys: ↑ opens it, arrows move through the grid, Enter opens an app, Esc goes back).
-// The mailbox: a tap on the head opens it (key: i).
+// Fredo's virtual robot: the board's own UI (firmware/components/fredo_ui),
+// compiled to WebAssembly by firmware/web/build.sh and drawn in a canvas.
+// This file only gives it a clock, input and the hub socket, like the board.
 
-import { Face } from '@fredo/face';
-import { PROTOCOL_VERSION, RobotCommand } from '@fredo/protocol';
-import ReconnectingWebSocket from 'partysocket/ws';
-import { VirtualRobot } from './robot.ts';
-import { Shell } from './ui/shell.ts';
-
-const params = new URLSearchParams(location.search);
-const hubUrl = params.get('hub') ?? 'ws://127.0.0.1:7777/ws';
-const host = document.getElementById('face')!;
+import createFredo from './wasm/fredo.js';
 
 const SIZE = 466;
-const locale = params.get('lang') ?? navigator.language;
+const params = new URLSearchParams(location.search);
+const hubUrl = params.get('hub') ?? `ws://${location.hostname || '127.0.0.1'}:7777/ws`;
 
-let robot: VirtualRobot | null = null;
-const face = new Face(host, {
-  size: SIZE,
-  locale,
-  onAnswer: approved => robot?.answer(approved),
+const canvas = document.querySelector<HTMLCanvasElement>('#screen')!;
+const ctx = canvas.getContext('2d')!;
+
+let socket: WebSocket | null = null;
+const fredo = await createFredo({
+  onSend(json) {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(json);
+  },
+  onConnect() {
+    connect();
+  },
 });
 
-const demo = params.get('apps') === '20';
-const socket = demo ? null : new ReconnectingWebSocket(hubUrl);
-const reactionMs = face.spec.motion.squash.ms + face.spec.motion.react.holdMs;
-const shell = new Shell({
-  faceHost: host,
-  size: SIZE,
-  locale,
-  face,
-  returnToGrid: demo,
-  canOpenDial: () => demo || (robot?.resting ?? false),
-  onDismissView: () => robot?.dismissView(),
-  onHeadTap: () => robot?.headTap(),
-  onOpenItem: id => robot?.openItem(id),
-  onTogglePriority: id => robot?.togglePriority(id),
-  onCloseInbox: () => robot?.closeInbox(),
-});
-robot = new VirtualRobot(face, event => socket?.send(JSON.stringify(event)), reactionMs, shell);
-shell.stage.focus();
+function receive(text: string): void {
+  const ptr = fredo.stringToNewUTF8(text);
+  fredo._fredo_receive(ptr);
+  fredo._free(ptr);
+}
 
-// Offline until the hub answers.
-if (demo) {
-  void import('./demo-apps.ts').then(({ demoApps }) => {
-    shell.setModules(demoApps);
-    if (params.get('perf') === '1') {
-      void import('./benchmark.ts').then(({ benchmark }) => benchmark(shell, demoApps.length));
-    } else shell.openDial();
-  });
-} else face.setConnected(false);
+// Same handshake and reconnect rule as the board (firmware/native/hub.mm).
+function connect(): void {
+  socket = new WebSocket(hubUrl);
+  socket.onopen = () => socket?.send(JSON.stringify(
+    { type: 'hello', protocol: 1, robot: { kind: 'virtual', name: 'Fredo virtual' } }));
+  socket.onmessage = (e) => { if (typeof e.data === 'string') receive(e.data); };
+  socket.onclose = () => {
+    receive('{"type":"offline"}');
+    setTimeout(connect, 2000);
+  };
+}
 
-socket?.addEventListener('open', () => {
-  socket?.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, robot: { kind: 'virtual', name: 'browser' } }));
-  robot?.setConnected(true);
+const t0 = performance.now();
+const pixels = fredo._fredo_init();
+const view = () => new ImageData(new Uint8ClampedArray(fredo.HEAPU8.buffer as ArrayBuffer, pixels, SIZE * SIZE * 4), SIZE, SIZE);
+let image = view();
+ctx.putImageData(image, 0, 0);
+
+// Input in panel coordinates, like the touch controller.
+const at = (e: PointerEvent): [number, number] => {
+  const r = canvas.getBoundingClientRect();
+  return [Math.round((e.clientX - r.left) * SIZE / r.width), Math.round((e.clientY - r.top) * SIZE / r.height)];
+};
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  fredo._fredo_pointer(0, ...at(e));
 });
-socket?.addEventListener('close', () => robot?.setConnected(false));
-socket?.addEventListener('message', event => {
-  let data: unknown;
-  try {
-    data = JSON.parse(String(event.data));
-  } catch {
-    return;
+canvas.addEventListener('pointermove', (e) => { if (e.buttons) fredo._fredo_pointer(1, ...at(e)); });
+canvas.addEventListener('pointerup', (e) => fredo._fredo_pointer(2, ...at(e)));
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  fredo._fredo_scroll(-e.deltaY);
+}, { passive: false });
+
+// Ui::Action order: Menu, Back, Next, Previous, Up, Down, Select, NextExpression.
+const keys: Record<string, number> = { Escape: 1, ArrowRight: 2, ArrowLeft: 3, ArrowUp: 4, ArrowDown: 5, Enter: 6, ' ': 7 };
+addEventListener('keydown', (e) => {
+  if (e.key === 'i') fredo._fredo_mailbox();
+  else if (e.key in keys) {
+    e.preventDefault();
+    fredo._fredo_action(keys[e.key]!);
   }
-  const parsed = RobotCommand.safeParse(data);
-  if (parsed.success) robot?.handle(parsed.data);
-  else console.warn('[fredo] ignored message', data);
 });
 
-// The first tap wakes Fredo. Only the following tap should open the inbox.
-let waking = false;
-host.addEventListener('pointerdown', () => { waking = face.sleeping; }, true);
-host.addEventListener('click', () => {
-  if (!waking) robot?.tap();
-  waking = false;
-});
-
-Object.assign(window, { face, robot, socket, shell });
+function frame(now: number): void {
+  if (fredo._fredo_frame(Math.round(now - t0))) {
+    // Memory can grow; rebuild the view if the heap moved.
+    if (image.data.buffer !== fredo.HEAPU8.buffer) image = view();
+    ctx.putImageData(image, 0, 0);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);

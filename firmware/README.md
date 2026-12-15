@@ -35,6 +35,13 @@ Run `npm run native -- --demo` to start with the demo. The terminal prints
 intervals between SDL presents after a 350 ms warm-up. These include host
 scheduling and vsync, and do not predict ESP32 panel timing.
 
+## WebAssembly (the virtual robot)
+
+`firmware/web` compiles the same `fredo_ui` to WebAssembly for the virtual robot
+(`packages/virtual`). After changing the UI, install Emscripten
+(`brew install emscripten`) and run `sh firmware/web/build.sh`; it writes
+`packages/virtual/src/wasm/`, which is committed. Then `npm run virtual`.
+
 ## Native component gallery
 
 For live MCP views, run `npm run hub` and `npm run native` in separate

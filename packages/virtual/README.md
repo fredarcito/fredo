@@ -1,24 +1,17 @@
-Fredo's virtual robot: the face in a browser tab, driven by the hub over WebSocket. Behaves like the board. Experimental: views and the dial of saved apps (`src/ui/`, provisional styles). The mailbox: a count on the head, puppy reactions to call your attention, and a list opened by tapping the head (`i` on the keyboard).
+Fredo's virtual robot: the board's own UI (`firmware/components/fredo_ui`),
+compiled to WebAssembly and drawn in a browser canvas, driven by the hub over
+WebSocket. There is one implementation of the face and its screens: the C++ one
+that runs on the board.
 
-## App menu preview
+- `src/main.ts`: the host. It gives the UI a clock, pointer and keyboard input,
+  and the hub socket, like the board does.
+- `src/wasm/`: the compiled UI (`fredo.js`, `fredo.wasm`), committed so
+  `npm run virtual` works without Emscripten. Rebuild it with
+  `sh firmware/web/build.sh` after changing the firmware UI (needs
+  `brew install emscripten`).
 
-Run `npm run dev -w @fredo/virtual` from the workspace root and open
-[the 20-app demo](http://localhost:5174/?apps=20&lang=es). This preview uses
-local sample data and skips the hub. Drag vertically or use the wheel, tap an
-icon to open it, then swipe down or press Escape to return to the same rows.
-Arrow keys move the selection and Enter opens it.
+Keys: `i` opens the mailbox, arrows move, Enter selects, Escape goes back,
+Space cycles expressions. `?hub=ws://…/ws` uses another hub.
 
-Without `?apps=20`, swipe up on the resting face to browse your saved apps.
-
-## Simulator performance
-
-Open [the benchmark](http://localhost:5174/?apps=20&lang=es&perf=1) and leave
-the tab visible and untouched for about 20 seconds. Reload to repeat. The run
-covers idle, morphing in both directions, four synthetic wheel sweeps, opening an
-app, paging through all 20 samples and returning to the grid. Switching tabs
-invalidates the run. Reduced motion skips the benchmark.
-
-N counts consecutive requestAnimationFrame intervals within each phase. FPS is
-callbacks per second over those intervals. The remaining columns show the
-95th percentile, maximum and count above 33.5 ms. These numbers describe the
-browser scheduler, not presented frames, input latency or board performance.
+The TypeScript face and shell under `src/robot.ts` and `src/ui/` are no longer
+loaded by the page; they are retired in the next step of the plan.

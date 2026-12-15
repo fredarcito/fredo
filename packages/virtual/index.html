@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fredo · virtual robot</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   html, body { margin: 0; height: 100%; background: #0E0F12; }
   body { display: grid; place-items: center; }
+  canvas { width: min(466px, 92vmin); aspect-ratio: 1; border-radius: 50%; touch-action: none;
+    box-shadow: 0 0 0 14px #1c1c24; }
 </style>
 </head>
 <body>
-<div id="face"></div>
+<canvas id="screen" width="466" height="466"></canvas>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
