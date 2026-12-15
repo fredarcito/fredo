@@ -194,15 +194,24 @@ void Ui::applyThinking() {
         thinkBackX_ = aimX_;
         thinkBackY_ = aimY_;
         thinkStart_ = now_;
-    } else if (!on && thinking_ && aimX_ == thinking.lookX && aimY_ == thinking.lookY) {
-        aimX_ = thinkBackX_;
-        aimY_ = thinkBackY_;
+        express(thinking.emotion);
+    } else if (!on && thinking_) {
+        if (aimX_ == thinking.lookX && aimY_ == thinking.lookY) {
+            aimX_ = thinkBackX_;
+            aimY_ = thinkBackY_;
+        }
+        // Back to rest, unless the answer already brought its own face (happy).
+        if (!strcmp(expressions[mood_].name, thinking.emotion))
+            express("neutral");
     }
     thinking_ = on;
     if (on && !looking_) {
         aimX_ = thinking.lookX;
         aimY_ = thinking.lookY;
     }
+}
+float Ui::questionIn() const {
+    return thinking_ ? smooth(float(now_ - thinkStart_) / thinking.inMs) : 0;
 }
 float Ui::thinkingBlink() const {
     if (!thinking_)
@@ -212,6 +221,30 @@ float Ui::thinkingBlink() const {
         return 0;
     const float p = float(at) / thinking.blinkMs;
     return smooth(1 - std::abs(2 * p - 1));
+}
+// Thinking's question mark (face.json motion.thinking.question): a hook, its
+// stem and the dot, inside the head where the eyes look. Grows in, then bobs.
+void Ui::drawQuestion(Raster &r) const {
+    if (!thinking_)
+        return;
+    const float t = float(now_ - thinkStart_), in = questionIn();
+    const float s = features_.scale * lerp(.5f, 1, in);
+    const float bob = thinking.bobPx * std::sin(2 * pi * t / thinking.bobMs);
+    const float x = features_.cx + thinking.x * features_.scale,
+                y = features_.cy + (thinking.y + bob) * features_.scale;
+    const float R = thinking.radius * s, w = thinking.width * s / 2;
+    const Color c = thinking.color;
+    // The hook: from the left, over the top, down the right side.
+    Point last{x - R, y - R};
+    for (int i = 1; i <= 16; ++i) {
+        const float a = pi + 1.45f * pi * i / 16;
+        const Point p{x + R * std::cos(a), y - R + R * std::sin(a)};
+        r.line(last.x, last.y, p.x, p.y, w, c, in);
+        last = p;
+    }
+    r.line(last.x, last.y, x, y + .35f * R, w, c, in);
+    r.line(x, y + .35f * R, x, y + .7f * R, w, c, in);
+    r.circle(x, y + 1.25f * R, w * 1.25f, c, in);
 }
 void Ui::open(int i, int dir) {
     oldApp_ = selected_;
@@ -698,6 +731,9 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         const float sy=frame->height/265.6f*lerp(pose.scale_y()*(1+.012f*breath),1,m);
         cx=202+pose.x*scale*free;
         cy=202+11*sy+(pose.y+2*breath)*scale*free;
+        face.scale=std::min(sx,sy);
+        face.cx=cx;
+        face.cy=cy;
         const Color body=mix(mix(prev.top,e.top,progress),mix(prev.core,e.core,progress),.36f);
         const float blue=lerp(prev.top==expressions[0].top?1.f:0.f,e.top==expressions[0].top?1.f:0.f,progress);
         const bool settled = m == 1 && !frame->w.speed && !frame->h.speed;
@@ -715,11 +751,16 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         const float gx=lerp(85.5f*sx,frame->width/2-39,m);
         const float gy=lerp(-107.5f*sy,-frame->height/2-11*sy+22,m);
         const float shine=lerp(scale,.46f,m);
-        drawGlint(r,{cx+gx*cs-gy*sn,cy+gx*sn+gy*cs},shine,shine,cs,sn,mix(prev.glint,e.glint,progress),1);
+        drawGlint(r,{cx+gx*cs-gy*sn,cy+gx*sn+gy*cs},shine,shine,cs,sn,mix(prev.glint,e.glint,progress),face.glint);
         s=lerp(scale*(1+.012f*breath),.235f,m);
         cy=lerp(cy,frame->eyesY,m);
     }
 #endif
+    if (!r.layout) {
+        face.scale = s;
+        face.cx = cx;
+        face.cy = cy;
+    }
     auto local = [&](float x, float y) -> Point {
         return {cx + (x * cs - y * sn) * s, cy + (x * sn + y * cs) * s};
     };
@@ -813,7 +854,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     if (!r.layout && relief > 0) {
         const float sx = pose.scale_x(), sy = pose.scale_y();
         const auto center = local(85.5f * sx, -107.5f * sy);
-        drawGlint(r, center, s * sx, s * sy, cs, sn, mix(prev.glint, e.glint, progress), relief);
+        drawGlint(r, center, s * sx, s * sy, cs, sn, mix(prev.glint, e.glint, progress), relief * face.glint);
     }
     auto pulse = [&](float a, float b, float c, float d) {
         return smooth((t - a) / (b - a)) * (1 - smooth((t - c) / (d - c)));
@@ -1116,6 +1157,7 @@ void Ui::draw(bool staticContent) {
             sample != 15 && sample != 18))
             react = 0;
         const float wave = direction_ * std::sin(sat(t / 440) * 2 * pi) * (1 - sat(t / 440));
+        features_.glint = 1 - questionIn();
         drawFace(r, expressions[mood_], expressions[previous_], Mood(mood_), pose_, now_ - started_,
                  (now_ % 8000) * pi / 4000, m, o * pi / 2 - .082f * wave, pull_, gazeX_, gazeY_, blink, react,
                  blush_, startFeatures_, features_);
