@@ -22,7 +22,10 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "native": "sh firmware/native/run.sh",
     "test:native": "sh firmware/native/run.sh --test",
-    "check:s3": "sh firmware/native/check-s3.sh"
+    "check:s3": "sh firmware/native/check-s3.sh",
+    "build:usefredo": "npm run build -w @fredo/cli",
+    "pack:usefredo": "npm run build:usefredo && npm pack ./packages/cli/dist --pack-destination packages/cli/dist",
+    "demo:usefredo": "npm run build:usefredo && node packages/cli/dist/packages/cli/src/main.js"
   },
   "engines": {
     "node": ">=22.6"

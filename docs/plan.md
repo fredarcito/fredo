@@ -104,11 +104,15 @@ Principios:
 - **Sin cable para configurar.** Fredo recibe el Wi-Fi por Bluetooth y, si no hay Bluetooth, crea su propia red ("Fredo-XXXX") con una página para elegir la red de la casa. Revisar primero qué trae XiaoZhi para esto (`docs/firmware-reuse.md`). El USB queda para flashear el firmware.
 
 ### Paso D1 — Desarrolladores
-Adelanto hecho (uso local, sin publicar): `packages/cli`, el comando `fredo` (`npm link -w @fredo/cli`). `fredo` levanta el hub y, sin robot, el simulador; `fredo setup` registra el MCP (`claude mcp add --scope user`) y los hooks en `~/.claude/settings.json` con rutas absolutas a este repo; `fredo uninstall` los quita; `fredo status` muestra qué anda. Falta para `npx`: compilar a JavaScript, servir el simulador desde el hub y publicar.
+Distribución para desarrolladores lista para probar localmente. `npm run pack:usefredo` genera un único paquete en `packages/cli/dist/` con el CLI, el hub, el MCP y los hooks en JavaScript, más el simulador WebAssembly servido por el hub en `/robot/`. Requiere Node 22.6 o superior. Demo desde el repo con `npm run demo:usefredo`. Se mantiene `npm link -w @fredo/cli` para desarrollo.
+
+Después de instalar el archivo `.tgz`, `npx usefredo setup` registra el MCP de Claude Code a nivel de usuario y configura los hooks con rutas absolutas a los archivos instalados. Reconoce también los hooks anteriores en TypeScript. `npx usefredo` inicia o reutiliza el hub y abre el simulador si no hay robot conectado. `--no-sim` evita abrirlo. `status` comprueba la integración y `uninstall` la quita.
+
+Pendiente de decisión de publicación en npm. Las siguientes tareas quedan para etapas posteriores.
+
 1. Plugin de Claude Code `fredo`: el MCP y los hooks juntos, con rutas que no dependen de este repo.
-2. `npx fredo setup`: instala el hub como servicio del sistema (launchd, systemd o servicio de Windows), encuentra la placa en la red (`fredo.local`) y configura el MCP en los agentes que detecta (Cursor, Windsurf, Codex, Claude Desktop).
+2. Ampliar `npx usefredo setup` para que instale el hub como servicio del sistema (launchd, systemd o servicio de Windows), encuentre la placa en la red (`fredo.local`) y configure el MCP en los agentes que detecta (Cursor, Windsurf, Codex, Claude Desktop).
 3. Instrucciones en el servidor MCP para que el agente sepa cuándo usar Fredo sin que se lo pidan (por ejemplo, `fredo_ask` antes de algo destructivo, `fredo_show` al terminar una tarea larga).
-4. Sin robot conectado, el simulador se abre en el navegador.
 
 ### Paso D2 — App de escritorio
 El mismo hub con instalador, para personas que no son desarrolladoras.

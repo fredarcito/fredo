@@ -1,17 +1,21 @@
 // Mirror the workspace entry paths so the linked and installed CLI resolve the
 // same root. Only the generated directory is a publishable npm package.
 import { build } from 'esbuild';
-import { chmod, cp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const outdir = join(root, 'packages/cli/dist');
-await rm(outdir, { recursive: true, force: true });
+// Preserve tarballs from previous pack runs when rebuilding the demo.
+for (const name of ['packages', 'chunks']) {
+  await rm(join(outdir, name), { recursive: true, force: true });
+}
 
 const entries = ['cli/src/main', 'hub/src/main', 'mcp/src/main',
   'hooks/src/permission-request', 'hooks/src/withdraw', 'hooks/src/notify'];
-await build({
+const { metafile } = await build({
+  metafile: true,
   absWorkingDir: root,
   entryPoints: entries.map(path => 'packages/' + path + '.ts'),
   outbase: root,
@@ -34,3 +38,29 @@ for (const entry of entries) {
 }
 
 await cp(join(root, 'packages/virtual/dist'), join(outdir, 'packages/virtual/dist'), { recursive: true });
+
+const { version, description } = JSON.parse(await readFile(join(root, 'packages/cli/package.json'), 'utf8'));
+const bin = './packages/cli/src/main.js';
+const manifest = {
+  name: 'usefredo', version, description, type: 'module',
+  engines: { node: '>=22.6' },
+  bin: { usefredo: bin, fredo: bin },
+  files: ['packages', 'chunks', 'THIRD_PARTY_NOTICES.md'],
+};
+await writeFile(join(outdir, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+await cp(join(root, 'packages/cli/README.md'), join(outdir, 'README.md'));
+
+// Bundled dependencies no longer carry their own node_modules license files.
+let notices = await readFile(join(root, 'THIRD_PARTY_NOTICES.md'), 'utf8');
+const packages = new Set();
+for (const input of Object.keys(metafile.inputs)) {
+  const path = input.match(/^(.*\bnode_modules\/(?:@[^/]+\/)?[^/]+)\//)?.[1];
+  if (path) packages.add(path);
+}
+for (const path of [...packages].sort()) {
+  const dir = join(root, path);
+  const license = (await readdir(dir)).find(f => /^licen[sc]e(\.(txt|md))?$/i.test(f));
+  if (!license) throw new Error('Missing bundled license for ' + path);
+  notices += '\n## ' + path.split('node_modules/').at(-1) + '\n\n' + await readFile(join(dir, license), 'utf8') + '\n';
+}
+await writeFile(join(outdir, 'THIRD_PARTY_NOTICES.md'), notices);

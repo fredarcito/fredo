@@ -5,6 +5,23 @@ Waveshare ESP32-S3-Touch-AMOLED-1.75C (round 466×466 AMOLED). Fredo shows an
 expressive face and morphs it into UI components: cards, questions with buttons,
 progress, lists, recording and focus mode.
 
+## Run without a checkout
+
+With Node.js 22.6+ and npm, install the [CLI](packages/cli/README.md) from a
+local release archive using `npm install ./usefredo-0.1.0.tgz`. The package
+has not been published. Once published, npx can fetch it directly.
+
+```sh
+npx usefredo setup   # optional, requires the Claude Code CLI
+npx usefredo         # local hub and simulator if no robot is connected
+```
+
+Open a new Claude Code session after setup. Use `npx usefredo status` to
+check the connection and `npx usefredo uninstall` to remove the integration.
+The hub serves the bundled WebAssembly simulator at
+[127.0.0.1:7777/robot/](http://127.0.0.1:7777/robot/) on the same port as
+the API. Use `--no-sim` to skip opening a browser.
+
 ## Native device UI
 
 Run `npm run native` on macOS after installing the [build tools](firmware/README.md).
@@ -37,7 +54,9 @@ people is localized: English (`en`) and Spanish (`es`).
 
 ```sh
 npm install
-npm run virtual      # hub (http://127.0.0.1:7777) + virtual robot (http://localhost:5174)
+npm run demo:usefredo # build and run the distribution locally
+npm run pack:usefredo # create packages/cli/dist/usefredo-<version>.tgz
+npm run virtual      # development hub (http://127.0.0.1:7777) + virtual robot (http://localhost:5174)
 npm run hub          # hub only
 npm test             # unit tests (vitest)
 npm run typecheck
@@ -63,7 +82,7 @@ you move the checkout.
 
 ## Try the virtual robot
 
-Run `npm run virtual`; a browser tab opens with Fredo. The virtual robot is the
+Run `npm run demo:usefredo` with no robot connected to open Fredo in a browser. The virtual robot is the
 board's own UI (`firmware/components/fredo_ui`) compiled to WebAssembly, so it
 looks and behaves like the board. Then, from another terminal:
 
