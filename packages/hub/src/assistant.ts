@@ -79,7 +79,10 @@ async function query(agent: Agent, question: string, session?: string): Promise<
   }
 }
 
-const text = (value: string, expand = false) => ({ type: 'text', props: expand ? { text: value, expand } : { text: value } });
+// An answer shows up to ANSWER_LINES lines on the card; "Ver más" opens the rest.
+const ANSWER_LINES = 6;
+const text = (value: string, expand = false) =>
+  ({ type: 'text', props: expand ? { text: value, expand, lines: ANSWER_LINES } : { text: value } });
 const title = (value: string) => ({ type: 'title', props: { text: value } });
 /** Key of the answer card's "Responder" button, for the host to open its composer. */
 export const REPLY_KEY = 'reply';

@@ -32,9 +32,15 @@ double num(const Json &o, const char *key, double fallback = 0) {
     const auto &v = get(o, key);
     return v.IsNumber() ? std::clamp(v.GetDouble(), -1.e12, 1.e12) : fallback;
 }
+int textLines(const Json &p);
 bool flag(const Json &o, const char *key) {
     const auto &v = get(o, key);
     return v.IsBool() && v.GetBool();
+}
+// A text's line limit: "lines" (1–8), two by default.
+int textLines(const Json &p) {
+    const double n = num(p, "lines", 2);
+    return std::clamp(int(n), 1, 8);
 }
 int count(const Json &a) {
     return a.IsArray() ? int(a.Size()) : 0;
@@ -343,6 +349,8 @@ struct View::Impl {
         // A short text fits one line, unless it breaks its own line (the mailbox's pages).
         if (type == Text && strlen(str(p, "text")) <= 23 && !strchr(str(p, "text"), '\n'))
             node.height = 28;
+        else if (type == Text && textLines(p) > 2)
+            node.height = 24 * textLines(p); // "lines": a longer text, 24 per line like the default two
         // A host's text field (the Mac pet's composer): only the pill; the host types over it.
         if (type == Text && flag(p, "field"))
             node.height = 40 + 24 * std::clamp(int(num(p, "rows")) - 1, 0, 4);
@@ -557,11 +565,11 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             // A cut text ends with its "Ver más" link, in the accent color.
             char line[300];
             std::snprintf(line, sizeof line, "%s  #%06x %s#", str(p, "text"), unsigned(g.ink(cyan)), str(p, "more"));
-            g.text(line, x, y, w, grey, 22, alignment, node.type == Text ? 2 : 1, true);
+            g.text(line, x, y, w, grey, 22, alignment, node.type == Text ? textLines(p) : 1, true);
         } else
             // "expand": a cut text ends with "… Ver más" and opens the full text when tapped.
             node.cut = g.text(str(p, "text"), x, y, w, node.type == Title ? white : grey,
-                              node.type == Title ? 34 : 22, alignment, node.type == Text ? 2 : 1, false,
+                              node.type == Title ? 34 : 22, alignment, node.type == Text ? textLines(p) : 1, false,
                               flag(p, "expand") ? "Ver más" : nullptr) &&
                        flag(p, "expand");
         break;

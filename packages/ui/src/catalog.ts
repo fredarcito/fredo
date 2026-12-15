@@ -49,6 +49,7 @@ export const PROPS = {
   text: z.object({
     text: line(2000),
     expand: z.boolean().optional().describe('When true, a cut text ends in "… Ver más" and tapping it opens the full text.'),
+    lines: z.number().int().min(1).max(8).optional().describe('Most lines before it is cut. Default 2.'),
   }),
   number: z.object({
     value: z.number(),
@@ -107,7 +108,7 @@ export const DESCRIPTIONS: Record<ElementType, string> = {
   list: 'Layout. Children as rows with dividers, one line each (use row for an icon, a subtitle and a value on the right). Up to 3 rows.',
   title: 'Main text. One line; longer text ends in "…".',
   label: 'Small caption above or below a value. One line.',
-  text: 'Secondary text. Up to two lines; longer text ends in "…" (or "… Ver más" with expand).',
+  text: 'Secondary text. Up to two lines (or `lines`); longer text ends in "…" (or "… Ver más" with expand).',
   number: 'A big numeric value with optional prefix, unit and decimals.',
   delta: 'A change with an up/down arrow, green when positive and red when negative.',
   sparkline: 'A small line chart of the given points.',
