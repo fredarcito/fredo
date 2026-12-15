@@ -13,7 +13,7 @@ for (const name of ['packages', 'chunks']) {
 }
 
 const entries = ['cli/src/main', 'hub/src/main', 'mcp/src/main',
-  'hooks/src/permission-request', 'hooks/src/withdraw', 'hooks/src/notify'];
+  'hooks/src/permission-request', 'hooks/src/ask-user-question', 'hooks/src/withdraw', 'hooks/src/notify'];
 const { metafile } = await build({
   metafile: true,
   absWorkingDir: root,
