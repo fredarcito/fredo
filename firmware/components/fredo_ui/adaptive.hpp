@@ -31,6 +31,7 @@ struct Adaptive {
     // Cache only the settled body. Eyes, controls and the glint still draw live.
     std::vector<uint32_t> background;
     float cachedWidth = 0, cachedHeight = 0;
+    bool cachedBadge = false; // the mailbox badge outside the head widens the window's shape
 #endif
     Axis w{140}, h{140}, open{0};
     float x = 202, y = 202, eyesY = 202, width = 140, height = 140, reveal = 0;

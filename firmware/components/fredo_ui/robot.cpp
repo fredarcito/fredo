@@ -551,6 +551,29 @@ void Robot::update(uint32_t now) {
     }
     if ((mode=="focus" || mode=="record") && ui.view_==&content) clock(now);
 }
+bool Robot::badgeOutside() const {
+#ifdef FREDO_FLOATING
+    return ui.screen_==Screen::Face && !ui.view_ && (status=="alert" || (unread() && !reading()));
+#else
+    return false;
+#endif
+}
+// The pet's badge outside the head: painted over the body and added to the
+// window's shape (the layout's coverage), which ends at the head's outline.
+static void paintOutside(Raster &r, float x, float y, float radius, Color c) {
+    const float px = x * k, py = y * k, R = radius * k;
+    for (int j = std::max(0, int(py - R - 1)); j <= std::min(Raster::N - 1, int(py + R + 1)); ++j)
+        for (int i = std::max(0, int(px - R - 1)); i <= std::min(Raster::N - 1, int(px + R + 1)); ++i) {
+            const float cover = sat(R - std::hypot(i + .5f - px, j + .5f - py) + .5f);
+            if (cover <= 0)
+                continue;
+            uint8_t &a = r.layout->alpha[j * Raster::N + i];
+            const float under = a / 255.f, out = cover + under * (1 - cover);
+            auto &d = r.data[j * Raster::N + i];
+            d = pack(mix(unpack(d), c, cover / out));
+            a = uint8_t(255 * out + .5f);
+        }
+}
 void Robot::decorate(Raster &r) {
     const bool top=ui.screen_==Screen::App, left=ui.screen_==Screen::Menu;
     const float t=(ui.now_%60000)*.001f;
@@ -580,16 +603,27 @@ void Robot::decorate(Raster &r) {
         // waits). Radius 14, like the old virtual robot's badge, on the head's
         // top-right corner: clear of the glint's arc and inside the round screen.
         float x=left?cx:top?cx+32:334, y=left?cy-32:top?cy:74;
+        const bool outside=frame && badgeOutside();
         if (frame) {
             x = cx+(top||left ? 42:49);
             y = cy-(top||left ? 0:43);
+            // The resting pet: on the head's top-right corner, mostly outside it,
+            // like an app icon's badge, so the inside stays free for the face.
+            if (outside) {
+                x = frame->x + frame->width / 2 - 8;
+                y = frame->y - frame->height / 2 + 8;
+            }
             badgeX=x; badgeY=y;
         }
         Color color=status=="alert" || (!inbox.empty()&&inbox.front().ask)?0xffb875:0x78e6cf;
         const bool small=top||left;
         float radius=mail?(small?9:14):small?4:8;
-        r.circle(x,y,radius+2+1.5f*std::sin(t*5),color,.22f);
-        r.circle(x,y,radius,color);
+        if (outside)
+            paintOutside(r,x,y,radius,color);
+        else {
+            r.circle(x,y,radius+2+1.5f*std::sin(t*5),color,.22f);
+            r.circle(x,y,radius,color);
+        }
         if (mail) {
             badge=unread()>9?"9+":std::to_string(unread());
             badgeX=x;

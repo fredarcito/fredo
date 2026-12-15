@@ -43,13 +43,13 @@
       "remind": { "askMs": 12000, "cardMs": [20000, 40000, 60000] }
     },
     "thinking": {
-      "$comment": "While an agent thinks (status thinking): the curious face and the turning gears (layers.gears) inside the head, top left, where the eyes look; the mailbox badge keeps the top right. They grow in and turn without stopping; the eyes blink slowly. at and size: the head's design space, from its center (202, 188); size is the gears layer's 72-unit box. design/principios-ux.md.",
+      "$comment": "While an agent thinks (status thinking): the curious face and the turning gears (layers.gears) inside the head, top right, where the eyes look; on the pet the mailbox badge sits outside the head's corner. They grow in and turn without stopping; the eyes blink slowly. at and size: the head's design space, from its center (202, 188); size is the gears layer's 72-unit box. design/principios-ux.md.",
       "provisional": true,
-      "look": [-0.55, -0.7],
+      "look": [0.55, -0.7],
       "blinkEveryMs": 2600,
       "blinkMs": 320,
       "emotion": "curious",
-      "gears": { "at": [-58, -70], "size": 74, "inMs": 300 }
+      "gears": { "at": [76, -82], "size": 78, "inMs": 300 }
     },
     "gaze": { "pupilX": 14, "pupilY": 16, "browFactor": 0.4 },
     "hiddenEyeScale": 0.6,

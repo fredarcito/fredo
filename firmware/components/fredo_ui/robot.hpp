@@ -20,6 +20,8 @@ class Robot {
     const std::string &screenType() const { return mode; }
     bool receivedScreen() const { return screenCommand; }
     bool reading() const { return !opened.empty(); }
+    // The pet shows the mailbox badge outside its resting head (Robot::decorate).
+    bool badgeOutside() const;
     const std::string &state() const { return status; }
     // A tap on a button of a view (mode "view"): the host may act on it, such as
     // the Mac pet's "Responder" on an agent's answer. Index is the button's.

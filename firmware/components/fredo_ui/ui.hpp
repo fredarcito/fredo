@@ -78,6 +78,7 @@ class Ui {
         float mouthW = 0, mouthH = 0;
         float scale = 1, cx = 202, cy = 188; // the head's center and scale, for the gears
         float glint = 1;                      // the head's glint gives way to the gears
+        bool badge = false;                   // the pet's mailbox badge is outside the head
     };
     Features features_{}, startFeatures_{};
     float blush_ = 0;

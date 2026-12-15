@@ -591,11 +591,20 @@ static void testPet(bool capture) {
     send(R"({"type":"clear"})");
     settle("home");
     check(frame.width == 140 && frame.height == 140, "pet collapse");
-    // Thinking: the gears turn inside the resting head.
+    // Thinking: the gears turn inside the resting head, clear of the mailbox badge.
+    send(R"({"type":"inbox","items":[{"id":"c","kind":"show","title":"Listo","source":"Claude"}]})");
     send(R"({"type":"status","state":"thinking"})");
     settle("thinking");
     check(frame.width == 140 && frame.height == 140, "pet thinking stays at rest");
+    // The badge sits outside the head's corner: the window shows it there, and not once it is read.
+    auto corner = [&] {
+        return mask[int((frame.y - frame.height / 2 + 2) * fredo::k) * size + int((frame.x + frame.width / 2 - 2) * fredo::k)];
+    };
+    check(corner() > 200, "badge outside the head");
     send(R"({"type":"status","state":"idle"})");
+    send(R"({"type":"inbox","items":[]})");
+    settle("read");
+    check(corner() == 0, "badge gone from the window shape");
     std::sort(draws.begin(), draws.end());
     printf("PASS floating render p95 %.2f ms\n", draws[draws.size() * 95 / 100]);
     ui.setAdaptive(nullptr);

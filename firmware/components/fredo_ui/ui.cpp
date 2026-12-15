@@ -737,7 +737,9 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         const Color body=mix(mix(prev.top,e.top,progress),mix(prev.core,e.core,progress),.36f);
         const float blue=lerp(prev.top==expressions[0].top?1.f:0.f,e.top==expressions[0].top?1.f:0.f,progress);
         const bool settled = m == 1 && !frame->w.speed && !frame->h.speed;
-        if (settled && frame->cachedWidth == frame->width && frame->cachedHeight == frame->height) {
+        const bool badge = face.badge;
+        if (settled && frame->cachedWidth == frame->width && frame->cachedHeight == frame->height &&
+            frame->cachedBadge == badge) {
             std::copy_n(frame->background.data(), Ui::pixels, r.data);
         } else {
             // Only litHead writes coverage, so the cached body can reuse the last alpha plane.
@@ -745,6 +747,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
             litHead(r,cx,cy,sx,sy,cs,sn,body,mix(prev.rim,e.rim,progress),lerp(blue,1,m),1);
             frame->cachedWidth = settled ? frame->width : 0;
             frame->cachedHeight = frame->height;
+            frame->cachedBadge = badge;
             if (settled)
                 frame->background.assign(r.data, r.data + Ui::pixels);
         }
@@ -1158,6 +1161,7 @@ void Ui::draw(bool staticContent) {
             react = 0;
         const float wave = direction_ * std::sin(sat(t / 440) * 2 * pi) * (1 - sat(t / 440));
         features_.glint = 1 - gearsIn();
+        features_.badge = robot_ && robot_->badgeOutside();
         drawFace(r, expressions[mood_], expressions[previous_], Mood(mood_), pose_, now_ - started_,
                  (now_ % 8000) * pi / 4000, m, o * pi / 2 - .082f * wave, pull_, gazeX_, gazeY_, blink, react,
                  blush_, startFeatures_, features_);
