@@ -114,7 +114,7 @@ for (const [index,[icon,name,title,detail]] of samples.entries()) {
   lines.push('{'+[str(icon),str(name.toUpperCase()),str(title),str(detail),hex(bg),hex(fg),'{'+iconMask(icon)+'}']+'},');
 }
 lines.push('};','constexpr struct { const char *name; uint8_t mask[48*48]; } viewIcons[] = {');
-for (const icon of ['calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','droplet','check']) {
+for (const icon of ['calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','droplet','check','trending-up','trending-down','minus']) {
   lines.push('{'+str(icon)+',{'+iconMask(icon)+'}},');
 }
 lines.push('};','}');

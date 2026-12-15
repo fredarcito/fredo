@@ -230,6 +230,30 @@ struct Painter {
         r.line(x, y, a, b, width, ink(c));
     }
 };
+// Spanish number format: "," for decimals and "." between thousands from five
+// digits up (97.250, but 2026), as Intl.NumberFormat('es') does.
+void formatNumber(char *out, size_t size, double v, int decimals, bool trim) {
+    char raw[48];
+    std::snprintf(raw, sizeof raw, "%.*f", std::clamp(decimals, 0, 6), v);
+    if (trim && std::strchr(raw, '.')) {
+        char *end = raw + std::strlen(raw);
+        while (end[-1] == '0') --end;
+        if (end[-1] == '.') --end;
+        *end = 0;
+    }
+    const char *s = raw;
+    std::string r;
+    if (*s == '-') r += *s++;
+    const char *dot = std::strchr(s, '.');
+    const size_t whole = dot ? size_t(dot - s) : std::strlen(s);
+    for (size_t i = 0; i < whole; i++) {
+        r += s[i];
+        const size_t left = whole - i - 1;
+        if (whole >= 5 && left && left % 3 == 0) r += '.';
+    }
+    if (dot) r += ',', r += dot + 1;
+    std::snprintf(out, size, "%s", r.c_str());
+}
 } // namespace
 struct View::Impl {
     rapidjson::MemoryPoolAllocator<> pool{4096};
@@ -450,8 +474,10 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     auto label = [&](const char *s, float cy, Color c = grey, int fs = 22) {
         g.text(s, x, cy, w, c, fs, alignment);
     };
-    auto fmt = [&](double v, int decimals) {
-        std::snprintf(buf, sizeof buf, "%s%.*f%s", str(p, "prefix"), std::clamp(decimals, 0, 6), v, unit);
+    char digits[48];
+    auto fmt = [&](double v, int decimals, bool trim = false) {
+        formatNumber(digits, sizeof digits, v, decimals, trim);
+        std::snprintf(buf, sizeof buf, "%s%s%s", str(p, "prefix"), digits, unit);
     };
     const float val = float(node.value), lo = float(num(p, "min")), hi = float(num(p, "max", 100));
     float pct = hi > lo ? sat((val - lo) / (hi - lo)) : 0;
@@ -505,28 +531,19 @@ void View::Impl::paint(Painter &g, int id, Box b) {
                        flag(p, "expand");
         break;
     case Number: {
-        int dec = integer(p, "decimals", 6);
-        fmt(node.value, dec);
-        if (!get(p, "decimals").IsNumber()) {
-            char *end = buf + strlen(buf) - strlen(unit);
-            while (end > buf && end[-1] == '0')
-                --end;
-            if (end > buf && end[-1] == '.')
-                --end;
-            std::snprintf(end, sizeof(buf) - (end - buf), "%s", unit);
-        }
+        fmt(node.value, integer(p, "decimals", 6), !get(p, "decimals").IsNumber());
         label(buf, y, white, h < 40 ? 34 : h < 60 ? 48 : 68);
         break;
     }
     case Delta: {
-        const bool up = val >= 0;
-        std::snprintf(buf, sizeof buf, "%+.*f%s", std::clamp(integer(p, "decimals", 1), 0, 4), node.value,
+        // Lucide trending-up / trending-down / minus before the value, as in the design.
+        formatNumber(digits, sizeof digits, std::fabs(node.value), std::clamp(integer(p, "decimals", 1), 0, 4), false);
+        std::snprintf(buf, sizeof buf, "%s%s%s", val > 0 ? "+" : val < 0 ? "-" : "", digits,
                       eq(str(p, "format"), "number") ? "" : "%");
-        float ox = x - std::min(w * .43f, 12.f + float(strlen(buf)) * 5.5f);
-        Color c = up ? mint : coral;
-        g.line(ox - 4, y, ox + 4, y + (up ? -5 : 5), 1.3f, c);
-        g.line(ox + 4, y + (up ? -5 : 5), ox + 4, y, 1.3f, c);
-        g.text(buf, x + 7, y, w - 14, c);
+        float ox = x - std::min(w * .43f, 14.f + float(strlen(buf)) * 5.5f);
+        Color c = val > 0 ? mint : val < 0 ? coral : grey;
+        g.icon(val > 0 ? "trending-up" : val < 0 ? "trending-down" : "minus", ox, y, 24, c);
+        g.text(buf, x + 9, y, w - 18, c);
         break;
     }
     case Tag: {
