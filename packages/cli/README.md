@@ -1,54 +1,112 @@
 # usefredo
 
-Run Fredo's local hub and the same C++ interface as the device, compiled to
-WebAssembly. Requires Node.js 22.6 or later with npm. Claude Code's `claude`
-command is required for the Claude integration.
+Fredo is a companion for your coding agents. Claude Code's permission prompts,
+its questions and its "I'm done" messages show up on Fredo, and you answer them
+there with a click. On a Mac, Fredo is a small floating pet on your desktop. On
+Linux and Windows, it opens in a browser tab.
 
-## From a release
+Fredo is also a desk robot (an ESP32-S3 with a round screen). The pet and the
+browser version run the same interface as the robot. You don't need the robot
+to use it.
 
-Before npm publication, install the supplied archive in a project with
-`npm install ./usefredo-0.1.0.tgz`. Run these commands from that project.
-After publication, npx can fetch the package directly.
+## Requirements
+
+- Node.js 22.6 or later, with npm.
+- [Claude Code](https://docs.claude.com/en/docs/claude-code), signed in, for the
+  Claude Code integration.
+- For the pet: macOS 13 or later, on Apple silicon or Intel.
+
+## Install
 
 ```sh
-npx usefredo setup       # register Claude Code's MCP server and hooks
-npx usefredo             # start the hub; with no robot, open the pet (Mac) or the simulator
-npx usefredo --sim       # open the browser simulator, also on a Mac
-npx usefredo --no-sim    # start only the hub
-npx usefredo pet         # open the Mac pet
-npx usefredo status      # check the hub, robots, MCP and hooks
-npx usefredo uninstall   # remove Fredo's Claude Code integration
+npm install -g usefredo
+fredo setup
+fredo
 ```
 
-On macOS, npm also installs `@fredo/pet-darwin`: Fredo's floating pet, the
-same interface as the device in a native window (macOS 13 or later). Ctrl+C
-closes the pet together with the hub this command started.
+1. `npm install -g usefredo` installs the `fredo` command. On a Mac, npm also
+   installs the pet (`@fredo/pet-darwin`).
+2. `fredo setup` connects Claude Code to Fredo, for all your projects. It
+   registers Fredo's MCP server and adds Fredo's hooks to
+   `~/.claude/settings.json`, leaving your other settings alone. Run it once.
+3. `fredo` starts Fredo's local service (the hub) and opens the pet. Keep that
+   terminal open. Ctrl+C closes the hub and the pet.
 
-The hub listens on `http://127.0.0.1:7777`. It serves the simulator at
-`/robot/` and its WebSocket at `/ws`. Set `FREDO_PORT` to change the port.
-Keep the terminal open. Ctrl+C stops a hub started by this command. If the
-hub is already running, the CLI reuses it.
+Then start a new Claude Code session, so it picks up the changes.
 
-`setup` registers the stdio MCP server via `claude mcp add --scope user`
-and merges hooks into `~/.claude/settings.json`. Start a new Claude Code
-session afterward. The entries use absolute paths to the installed JavaScript.
-If you move the installation or clear npx's cache, repeat setup.
-Running setup again replaces earlier Fredo hooks, including checkout paths.
-Uninstall removes the integration and leaves the npm package and Fredo data
-in place.
+Install it globally rather than with `npx`. `setup` saves the paths of the
+installed files in Claude Code's settings, and npx keeps its files in a cache
+that npm can clear at any time. To try Fredo once without installing it,
+`npx usefredo` works.
+
+## What you get
+
+- **Permissions.** When Claude Code asks to run a command or edit a file, the
+  question opens on Fredo. Click Approve or Reject. You can also answer in the
+  terminal as usual; then the question leaves Fredo. Fredo never approves or
+  rejects anything on its own.
+- **Questions with options.** When Claude asks you to choose, the options are
+  buttons on Fredo.
+- **"Done" and "I need you".** When Claude finishes a turn of 30 seconds or
+  more, or needs your input, Fredo shows a card and calls for your attention.
+- **The mailbox.** Questions and cards wait in Fredo's mailbox. A badge on its
+  head shows how many there are. Click the head to open them, and drag sideways to move
+  between them.
+- **MCP tools.** Claude Code can use `fredo_show`, `fredo_ask` and the other
+  `fredo_*` tools to show you something or ask you for a decision.
+- **Ask Fredo** (Mac). Click the pet's face, or right-click and choose
+  "Preguntarle a Fredo", and type a question. Claude Code answers on the pet,
+  with your own Claude Code settings and connectors. It uses your Claude
+  sign-in, never an API key. "Responder" continues the conversation. After two
+  hours without questions, the next one starts a new conversation.
+
+The pet's labels are in Spanish for now. Right-click the pet for its menu:
+apps, the mailbox, and settings (size and opacity at rest, and which AI
+answers your questions).
+
+## Commands
+
+```sh
+fredo              # start the hub; with no robot, open the pet (Mac) or the browser
+fredo --sim        # open the browser version, also on a Mac
+fredo --no-sim     # start only the hub
+fredo pet          # open the Mac pet
+fredo setup        # connect Claude Code to Fredo
+fredo status       # check the hub, the robot or pet, the MCP server and the hooks
+fredo uninstall    # remove what setup added
+```
+
+`usefredo` is also a command name for the same thing, so `npx usefredo setup`
+works too.
+
+## Good to know
+
+- The hub listens only on `http://127.0.0.1:7777`, on your own computer. Set
+  `FREDO_PORT` to change the port. It serves the browser version at `/robot/`.
+- Fredo keeps its mailbox and settings in `~/.fredo`.
+- If a hub is already running, `fredo` reuses it.
+- If you reinstall Fredo or move it, run `fredo setup` again.
+- `FREDO_LANG=en` or `FREDO_LANG=es` sets the language of Fredo's cards.
+  By default it follows your system.
+- If something doesn't arrive on Fredo, `fredo status` says which part is
+  missing.
+
+## Uninstall
+
+```sh
+fredo uninstall
+npm uninstall -g usefredo
+```
+
+`fredo uninstall` removes the MCP server and the hooks from Claude Code. Delete
+`~/.fredo` to remove Fredo's data too.
 
 ## From a checkout
 
-From the repository root, run `npm install` and `npm link -w @fredo/cli`.
-Use `fredo` in place of `npx usefredo`. The linked CLI runs the TypeScript
-sources. Build fresh simulator assets with `npm run build -w @fredo/virtual`
-after changing the web client.
-
-- `npm run demo:usefredo` builds and starts the distributable CLI.
-- `npm run pack:usefredo` builds the browser assets, bundles the Node entry
-  points with esbuild and creates `packages/cli/dist/usefredo-<version>.tgz`.
-  The generated package contains all runtime code and third-party notices.
-  The workspace keeps its development name `@fredo/cli`.
+To work on Fredo itself, see the repository's README. From the repository
+root, `npm install` and `npm link -w @fredo/cli` put `fredo` in your terminal,
+running the TypeScript sources. `npm run pack:usefredo` builds this package and
+`npm run pack:pet` the Mac pet.
 
 ## License
 

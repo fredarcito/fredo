@@ -1,6 +1,6 @@
 {
   "name": "@fredo/pet-darwin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Fredo's floating pet for macOS: the device's C++/LVGL interface in a native window.",
   "license": "MIT",
   "homepage": "https://usefredo.com",

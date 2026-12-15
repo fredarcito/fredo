@@ -5,22 +5,20 @@ Waveshare ESP32-S3-Touch-AMOLED-1.75C (round 466×466 AMOLED). Fredo shows an
 expressive face and morphs it into UI components: cards, questions with buttons,
 progress, lists, recording and focus mode.
 
-## Run without a checkout
+## Install
 
-With Node.js 22.6+ and npm, install the [CLI](packages/cli/README.md) from a
-local release archive using `npm install ./usefredo-0.1.0.tgz`. The package
-has not been published. Once published, npx can fetch it directly.
+With Node.js 22.6+ and npm:
 
 ```sh
-npx usefredo setup   # optional, requires the Claude Code CLI
-npx usefredo         # local hub and simulator if no robot is connected
+npm install -g usefredo
+fredo setup   # connect Claude Code to Fredo, once (requires the Claude Code CLI)
+fredo         # start the hub; with no robot, open the pet (Mac) or the browser
 ```
 
-Open a new Claude Code session after setup. Use `npx usefredo status` to
-check the connection and `npx usefredo uninstall` to remove the integration.
-The hub serves the bundled WebAssembly simulator at
-[127.0.0.1:7777/robot/](http://127.0.0.1:7777/robot/) on the same port as
-the API. Use `--no-sim` to skip opening a browser.
+Start a new Claude Code session after setup. On a Mac, npm also installs
+Fredo's floating pet (`@fredo/pet-darwin`). Keep the terminal open; Ctrl+C
+closes the hub and the pet. The [usefredo README](packages/cli/README.md)
+covers what you get, every command and how to uninstall.
 
 ## Native device UI
 
@@ -40,6 +38,7 @@ ESP32-S3 build use the same C++ code. The web robot remains a reference and hub 
 | `packages/mcp` | MCP server (stdio): `fredo_show`, `fredo_ask`… Registered for this repo in `.mcp.json` |
 | `packages/hooks` | Integrations: the Claude Code `PermissionRequest` hook |
 | `packages/cli` | The `fredo` command: starts the hub and connects Claude Code |
+| `packages/pet-darwin` | The Mac pet for npm: a universal build of `firmware/native` (`npm run pack:pet`) |
 | `firmware` | ESP32-S3 firmware in C with ESP-IDF and LVGL (planned) |
 | `design` | `fredo-cara-prototipo.html` (approved prototype, open it directly) and `prototipo-cara.dc.html` (its source, with every value in `renderVals()`) |
 
@@ -56,6 +55,8 @@ people is localized: English (`en`) and Spanish (`es`).
 npm install
 npm run demo:usefredo # build and run the distribution locally
 npm run pack:usefredo # create packages/cli/dist/usefredo-<version>.tgz
+npm run pack:pet     # build the Mac pet and create packages/pet-darwin/fredo-pet-darwin-<version>.tgz
+npm run pet          # the Mac pet, from this checkout
 npm run virtual      # development hub (http://127.0.0.1:7777) + virtual robot (http://localhost:5174)
 npm run hub          # hub only
 npm test             # unit tests (vitest)
@@ -67,8 +68,10 @@ npm run typecheck
 `npm link -w @fredo/cli` once puts `fredo` in your terminal, pointing at this checkout:
 
 ```sh
-fredo            # hub; with no robot connected, the simulator opens in the browser
+fredo            # hub; with no robot connected, the pet (Mac) or the browser simulator opens
+fredo --sim      # the browser simulator, also on a Mac
 fredo --no-sim   # hub only
+fredo pet        # the Mac pet
 fredo setup      # Claude Code in every project: Fredo's MCP server and hooks
 fredo status     # hub, robot, and whether Claude Code is set up
 fredo uninstall  # takes out exactly what setup added
