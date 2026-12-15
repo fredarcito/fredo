@@ -425,7 +425,10 @@ export interface ExpandSpec {
   texts: string[];
   /** "See more" link: `gap` px under the last text. Paragraphs are `hint.gap` apart. */
   more: { gap: number; style: TextStyle };
-  /** Panel box (insets from the canvas edges), padding and text. */
+  /**
+   * Panel area (insets from the canvas edges), padding and text. Without
+   * `background` the text sits on the head itself, with no box.
+   */
   panel: {
     left: number;
     right: number;
@@ -434,8 +437,10 @@ export interface ExpandSpec {
     padX: number;
     padY: number;
     radius: number;
-    background: Hex;
+    background?: Hex;
     lineHeight: number;
+    /** A thin bar at the right edge when the text scrolls. */
+    scrollbar?: { width: number; inset: number; color: Hex; trackOpacity: number };
     style: TextStyle;
   };
   /** "Tap to go back", `gap` px under the full text. */

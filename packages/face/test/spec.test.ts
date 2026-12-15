@@ -65,7 +65,7 @@ describe('face.json', () => {
     expect(spec.components.ask.expand).toMatchObject({
       texts: ['detail'],
       more: { gap: 6, style: { size: 13 } },
-      panel: { left: 66, right: 66, top: 70, bottom: 58, radius: 14, background: '#16181D' },
+      panel: { left: 66, right: 66, top: 70, bottom: 58, radius: 14, scrollbar: { width: 3, color: '#79DEFF' } },
       motion: { ms: 320, easing: 'spring' },
     });
     // The panel covers both buttons.

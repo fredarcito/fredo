@@ -915,8 +915,11 @@ void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
 
 // face.json components.*.expand.panel, in the 404-unit design space.
 namespace panel {
-constexpr float left = 66, right = 66, top = 70, bottom = 58, padX = 18, padY = 16, radius = 14, hintGap = 12;
-constexpr Color background = 0x16181d, text = 0xc9cdd4, hint = 0x8b909c;
+constexpr float left = 66, right = 66, top = 70, bottom = 58, padX = 18, padY = 16, hintGap = 12, lineHeight = 1.45f;
+constexpr Color text = 0xf3f8ff, hint = 0x8b909c;
+// No box: the text sits on the head. A thin bar on the right shows the scroll.
+constexpr float barWidth = 3, barInset = 8, barTrack = .18f;
+constexpr Color bar = 0x79deff;
 } // namespace panel
 
 void View::expand(const char *text, bool keepScroll) {
@@ -945,24 +948,12 @@ void View::scroll(float delta) {
 void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
     using namespace panel;
     const float x0 = left, x1 = Ui::size / k - right, y0 = top, y1 = Ui::size / k - bottom;
-    const Color bg = mix(0, background, opacity);
-    // Rounded rectangle: four corner circles and two filled bands.
-    for (float cx : {x0 + radius, x1 - radius})
-        for (float cy : {y0 + radius, y1 - radius})
-            r.circle(cx, cy, radius, bg);
-    const auto solid = pack(bg);
-    auto fill = [&](float a, float b, float c, float d) {
-        const int l = std::clamp(int(a * k + .5f), 0, Ui::size), rr = std::clamp(int(b * k + .5f), 0, Ui::size);
-        for (int j = std::max(0, int(c * k + .5f)); j < std::min(Ui::size, int(d * k + .5f)); ++j)
-            std::fill(r.data + j * Ui::size + l, r.data + j * Ui::size + rr, solid);
-    };
-    fill(x0 + radius, x1 - radius, y0, y1);
-    fill(x0, x1, y0 + radius, y1 - radius);
     // The full text, then the hint, scrolled inside the padding.
     const int width = int((x1 - x0 - 2 * padX) * k);
     const int innerTop = int((y0 + padY) * k), innerBottom = int((y1 - padY) * k);
+    const int lineSpace = int(fredo22.line_height * (lineHeight - 1) + .5f);
     lv_point_t body, tip;
-    lv_text_get_size(&body, full_.c_str(), &fredo22, 0, 0, width, LV_TEXT_FLAG_NONE);
+    lv_text_get_size(&body, full_.c_str(), &fredo22, 0, lineSpace, width, LV_TEXT_FLAG_NONE);
     const char *back = "Tocá para volver";
     lv_text_get_size(&tip, back, &fredo22, 0, 0, width, LV_TEXT_FLAG_NONE);
     const float total = body.y + hintGap * k + tip.y;
@@ -976,6 +967,7 @@ void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
     lv_draw_label_dsc_t d;
     lv_draw_label_dsc_init(&d);
     d.font = &fredo22;
+    d.line_space = lineSpace;
     d.color = lv_color_hex(mix(0, text, opacity));
     d.text = full_.c_str();
     lv_area_t area{left0, top0, left0 + width, top0 + body.y};
@@ -990,6 +982,13 @@ void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
     lv_area_t hintArea{left0, hintTop, left0 + width, hintTop + tip.y};
     lv_draw_label(&layer, &h, &hintArea);
     lv_canvas_finish_layer(canvas, &layer);
+    if (maxScroll_ > 0) {
+        const float bx = x1 - barInset, top = y0 + padY, span = y1 - padY - top;
+        const float visible = span / (span + maxScroll_), thumb = std::max(18.f, span * visible);
+        const float at = top + (span - thumb) * scroll_ / maxScroll_;
+        r.line(bx, top, bx, top + span, barWidth / 2, bar, opacity * barTrack);
+        r.line(bx, at, bx, at + thumb, barWidth / 2, bar, opacity);
+    }
 }
 
 bool View::touch(Touch event, float x, float y, uint32_t now) {
