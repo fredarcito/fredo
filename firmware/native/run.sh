@@ -16,7 +16,7 @@ fetch lvgl-9.5.0 lvgl https://codeload.github.com/lvgl/lvgl/tar.gz/refs/tags/v9.
 fetch SDL-release-2.32.10 sdl https://codeload.github.com/libsdl-org/SDL/tar.gz/refs/tags/release-2.32.10 03f9d7c191a837525c9cda6406af2f2e48be02b5e7eb03d949cc9f1e9ca41c8b
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 case "${1:-}" in
-  --pet|--test-pet|--test-pet-placement|--capture-pet) target=fredo_pet ;;
+  --pet|--question|--test-pet|--test-pet-placement|--capture-pet) target=fredo_pet ;;
   *) target=fredo ;;
 esac
 cmake --build build --target "$target" -j 8

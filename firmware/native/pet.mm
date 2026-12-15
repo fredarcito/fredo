@@ -48,12 +48,30 @@ static CGImageRef image(const fredo::Ui::Pixel *pixels) {
 @end
 
 @implementation FredoPetPanel
+- (BOOL)canBecomeKeyWindow { return YES; }
 - (NSRect)constrainFrameRect:(NSRect)frame toScreen:(NSScreen *)screen {
     return frame;
 }
 @end
 
-@interface FredoPetView : NSView {
+static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NSDictionary *)) {
+    const char *port = std::getenv("FREDO_PORT");
+    NSString *url = [NSString stringWithFormat:@"http://127.0.0.1:%d/assistant/%@", port ? atoi(port) : 7777, path];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    request.timeoutInterval = 90;
+    request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    if (body) {
+        request.HTTPMethod = @"POST";
+        [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+        request.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
+    }
+    [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *, NSError *) {
+        id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{ done([json isKindOfClass:NSDictionary.class] ? json : nil); });
+    }] resume];
+}
+
+@interface FredoPetView : NSView <NSTextFieldDelegate> {
   @public
     fredo::Ui *ui;
     fredo::Robot *robot;
@@ -67,6 +85,11 @@ static CGImageRef image(const fredo::Ui::Pixel *pixels) {
     NSInteger restSize, opacity;
     fredo::Adaptive::Axis animatedSize, animatedOpacity;
     CGFloat scale;
+    NSDictionary *agents;
+    NSTextField *field;
+    fredo::View composer;
+    BOOL waiting;
+    NSUInteger generation;
 }
 @end
 
@@ -121,6 +144,71 @@ static CGImageRef image(const fredo::Ui::Pixel *pixels) {
         [self.window setFrameOrigin:point];
 }
 
+- (void)refreshAgents:(NSDictionary *)change {
+    requestAssistant(@"agents", change, ^(NSDictionary *result) {
+        self->agents = result;
+    });
+}
+- (void)chooseAgent:(NSMenuItem *)item {
+    [self refreshAgents:@{@"favorite": item.representedObject}];
+}
+- (void)hideField {
+    [field removeFromSuperview];
+    field = nil;
+    [self.window resignKeyWindow];
+}
+- (void)askFredo {
+    if (robot->reading() || field || waiting) return;
+    if (!composer.load(R"({"root":"r","elements":{"r":{"type":"center","children":["a","b"]},"a":{"type":"title","props":{"text":"Preguntale a Fredo"}},"b":{"type":"text","props":{"text":" "}}}})", 0)) return;
+    ui->showView(composer);
+    field = [[NSTextField alloc] initWithFrame:NSMakeRect(69,145,266,32)];
+    field.placeholderString = @"Escribí tu pregunta…";
+    field.font = [NSFont systemFontOfSize:16];
+    field.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    field.bezelStyle = NSTextFieldRoundedBezel;
+    field.usesSingleLineMode = YES;
+    field.cell.scrollable = YES;
+    field.focusRingType = NSFocusRingTypeNone;
+    field.target = self;
+    field.action = @selector(submitQuestion:);
+    field.delegate = self;
+    field.alphaValue = 0;
+    [self addSubview:field];
+    [self.window makeKeyAndOrderFront:nil];
+    [self.window makeFirstResponder:field];
+}
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)editor doCommandBySelector:(SEL)selector {
+    if (selector != @selector(cancelOperation:)) return NO;
+    [self back];
+    return YES;
+}
+- (void)submitQuestion:(NSTextField *)sender {
+    NSString *question = [sender.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!question.length || question.length > 1000 || !ui->showingView(composer)) { NSBeep(); return; }
+    [self hideField];
+    waiting = YES;
+    NSUInteger ticket = ++generation;
+    composer.load(R"({"root":"a","elements":{"a":{"type":"title","props":{"text":"Pensando…"}}}})", 0);
+    ui->showView(composer);
+    robot->handle(R"({"type":"status","state":"thinking"})", 0);
+    requestAssistant(@"question", @{@"question":question}, ^(NSDictionary *result) {
+        if (ticket != self->generation) return;
+        self->waiting = NO;
+        auto *bot = self->robot;
+        if (bot->state()=="thinking") bot->handle(R"({"type":"status","state":"idle"})",0);
+        if (!self->ui->showingView(self->composer) && !bot->reading()) return;
+        const uint32_t now = uint32_t((CACurrentMediaTime()-self->epoch)*1000);
+        if ([result[@"type"] isEqual:@"view"]) {
+            NSData *json = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
+            if (bot->handle(std::string((const char *)json.bytes,json.length),now)) {
+                NSLog(@"Fredo received assistant card");
+                return;
+            }
+        }
+        bot->handle(R"({"type":"view","view":{"root":"x","elements":{"x":{"type":"text","props":{"text":"No pude conectar con el hub."}}}}})",now);
+    });
+}
+
 - (void)tick {
     uint32_t now = uint32_t((CACurrentMediaTime() - epoch) * 1000);
     for (int i = 0; i < 16; ++i) {
@@ -129,6 +217,13 @@ static CGImageRef image(const fredo::Ui::Pixel *pixels) {
             break;
         if (!robot->handle(command, now))
             NSLog(@"Unsupported Fredo command");
+    }
+    if (field) {
+        if (!ui->showingView(composer) && !robot->reading()) [self hideField];
+        else {
+            field.hidden = robot->reading();
+            field.alphaValue = shape.reveal;
+        }
     }
     robot->update(now);
     if (renderFrame(now)) {
@@ -182,6 +277,7 @@ static CGImageRef image(const fredo::Ui::Pixel *pixels) {
 - (void)tapFace {
     if (ui->screen() != fredo::Ui::Screen::Face)
         return;
+    if (!robot->unread() && robot->state()!="alert") { [self askFredo]; return; }
     ui->pointerDown(side / 2, side / 2);
     ui->pointerUp(side / 2, side / 2);
 }
@@ -202,6 +298,7 @@ static CGImageRef image(const fredo::Ui::Pixel *pixels) {
         else
             [self performSelector:@selector(tapFace) withObject:nil afterDelay:NSEvent.doubleClickInterval];
     } else if (shape.head(p.x / fredo::k, p.y / fredo::k)) {
+        if (ui->showingView(composer)) { [self back]; return; }
         ui->pointerDown(p.x, p.y);
         ui->pointerUp(p.x, p.y);
     }
@@ -210,6 +307,14 @@ static CGImageRef image(const fredo::Ui::Pixel *pixels) {
     ui->scroll(-event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 36));
 }
 - (void)back {
+    if (ui->showingView(composer)) {
+        [self hideField];
+        ++generation;
+        if (waiting && robot->state()=="thinking") robot->handle(R"({"type":"status","state":"idle"})",0);
+        waiting = NO;
+        robot->handle(R"({"type":"clear"})",0);
+        return;
+    }
     ui->action(fredo::Ui::Action::Back);
 }
 - (void)inbox {
@@ -252,13 +357,28 @@ static CGImageRef image(const fredo::Ui::Pixel *pixels) {
     for (NSInteger value : opacities)
         choice(opacityMenu, [NSString stringWithFormat:@"%ld %%", (long)value],
                @selector(setRestOpacity:), value, opacity);
+    NSMenu *ia = group(@"Inteligencia artificial");
+    for (NSString *key in @[@"claude", @"codex"]) {
+        NSString *name = [key isEqual:@"claude"] ? @"Claude Code" : @"Codex";
+        NSString *state = agents[key];
+        NSString *hint = [state isEqual:@"ready"] ? @"" : [state isEqual:@"login"] ? @" · Iniciá sesión" :
+            [state isEqual:@"missing"] ? @" · Sin instalar" : @" · Sin verificar";
+        auto item = [ia addItemWithTitle:[name stringByAppendingString:hint] action:@selector(chooseAgent:) keyEquivalent:@""];
+        item.target = self;
+        item.representedObject = key;
+        item.state = [agents[@"selected"] isEqual:key] ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    [ia addItem:NSMenuItem.separatorItem];
+    [ia addItemWithTitle:@"Actualizar" action:@selector(reloadAgents) keyEquivalent:@""].target = self;
     return settings;
 }
+- (void)reloadAgents { [self refreshAgents:nil]; }
 - (void)rightMouseDown:(NSEvent *)event {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Fredo"];
     auto add = [&](NSString *title, SEL action) {
         [menu addItemWithTitle:title action:action keyEquivalent:@""].target = self;
     };
+    if (!robot->reading() && !waiting && !field) add(@"Preguntarle a Fredo", @selector(askFredo));
     if (ui->screen() == fredo::Ui::Screen::Face)
         add(@"Aplicaciones", @selector(apps));
     else
@@ -348,7 +468,7 @@ int runPet(fredo::Ui &ui, const fredo::Ui::Pixel *rgb, bool (*render)(uint32_t))
         surface->renderFrame = render;
         surface->rgb = rgb;
         surface->epoch = CACurrentMediaTime();
-        surface.layer = [CALayer layer];
+
         surface.wantsLayer = YES;
         surface.layer.opaque = NO;
         surface->bodyLayer = [CALayer layer];
@@ -363,6 +483,18 @@ int runPet(fredo::Ui &ui, const fredo::Ui::Pixel *rgb, bool (*render)(uint32_t))
         surface->anchor = NSMakePoint(NSMaxX(area) - inset, NSMinY(area) + inset);
         [surface tick];
         [panel orderFrontRegardless];
+        [surface reloadAgents];
+        NSArray *args = NSProcessInfo.processInfo.arguments;
+        if (args.count == 3 && [args[1] isEqual:@"--question"]) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                [surface askFredo];
+                if (!surface->field) return;
+                surface->field.stringValue = args[2];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                    if (surface->field) [surface submitQuestion:surface->field];
+                });
+            });
+        }
         auto timer = [NSTimer timerWithTimeInterval:1.0 / 60
                                             repeats:YES
                                               block:^(NSTimer *) {

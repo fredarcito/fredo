@@ -43,6 +43,29 @@ AppKit handles the transparent panel and sends pointer input to the shared UI.
 Only the floating window allocates the extra coverage plane. Run
 `npm run native -- --test-pet` for the headless interaction and layout checks.
 
+### Ask the desktop pet
+
+Start the local hub with `npm run hub`. In the floating pet, right-click and
+choose **Configuración → Inteligencia artificial**. The hub probes Claude Code
+and Codex through their own login commands. With one ready agent and no saved
+choice it uses that agent. With two, select a favorite first. The hub saves its
+name in `$FREDO_HOME/agent.json` (default `~/.fredo/agent.json`). Use **Actualizar**
+after signing in, then reopen the menu. A saved favorite never silently fails
+over to another provider.
+
+Click the idle face or choose **Preguntarle a Fredo**, type a question and press
+Return. Escape closes the input. Click the eyes to return. A pending notification
+takes priority on a face click. Double-click still opens apps. For a one-command
+demo with the hub running and no pet open, use
+`npm run native -- --question "¿Cómo está el clima en Cúcuta?"`.
+
+Each question starts a separate CLI request in an empty temporary directory.
+It consumes the selected provider's usage allowance. The hub sends current
+weather lookups to Open-Meteo using the city and country identified by the agent.
+General answers are short text cards. No conversation history is restored.
+The local-only HTTP endpoint returns a shared Fredo view. The input field is
+native to macOS. Connecting a physical device's input remains separate work.
+
 ### Circular simulator
 
 Swipe up from the face to open the menu. Drag or scroll vertically and click
