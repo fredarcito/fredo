@@ -273,7 +273,8 @@ struct View::Impl {
             node.height = eq(str(p, "size"), "sm") ? 36 : eq(str(p, "size"), "md") ? 51 : 70;
         if (type == Icon || type == Monogram)
             node.height = eq(str(p, "size"), "sm") ? 28 : eq(str(p, "size"), "lg") ? 62 : 44;
-        if (type == Text && strlen(str(p, "text")) <= 23)
+        // A short text fits one line, unless it breaks its own line (the mailbox's pages).
+        if (type == Text && strlen(str(p, "text")) <= 23 && !strchr(str(p, "text"), '\n'))
             node.height = 28;
         if (type == Buttons || type == Checklist || type == Timeline || type == Carousel || type == Panel) {
             if (n < 1 || n > (type == Carousel ? 8 : 3))
