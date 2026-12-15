@@ -93,6 +93,7 @@ export class Inbox {
     const item = this.item('ask', id, msg.source, msg.title, {
       ...(msg.label !== undefined && { label: msg.label }),
       ...(msg.detail !== undefined && { detail: msg.detail }),
+      ...(msg.options !== undefined && { options: msg.options }),
     });
     let resolve!: (r: AskResult) => void;
     const result = new Promise<AskResult>(r => (resolve = r));
@@ -103,9 +104,12 @@ export class Inbox {
     return { id, result };
   }
 
-  /** The person answered a question on a robot. */
-  answer(id: string, approved: boolean): boolean {
-    return this.settle(id, { id, approved });
+  /** The person answered a question on a robot; with options, `choice` is the tapped one's index. */
+  answer(id: string, approved: boolean, choice?: number): boolean {
+    const options = this.items.get(id)?.options;
+    if (options && (choice === undefined || !options[choice])) return false; // options need a choice
+    const picked = options && choice !== undefined ? options[choice] : undefined;
+    return this.settle(id, { id, approved: picked !== undefined ? true : approved, ...(picked !== undefined && { choice: picked }) });
   }
 
   /** The caller withdraws its question. */

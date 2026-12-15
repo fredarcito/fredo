@@ -47,6 +47,12 @@ export const AskMessage = z.object({
   label: z.string().optional(),
   title: text,
   detail: z.string().optional(),
+  options: z
+    .array(z.string().min(1).max(60))
+    .min(2)
+    .max(4)
+    .optional()
+    .describe('Optional. 2–4 choices shown as buttons instead of approve/deny. The answer has approved: true and choice: the tapped one.'),
   timeoutMs: z
     .number()
     .int()
@@ -224,6 +230,7 @@ export const InboxItem = z.object({
   /** ask */
   label: z.string().optional(),
   detail: z.string().optional(),
+  options: z.array(z.string()).optional(),
   /** When it arrived (ISO). */
   at: z.string(),
   /** Its source is marked "always first". */
@@ -269,6 +276,8 @@ export const AnswerEvent = z.object({
   type: z.literal('answer'),
   id: text,
   approved: z.boolean(),
+  /** A question with options: the index of the tapped one (approved is true). */
+  choice: z.number().int().min(0).max(3).optional(),
 });
 
 /** EXPERIMENTAL. The person tapped Fredo's head while it showed an alert. */
@@ -288,6 +297,7 @@ export type RobotEvent = z.output<typeof RobotEvent>;
 export const AskResult = z.object({
   id: text,
   approved: z.boolean().nullable().describe('null = no decision. Never treat it as approved or denied.'),
+  choice: z.string().optional().describe('A question with options: the one the person tapped.'),
   reason: z.enum(['timeout', 'cancelled', 'superseded']).optional(),
 });
 export type AskResult = z.output<typeof AskResult>;

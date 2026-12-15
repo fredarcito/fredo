@@ -80,7 +80,7 @@ export function createFredoMcpServer(options: FredoMcpOptions = {}): McpServer {
     {
       title: 'Ask the user on Fredo',
       description:
-        "Ask the user a yes/no question on their desk robot (Fredo) and wait for them to tap approve or deny. It goes to the top of Fredo's mailbox and Fredo calls for attention. Returns approved: true, false, or null (no answer in time, or withdrawn). Treat null as no decision: never as approval.",
+        "Ask the user a question on their desk robot (Fredo) and wait for them to tap approve or deny, or one of 2–4 options. It goes to the top of Fredo's mailbox and Fredo calls for attention. Returns approved: true, false, or null (no answer in time, or withdrawn), and choice: the tapped option. Treat null as no decision: never as approval.",
       inputSchema: MESSAGES.ask.omit({ source: true, id: true }).extend({
         timeoutMs: z.number().int().positive().default(MCP_ASK_TIMEOUT_MS).describe('ms to wait for an answer.'),
       }),
@@ -89,7 +89,7 @@ export function createFredoMcpServer(options: FredoMcpOptions = {}): McpServer {
     async (args, extra) => {
       try {
         const result = await fredo.ask({ ...args, source: source() }, { signal: extra.signal });
-        const said = result.approved === null ? `no decision (${result.reason ?? 'none'})` : result.approved ? 'approved' : 'denied';
+        const said = result.approved === null ? `no decision (${result.reason ?? 'none'})` : result.choice !== undefined ? `chose "${result.choice}"` : result.approved ? 'approved' : 'denied';
         return { content: [{ type: 'text', text: `The user ${result.approved === null ? 'gave ' : ''}${said} on Fredo.` }], structuredContent: result };
       } catch (err) {
         return failure(err);

@@ -65,6 +65,17 @@
         "detail": {
           "type": "string"
         },
+        "options": {
+          "description": "Optional. 2–4 choices shown as buttons instead of approve/deny. The answer has approved: true and choice: the tapped one.",
+          "minItems": 2,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
         "timeoutMs": {
           "description": "Optional. ms from reception until the ask resolves with approved: null, reason: \"timeout\". Default: no limit, it waits in the mailbox until answered or cancelled.",
           "type": "integer",
@@ -925,6 +936,12 @@
                   "detail": {
                     "type": "string"
                   },
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "at": {
                     "type": "string"
                   },
@@ -1005,6 +1022,11 @@
         },
         "approved": {
           "type": "boolean"
+        },
+        "choice": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
         }
       },
       "required": [
@@ -1027,6 +1049,10 @@
             "boolean",
             "null"
           ]
+        },
+        "choice": {
+          "description": "A question with options: the one the person tapped.",
+          "type": "string"
         },
         "reason": {
           "type": "string",

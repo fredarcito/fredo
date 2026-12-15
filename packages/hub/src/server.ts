@@ -256,7 +256,7 @@ export function createApp(
           } else if (link && msg.type === 'seen') {
             status.seen();
           } else if (link && msg.type === 'answer') {
-            inbox.answer(msg.id, msg.approved);
+            inbox.answer(msg.id, msg.approved, msg.choice);
           } else if (link && msg.type === 'dismiss') {
             inbox.dismiss(msg.id);
           } else if (link && msg.type === 'priority') {

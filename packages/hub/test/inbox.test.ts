@@ -58,6 +58,15 @@ describe('Inbox', () => {
     expect(inbox.answer('q1', false)).toBe(false);
   });
 
+  it('answers a question with options only with one of them', async () => {
+    const q = inbox.ask(ask({ id: 'q3', title: '¿Dónde?', options: ['GitHub', 'Linear'] }));
+    expect(changes.at(-1)?.[0]?.options).toEqual(['GitHub', 'Linear']);
+    expect(inbox.answer('q3', true)).toBe(false); // no choice
+    expect(inbox.answer('q3', true, 5)).toBe(false); // no such option
+    expect(inbox.answer('q3', false, 1)).toBe(true);
+    expect(await q.result).toEqual({ id: 'q3', approved: true, choice: 'Linear' });
+  });
+
   it('times a question out only when the caller asks for it', async () => {
     const q = inbox.ask(ask({ timeoutMs: 5000 }));
     vi.advanceTimersByTime(5000);
