@@ -91,6 +91,12 @@ class Ui {
     float lookBackX_ = 0, lookBackY_ = 0;
     void applyAttention(uint32_t now);
     float attentionBlink() const;
+    // Thinking (face.json motion.thinking): a look up to one side and a slow blink.
+    bool thinking_ = false;
+    uint32_t thinkStart_ = 0;
+    float thinkBackX_ = 0, thinkBackY_ = 0;
+    void applyThinking();
+    float thinkingBlink() const;
     bool keyboardFocus_ = false;
     bool settled_ = false;
 };

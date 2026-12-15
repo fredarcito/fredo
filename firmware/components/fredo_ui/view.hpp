@@ -17,6 +17,8 @@ class View {
     ~View();
     bool load(const char *json, uint32_t now);
     bool setText(const char *key, const char *text);
+    // The whole text of a cut title or text with "expand", for its "Ver más" panel.
+    const char *cutText(const char *key) const;
 #ifdef FREDO_FLOATING
     void measure(float &width, float &height) const;
 #endif

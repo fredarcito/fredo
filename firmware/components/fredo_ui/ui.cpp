@@ -186,6 +186,33 @@ float Ui::attentionBlink() const {
     }
     return closed;
 }
+// The eyes hold the look while the status lasts, then return to where they were,
+// unless something else moved them meanwhile. The mailbox's look wins while it runs.
+void Ui::applyThinking() {
+    const bool on = robot_ && robot_->status == "thinking";
+    if (on && !thinking_) {
+        thinkBackX_ = aimX_;
+        thinkBackY_ = aimY_;
+        thinkStart_ = now_;
+    } else if (!on && thinking_ && aimX_ == thinking.lookX && aimY_ == thinking.lookY) {
+        aimX_ = thinkBackX_;
+        aimY_ = thinkBackY_;
+    }
+    thinking_ = on;
+    if (on && !looking_) {
+        aimX_ = thinking.lookX;
+        aimY_ = thinking.lookY;
+    }
+}
+float Ui::thinkingBlink() const {
+    if (!thinking_)
+        return 0;
+    const int at = int(now_ - thinkStart_) % thinking.blinkEveryMs - (thinking.blinkEveryMs - thinking.blinkMs);
+    if (at < 0)
+        return 0;
+    const float p = float(at) / thinking.blinkMs;
+    return smooth(1 - std::abs(2 * p - 1));
+}
 void Ui::open(int i, int dir) {
     oldApp_ = selected_;
     selected_ = (i + menuCount()) % menuCount();
@@ -359,12 +386,13 @@ void Ui::scroll(float delta) {
 }
 bool Ui::update(uint32_t now) {
     now_ = now;
+    applyThinking();
     const auto elapsed = now - last_;
     // A clip may already have ended while its eyes and lighting still return to neutral.
     const bool settling = previous_ != mood_ && now - started_ < 260;
     bool active = settling || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
                   orbit_ != (screen_ == Screen::App ? 1 : 0) || std::abs(target_ - offset_) > .05f ||
-                  down_ || now - scrolled_ < 800 || now - paged_ < 660 || mood_ || attending_ ||
+                  down_ || now - scrolled_ < 800 || now - paged_ < 660 || mood_ || attending_ || thinking_ ||
                   std::abs(gazeX_ - aimX_) + std::abs(gazeY_ - aimY_) > .02f;
     if (!dirty_ && elapsed < (active && !sleeping_ ? 16u : 33u))
         return false;
@@ -1080,7 +1108,7 @@ void Ui::draw(bool staticContent) {
         const int untilBlink = blinkPeriod - 230 - int(now_ % blinkPeriod);
         const float blink = std::max(
             mood_ == 0 && now_ - started_ > 300 ? smooth(1 - std::abs(untilBlink) / 95.f) : 0.f,
-            attentionBlink());
+            std::max(attentionBlink(), thinkingBlink()));
         const float t = now_ - paged_;
         float react = o * smooth((t - 460) / 170) * (1 - smooth((t - 840) / 230));
         const int sample = selected_-extra;

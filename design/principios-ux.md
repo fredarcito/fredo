@@ -46,7 +46,7 @@ párpados, ^^ (sin la sonrisita de abajo), estrellas, engranajes. Ajustes para
 leerse sin boca: happy cierra los ojos (^^, igual que content por ahora),
 surprised abre mucho los ojos con pupilas normales, y worried inclina los
 párpados hacia afuera (al revés que angry); los engranajes quedan para un
-futuro estado "pensando".
+futuro estado "pensando" (por ahora, "pensando" se muestra solo con la mirada).
 
 ## La cabeza chica
 
@@ -92,7 +92,7 @@ La cabeza muestra en qué anda el agente, sin tapar la pantalla: igual en
 reposo, arriba de una app y en el dial. Detrás de un componente (pregunta,
 tarjeta) el estado espera y vuelve cuando el componente se va.
 
-- **Pensando:** un trozo del borde de la cabeza da vueltas (el giro de los engranajes, 3 s).
+- **Pensando:** sin texto ni rueda de carga: solo los ojos. Miran hacia arriba a un costado y parpadean lento, como quien piensa (`motion.thinking` de `face.json`). La pantalla vuelve a la cara mientras espera.
 - **Escuchando:** tres barritas a cada lado, que suben y bajan (las barras de `record`).
 - **Respondiendo:** ojos ^^ un momento y vuelta al reposo (`happy`, como una reacción).
 - **Aviso:** un punto cian arriba a la derecha que late (`recBlink`). Un toque lo borra.
@@ -126,3 +126,11 @@ Todos estos valores son provisorios: no están en un diseño todavía.
 
 Pendiente de decidir: el tamaño final de la cabeza, de las letras y de las
 marcas de estado, probado en la placa.
+
+## Escribirle a Fredo (Mac)
+
+El compositor es la misma vista compartida: el título "Preguntale a Fredo" y
+una píldora oscura (el tono `track` de las vistas, con un borde fino del cian de
+la cabeza). La Mac solo escribe encima: texto claro, sugerencia en gris y cursor
+cian, sin bordes ni fondos nativos. Al enviar, vuelve a la cara pensando, y la
+respuesta llega como tarjeta con "Ver más" para el texto completo.

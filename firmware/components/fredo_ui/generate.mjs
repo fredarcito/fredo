@@ -55,6 +55,12 @@ lines.push('constexpr int displaySize = '+displaySize+';');
     a.lookMs,f(a.tiltDeg),a.blinks,a.blinkMs,a.blinkGapMs,a.badge.ms,f(end.scale),f(start.opacity),
     f((face.motion.squash.scale[1]-1)*100),a.remind.askMs,'{'+a.remind.cardMs.slice(0,3)+'}']+'};');
 }
+// Thinking (motion.thinking): a look up to one side and a slow blink.
+{
+  const t = face.motion.thinking, f = n => Number(n).toFixed(3)+'f';
+  lines.push('constexpr struct { float lookX, lookY; int blinkEveryMs, blinkMs; } thinking = {'+
+    [f(t.look[0]),f(t.look[1]),t.blinkEveryMs,t.blinkMs]+'};');
+}
 const stars = face.layers.stars.polygons.map((poly, i) => {
   const { x, y, w, h } = face.emotions.starry.eyes[i];
   return '{' + poly.map(([a,b])=>'{'+[(a-x-w/2)/40,(b-y-h/2)/40].map(v=>v.toFixed(4)+'f')+'}') + '}';

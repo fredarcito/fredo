@@ -42,6 +42,13 @@
       "badge": { "keyframes": "ripple", "ms": 800, "easing": "easeOut" },
       "remind": { "askMs": 12000, "cardMs": [20000, 40000, 60000] }
     },
+    "thinking": {
+      "$comment": "While an agent thinks (status thinking): no text and no spinner, only the eyes. They look up to one side and blink slowly, like someone thinking. design/principios-ux.md.",
+      "provisional": true,
+      "look": [0.55, -0.7],
+      "blinkEveryMs": 2600,
+      "blinkMs": 320
+    },
     "gaze": { "pupilX": 14, "pupilY": 16, "browFactor": 0.4 },
     "hiddenEyeScale": 0.6,
     "transitions": {

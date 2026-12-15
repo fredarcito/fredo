@@ -91,13 +91,16 @@ Robot::Robot(Ui &owner, Sender fn) : ui(owner), send(fn) {
     mail.onChange = [](const char *key,int i,double,void *ctx) {
         static_cast<Robot *>(ctx)->changed(key,i);
     };
-    // A cut text on a ring, list or timer opens its whole text.
+    // A cut text on a ring, list or timer opens its whole text; in a view, the
+    // tapped title or text opens its own.
     content.context = this;
-    content.onChange = [](const char *,int,double,void *ctx) {
+    content.onChange = [](const char *key,int,double,void *ctx) {
         auto *robot = static_cast<Robot *>(ctx);
         if ((robot->mode=="ring" || robot->mode=="list" || robot->mode=="focus" || robot->mode=="record") &&
             !robot->detail.empty())
             robot->content.expand(robot->detail.c_str());
+        else if (const char *text = robot->content.cutText(key))
+            robot->content.expand(text);
     };
 }
 Robot::~Robot() {
@@ -530,10 +533,7 @@ void Robot::decorate(Raster &r) {
     const float t=(ui.now_%60000)*.001f;
     const auto *frame = r.layout;
     const float cx=frame ? frame->x : left?28:202, cy=frame ? frame->eyesY : top?27:202;
-    if (frame && status=="thinking") {
-        float a=std::fmod(t*4,2*pi);
-        r.arc(cx,cy,top||left ? 23:53,a,a+1.2f,1.6f,0x79deff);
-    }
+    // Thinking has no spinner: the eyes show it (Ui::applyThinking).
     if (top && ui.view_==&content && progress>=0) {
         if (frame) {
             r.line(cx-25,cy+20,cx+25,cy+20,1.4f,0x21354a);

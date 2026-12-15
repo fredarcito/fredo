@@ -327,6 +327,9 @@ struct View::Impl {
         // A short text fits one line, unless it breaks its own line (the mailbox's pages).
         if (type == Text && strlen(str(p, "text")) <= 23 && !strchr(str(p, "text"), '\n'))
             node.height = 28;
+        // A host's text field (the Mac pet's composer): only the pill; the host types over it.
+        if (type == Text && flag(p, "field"))
+            node.height = 40;
         if (type == Buttons || type == Checklist || type == Timeline || type == Carousel || type == Panel) {
             if (n < 1 || n > (type == Carousel ? 8 : 3))
                 return -1;
@@ -441,6 +444,15 @@ bool View::setText(const char *key, const char *text) {
     }
     return false;
 }
+const char *View::cutText(const char *key) const {
+    if (!impl) return nullptr;
+    for (int i=0;i<impl->used;i++) {
+        const auto &n = impl->nodes[i];
+        if ((n.type == Text || n.type == Title) && n.cut && eq(n.key,key))
+            return str(*n.props, "text");
+    }
+    return nullptr;
+}
 bool View::redraw(uint32_t now) const {
     if (!impl)
         return false;
@@ -518,6 +530,13 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     case Title:
     case Label:
     case Text:
+        if (node.type == Text && flag(p, "field")) {
+            // A thin rim in the head's cyan, then the dark track: the host draws the text.
+            const float width = std::min(w, 272.f);
+            g.pill(x, y, width + 3, node.height + 3, mix(track, cyan, .35f));
+            g.pill(x, y, width, node.height, track);
+            break;
+        }
         if (*str(p, "more")) {
             // A cut text ends with its "Ver más" link, in the accent color.
             char line[300];

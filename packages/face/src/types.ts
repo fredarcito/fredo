@@ -128,6 +128,12 @@ export interface MotionSpec {
     badge: { keyframes: KeyframeName; ms: number; easing: EasingName };
     remind: { askMs: number; cardMs: number[] };
   };
+  /**
+   * Thinking (status "thinking"), PROVISIONAL: no spinner. The eyes look at
+   * `look` (gaze -1..1, up to one side) and blink slowly, one blink of
+   * `blinkMs` every `blinkEveryMs`, until the status changes.
+   */
+  thinking: { provisional?: boolean; look: Pair; blinkEveryMs: number; blinkMs: number };
   gaze: { pupilX: number; pupilY: number; browFactor: number };
   hiddenEyeScale: number;
   transitions: Record<

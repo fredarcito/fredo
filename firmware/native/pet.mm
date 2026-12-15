@@ -54,6 +54,12 @@ static CGImageRef image(const fredo::Ui::Pixel *pixels) {
 }
 @end
 
+static NSColor *rgbColor(uint32_t c) {
+    return [NSColor colorWithSRGBRed:(c >> 16 & 255) / 255. green:(c >> 8 & 255) / 255. blue:(c & 255) / 255. alpha:1];
+}
+// The composer's text over the pill of its "field" text, in view points (404 × 404).
+constexpr CGFloat fieldWidth = 236, fieldHeight = 22, fieldX = 202 - fieldWidth / 2, fieldY = 150;
+
 static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NSDictionary *)) {
     const char *port = std::getenv("FREDO_PORT");
     NSString *url = [NSString stringWithFormat:@"http://127.0.0.1:%d/assistant/%@", port ? atoi(port) : 7777, path];
@@ -159,13 +165,18 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
 }
 - (void)askFredo {
     if (robot->reading() || field || waiting) return;
-    if (!composer.load(R"({"root":"r","elements":{"r":{"type":"center","children":["a","b"]},"a":{"type":"title","props":{"text":"Preguntale a Fredo"}},"b":{"type":"text","props":{"text":" "}}}})", 0)) return;
+    if (!composer.load(R"({"root":"r","elements":{"r":{"type":"center","children":["a","b"]},"a":{"type":"title","props":{"text":"Preguntale a Fredo"}},"b":{"type":"text","props":{"text":" ","field":true}}}})", 0)) return;
     ui->showView(composer);
-    field = [[NSTextField alloc] initWithFrame:NSMakeRect(69,145,266,32)];
-    field.placeholderString = @"Escribí tu pregunta…";
-    field.font = [NSFont systemFontOfSize:16];
+    // Only the text and the caret: the pill under it is the shared view's (a "field" text).
+    field = [[NSTextField alloc] initWithFrame:NSMakeRect(fieldX, fieldY, fieldWidth, fieldHeight)];
+    field.font = [NSFont systemFontOfSize:17];
+    field.placeholderAttributedString = [[NSAttributedString alloc] initWithString:@"Escribí tu pregunta…"
+        attributes:@{NSForegroundColorAttributeName: rgbColor(0x9eb1c9), NSFontAttributeName: field.font}];
+    field.textColor = rgbColor(0xf3f8ff);
     field.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-    field.bezelStyle = NSTextFieldRoundedBezel;
+    field.bordered = NO;
+    field.bezeled = NO;
+    field.drawsBackground = NO;
     field.usesSingleLineMode = YES;
     field.cell.scrollable = YES;
     field.focusRingType = NSFocusRingTypeNone;
@@ -176,6 +187,8 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     [self addSubview:field];
     [self.window makeKeyAndOrderFront:nil];
     [self.window makeFirstResponder:field];
+    if ([field.currentEditor isKindOfClass:NSTextView.class])
+        ((NSTextView *)field.currentEditor).insertionPointColor = rgbColor(0x71d9ff);
 }
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)editor doCommandBySelector:(SEL)selector {
     if (selector != @selector(cancelOperation:)) return NO;
@@ -188,15 +201,16 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     [self hideField];
     waiting = YES;
     NSUInteger ticket = ++generation;
-    composer.load(R"({"root":"a","elements":{"a":{"type":"title","props":{"text":"Pensando…"}}}})", 0);
-    ui->showView(composer);
+    // Back to the face: while it thinks, only the eyes show it (face.json motion.thinking).
+    robot->handle(R"({"type":"clear"})", 0);
     robot->handle(R"({"type":"status","state":"thinking"})", 0);
     requestAssistant(@"question", @{@"question":question}, ^(NSDictionary *result) {
         if (ticket != self->generation) return;
         self->waiting = NO;
         auto *bot = self->robot;
         if (bot->state()=="thinking") bot->handle(R"({"type":"status","state":"idle"})",0);
-        if (!self->ui->showingView(self->composer) && !bot->reading()) return;
+        // Something else opened meanwhile (an app, a view): the answer does not cover it.
+        if (self->ui->showingView() && !bot->reading()) return;
         const uint32_t now = uint32_t((CACurrentMediaTime()-self->epoch)*1000);
         if ([result[@"type"] isEqual:@"view"]) {
             NSData *json = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
@@ -307,6 +321,12 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     ui->scroll(-event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 36));
 }
 - (void)back {
+    if (waiting && !ui->showingView()) { // Esc while it thinks: forget the answer
+        ++generation;
+        waiting = NO;
+        if (robot->state()=="thinking") robot->handle(R"({"type":"status","state":"idle"})",0);
+        return;
+    }
     if (ui->showingView(composer)) {
         [self hideField];
         ++generation;
