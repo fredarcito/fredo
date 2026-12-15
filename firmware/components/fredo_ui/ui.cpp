@@ -109,6 +109,82 @@ bool Ui::express(const char *name) {
         }
     return false;
 }
+void Ui::attend() {
+    if (sleeping_)
+        play(0);
+    if (looking_) {
+        aimX_ = lookBackX_;
+        aimY_ = lookBackY_;
+        looking_ = false;
+    }
+    attention_ = now_;
+    attending_ = true;
+    settled_ = false;
+    dirty_ = true;
+}
+bool Ui::ripple(float radius, float &out, float &opacity) const {
+    const uint32_t t = now_ - attention_;
+    if (!attending_ || t >= uint32_t(attention.badgeMs))
+        return false;
+    const float u = 1 - float(t) / attention.badgeMs, wave = 1 - u * u; // easeOut
+    out = radius * (1 + (attention.rippleScale - 1) * wave);
+    opacity = attention.rippleOpacity * (1 - wave);
+    return true;
+}
+uint32_t Ui::remindMs(bool question, int step) {
+    if (question)
+        return attention.remindAskMs;
+    return attention.remindCardMs[std::clamp(step, 0, 2)];
+}
+// Added to the emotion's pose and gaze, never replacing them. Hop keyframes:
+// up at 45 %, down with the landing squash at 80 %, still at 100 %.
+void Ui::applyAttention(uint32_t now) {
+    if (!attending_)
+        return;
+    const int at = int(now - attention_);
+    const int hops = attention.hops * attention.hopMs;
+    if (at < hops) {
+        const float p = float(at % attention.hopMs) / attention.hopMs;
+        const float up = p < .45f ? smooth(p / .45f) : 1 - smooth((p - .45f) / .35f);
+        const float squash = p < .45f ? 0 : p < .8f ? smooth((p - .45f) / .35f) : 1 - smooth((p - .8f) / .2f);
+        pose_.y -= attention.hopPx * up;
+        pose_.stretch += attention.squash * squash;
+    }
+    const float look = float(at - hops) / attention.lookMs;
+    if (look >= 0 && look < 1) {
+        if (!looking_) {
+            lookBackX_ = aimX_;
+            lookBackY_ = aimY_;
+            looking_ = true;
+        }
+        const float tilt = look < .3f ? smooth(look / .3f) : look < .7f ? 1 : 1 - smooth((look - .7f) / .3f);
+        pose_.degrees += attention.tiltDeg * tilt;
+        aimX_ = attention.lookX;
+        aimY_ = attention.lookY;
+    } else if (look >= 1 && looking_) {
+        // Back to where it looked, unless something else moved the eyes meanwhile.
+        if (aimX_ == attention.lookX && aimY_ == attention.lookY) {
+            aimX_ = lookBackX_;
+            aimY_ = lookBackY_;
+        }
+        looking_ = false;
+    }
+    const int blinks = attention.blinks * (attention.blinkMs + attention.blinkGapMs);
+    if (at >= hops + attention.lookMs + blinks && at >= attention.badgeMs)
+        attending_ = false;
+}
+float Ui::attentionBlink() const {
+    if (!attending_)
+        return 0;
+    const int at = int(now_ - attention_) - attention.hops * attention.hopMs - attention.lookMs;
+    float closed = 0;
+    for (int i = 0; i < attention.blinks; ++i) {
+        const float p = float(at - i * (attention.blinkMs + attention.blinkGapMs)) / attention.blinkMs;
+        if (p >= 0 && p < 1)
+            closed = std::max(closed, smooth(1 - std::abs(2 * p - 1)));
+    }
+    return closed;
+}
 void Ui::open(int i, int dir) {
     oldApp_ = selected_;
     selected_ = (i + menuCount()) % menuCount();
@@ -278,7 +354,7 @@ bool Ui::update(uint32_t now) {
     const bool settling = previous_ != mood_ && now - started_ < 260;
     bool active = settling || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
                   orbit_ != (screen_ == Screen::App ? 1 : 0) || std::abs(target_ - offset_) > .05f ||
-                  down_ || now - scrolled_ < 800 || now - paged_ < 660 || mood_ ||
+                  down_ || now - scrolled_ < 800 || now - paged_ < 660 || mood_ || attending_ ||
                   std::abs(gazeX_ - aimX_) + std::abs(gazeY_ - aimY_) > .02f;
     if (!dirty_ && elapsed < (active && !sleeping_ ? 16u : 33u))
         return false;
@@ -339,6 +415,7 @@ bool Ui::update(uint32_t now) {
         pose_ = {initial_.x * remaining, initial_.y * remaining, initial_.degrees * remaining,
                  initial_.stretch * remaining};
     }
+    applyAttention(now);
     // Carry the color through interrupted clips instead of switching it on and off.
     const auto feeling = Mood(mood_);
     const float warmth = feeling == Mood::shy                           ? 1.f
@@ -957,8 +1034,9 @@ void Ui::draw(bool staticContent) {
         r.arc(202, 202, 191, 1.144f, 1.998f, 1.4f, mix(0, 0x222932, appAlpha));
         r.arc(202, 202, 191, a - .0854f, a, 1.6f, mix(0, apps[selected_-extra].fg, appAlpha));
     }
-    const float blink =
-        mood_ == 0 && now_ - started_ > 300 ? smooth(1 - std::abs(int(now_ % 3530) - 3300) / 95.f) : 0;
+    const float blink = std::max(
+        mood_ == 0 && now_ - started_ > 300 ? smooth(1 - std::abs(int(now_ % 3530) - 3300) / 95.f) : 0.f,
+        attentionBlink());
     const float t = now_ - paged_;
     float react = o * smooth((t - 460) / 170) * (1 - smooth((t - 840) / 230));
     const int sample = selected_-extra;

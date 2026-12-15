@@ -133,11 +133,9 @@ export const TOKENS = {
     /** Rows per page (the catalog's limit for a list). */
     pageRows: 3,
     /** Fredo calls for attention like a puppy with its own move (face.json
-     *  motion.attention) when something arrives, then again now and then: every
-     *  `askRemindMs` while a question waits; for cards after each step of
-     *  `remindMs`, staying at the last one (they slow down, never stop).
-     *  Only while the head is in sight. */
-    remindMs: [20_000, 40_000, 60_000],
-    askRemindMs: 12_000,
+     *  motion.attention) when something arrives, then again now and then
+     *  (face.json motion.attention.remind). Only while the head is in sight. */
+    remindMs: spec.motion.attention.remind.cardMs,
+    askRemindMs: spec.motion.attention.remind.askMs,
   },
 } as const;

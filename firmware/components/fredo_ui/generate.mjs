@@ -40,6 +40,18 @@ for (let i = 1; i < 60; i++) {
 }
 lines.push('constexpr Point rimOutline[120] = {' + rim.join(',') + '};');
 lines.push('constexpr int displaySize = '+face.canvas.targetSize+';');
+// The mailbox's call for attention (motion.attention): hops that squash on
+// landing (motion.squash), a tilted look at the badge, blinks, the badge's
+// ripple and the reminders. Squash scale → Pose.stretch (scale_y = 1 + s/100).
+{
+  const a = face.motion.attention, ripple = face.motion.keyframes[a.badge.keyframes];
+  const end = ripple.at(-1), start = ripple[0], f = n => Number(n).toFixed(3)+'f';
+  lines.push('constexpr struct { int hops; float hopPx; int hopMs; float lookX, lookY; int lookMs; float tiltDeg;',
+    '  int blinks, blinkMs, blinkGapMs, badgeMs; float rippleScale, rippleOpacity, squash;',
+    '  int remindAskMs, remindCardMs[3]; } attention = {'+[a.hops,f(a.hopPx),a.hopMs,f(a.look[0]),f(a.look[1]),
+    a.lookMs,f(a.tiltDeg),a.blinks,a.blinkMs,a.blinkGapMs,a.badge.ms,f(end.scale),f(start.opacity),
+    f((face.motion.squash.scale[1]-1)*100),a.remind.askMs,'{'+a.remind.cardMs.slice(0,3)+'}']+'};');
+}
 const stars = face.layers.stars.polygons.map((poly, i) => {
   const { x, y, w, h } = face.emotions.starry.eyes[i];
   return '{' + poly.map(([a,b])=>'{'+[(a-x-w/2)/40,(b-y-h/2)/40].map(v=>v.toFixed(4)+'f')+'}') + '}';

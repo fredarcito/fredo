@@ -85,6 +85,19 @@ struct Raster {
             circle(lerp(x, x2, t), lerp(y, y2, t), radius, c, opacity);
         }
     }
+    // A full ring blended once per pixel, so a translucent ring stays even.
+    void ring(float x, float y, float r, float width, Color c, float opacity = 1) {
+        x *= k;
+        y *= k;
+        r *= k;
+        width *= k;
+        const float outer = r + width + 1;
+        for (int j = std::max(0, int(y - outer)); j < N && j <= y + outer; ++j)
+            for (int i = std::max(0, int(x - outer)); i < N && i <= x + outer; ++i) {
+                const float d = std::hypot(i - x, j - y);
+                pixel(i, j, c, opacity * sat(width * .5f + .5f - std::abs(d - r)));
+            }
+    }
     void arc(float x, float y, float r, float start, float end, float width, Color c) {
         const int steps = 1 + int(std::abs(end - start) * r * k);
         for (int i = 0; i <= steps; i++) {

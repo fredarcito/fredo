@@ -480,9 +480,10 @@ static void testHub() {
         }
         if (std::sscanf(line,"shot %d",&x)==1 && std::getenv("FREDO_TEST_CAPTURE"))
             dump("hub-"+std::to_string(x));
-        std::printf("%zu %zu %d %d %s %s %s\n",robot.unread(),robot.saved(),robot.reading(),
+        std::printf("%zu %zu %d %d %s %s %s %s\n",robot.unread(),robot.saved(),robot.reading(),
             ui.showingView(),robot.screenType().empty()?"-":robot.screenType().c_str(),
-            robot.state().empty()?"-":robot.state().c_str(), Ui::expressionName(ui.expression()));
+            robot.state().empty()?"-":robot.state().c_str(), Ui::expressionName(ui.expression()),
+            ui.attending()?"attend":"-");
         std::fflush(stdout);
     }
 }

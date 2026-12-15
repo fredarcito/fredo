@@ -25,6 +25,14 @@ class Ui {
     void pointerUp(int x, int y);
     void scroll(float pixels);
     bool express(const char *name);
+    // The mailbox's call for attention (face.json motion.attention): hops, a
+    // tilted look at the badge and blinks, on top of the current emotion.
+    void attend();
+    bool attending() const { return attending_; }
+    // Badge ripple around a dot of `radius`: false when it is not running.
+    bool ripple(float radius, float &out, float &opacity) const;
+    // Next reminder: questions keep their pace; cards slow down, never stop.
+    static uint32_t remindMs(bool question, int step);
     Screen screen() const { return screen_; }
     int selected() const { return selected_; }
     int expression() const { return mood_; }
@@ -60,6 +68,11 @@ class Ui {
     void play(int index);
     void open(int index, int direction = 0);
     void draw(bool staticContent);
+    uint32_t attention_ = 0;
+    bool attending_ = false, looking_ = false;
+    float lookBackX_ = 0, lookBackY_ = 0;
+    void applyAttention(uint32_t now);
+    float attentionBlink() const;
     bool keyboardFocus_ = false;
     bool settled_ = false;
 };

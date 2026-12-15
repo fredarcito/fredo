@@ -124,8 +124,19 @@ try {
   await tool('status',{state:'answering'});
   await expect(/ idle happy/);
   await tool('status',{state:'idle'});
+  // Calling for attention: Fredo's own move, the emotion stays; cards remind at 20 s.
+  const mood = async () => (await input()).split(' ')[6];
+  const before = await mood();
+  await tool('show',{title:'Recordatorio',subtitle:'Prueba de atención'});
+  await expect(/^1 .* attend$/);
+  const after = await mood();
+  assert(after===before || after==='neutral', `attention changed the emotion: ${before} → ${after}`);
+  await input('step 2000');
+  await expect(/ -$/);
+  await input('step 18500');
+  await expect(/ attend$/);
   assert.deepEqual(sent,new Set((await client.listTools()).tools.map(t=>t.name)));
-  console.log('PASS',sent.size,'MCP tools, mailbox priority, dismiss, both answers, expiration and saved app');
+  console.log('PASS',sent.size,'MCP tools, mailbox priority, dismiss, both answers, expiration, saved app and attention reminders');
 } finally {
   clearTimeout(guard);
   child.stdin.end();

@@ -39,7 +39,8 @@
       "hops": 2, "hopPx": 14, "hopMs": 240,
       "look": [0.9,-0.9], "lookMs": 520, "tiltDeg": 5,
       "blinks": 2, "blinkMs": 150, "blinkGapMs": 60,
-      "badge": { "keyframes": "ripple", "ms": 800, "easing": "easeOut" }
+      "badge": { "keyframes": "ripple", "ms": 800, "easing": "easeOut" },
+      "remind": { "askMs": 12000, "cardMs": [20000, 40000, 60000] }
     },
     "gaze": { "pupilX": 14, "pupilY": 16, "browFactor": 0.4 },
     "hiddenEyeScale": 0.6,

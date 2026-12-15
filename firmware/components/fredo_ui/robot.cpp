@@ -168,6 +168,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
     if (type == "offline") {
         if (reading()) closeMail();
         inbox.clear();
+        remindAt = 0;
         status.clear();
         ui.settled_ = false;
         return true;
@@ -230,7 +231,12 @@ bool Robot::handle(const S &raw, uint32_t now) {
         if (reading()) {
             if (current()<0) closeMail();
             else showMail();
-        } else if (arrived && ui.screen_ == Screen::Face) ui.express("curious");
+        } else if (arrived) {
+            // Fredo's own move, not an emotion: the face keeps what it was doing.
+            ui.attend();
+            reminded = 0;
+        }
+        schedule(now);
         ui.settled_ = false;
         ui.dirty_ = true;
         return true;
@@ -325,7 +331,8 @@ void Robot::showMail() {
     std::vector<S> lines;
     for (size_t pos=0; pos<body.size();) {
         auto line = first(body.substr(pos,100),14);
-        auto word = line.rfind(' ');
+        // Break after a space, or after / - _ in paths and commands (never mid-word).
+        auto word = line.find_last_of(" /-_");
         if (word!=S::npos && word>5 && pos+line.size()<body.size()) line.resize(word+1);
         pos+=line.size();
         lines.push_back(line);
@@ -354,8 +361,16 @@ void Robot::showMail() {
     mail.pages=int(inbox.size());
     ui.showView(mail);
 }
+// Reminders while something waits and the mailbox is closed.
+void Robot::schedule(uint32_t now) {
+    bool question = false;
+    for (auto &item : inbox) question = question || item.ask;
+    remindAt = inbox.empty() || reading() ? 0 : now + Ui::remindMs(question, reminded);
+    if (remindAt == 0 && !inbox.empty() && !reading()) remindAt = 1; // 0 means none
+}
 void Robot::closeMail() {
     opened.clear();
+    schedule(ui.now_);
     waiting = false;
     ui.view_ = under;
     under = nullptr;
@@ -426,6 +441,11 @@ bool Robot::tap(float x,float y) {
     return false;
 }
 void Robot::update(uint32_t now) {
+    if (remindAt && !reading() && !inbox.empty() && int32_t(now-remindAt)>=0) {
+        ui.attend();
+        ++reminded;
+        schedule(now);
+    }
     if (!back.empty() && now-reaction>=reactionMs) {
         ui.express(back.c_str());
         back.clear();
@@ -451,6 +471,10 @@ void Robot::decorate(Raster &r) {
         float radius=top||left?4:8;
         r.circle(x,y,radius+2+1.5f*std::sin(t*5),color,.22f);
         r.circle(x,y,radius,color);
+        // The pulse when Fredo calls for attention: face.json's ripple, as a ring.
+        float out, opacity;
+        if (ui.ripple(radius,out,opacity))
+            r.ring(x,y,out,top||left?1.5f:3.f,color,opacity);
     }
 }
 }

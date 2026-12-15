@@ -116,7 +116,9 @@ export interface MotionSpec {
    * every time, without changing the emotion. `hops` little jumps that squash
    * on landing (motion.squash), a look at the badge (`look`, gaze -1..1) with
    * the head tilted toward it, then `blinks` quick blinks back at the person.
-   * `badge` is the pulse the host draws on the mailbox badge.
+   * `badge` is the pulse the host draws on the mailbox badge. `remind`: the
+   * move repeats every `askMs` while a question waits; for cards after each
+   * step of `cardMs`, staying at the last one (they slow down, never stop).
    */
   attention: {
     provisional?: boolean;
@@ -124,6 +126,7 @@ export interface MotionSpec {
     look: Pair; lookMs: number; tiltDeg: number;
     blinks: number; blinkMs: number; blinkGapMs: number;
     badge: { keyframes: KeyframeName; ms: number; easing: EasingName };
+    remind: { askMs: number; cardMs: number[] };
   };
   gaze: { pupilX: number; pupilY: number; browFactor: number };
   hiddenEyeScale: number;
