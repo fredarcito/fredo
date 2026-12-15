@@ -25,7 +25,7 @@ fredo
 ```
 
 1. `npm install -g usefredo` installs the `fredo` command. On a Mac, npm also
-   installs the pet (`@fredo/pet-darwin`).
+   installs the pet (`@usefredo/pet-darwin`).
 2. `fredo setup` connects Claude Code to Fredo, for all your projects. It
    registers Fredo's MCP server and adds Fredo's hooks to
    `~/.claude/settings.json`, leaving your other settings alone. Run it once.

@@ -108,7 +108,7 @@ Distribución para desarrolladores lista para probar localmente. `npm run pack:u
 
 Después de instalar el archivo `.tgz`, `npx usefredo setup` registra el MCP de Claude Code a nivel de usuario y configura los hooks con rutas absolutas a los archivos instalados. Reconoce también los hooks anteriores en TypeScript. `npx usefredo` inicia o reutiliza el hub y, si no hay robot conectado, abre la mascota en Mac y el simulador en el navegador en los demás sistemas. `--sim` abre el simulador también en Mac y `--no-sim` no abre ninguno.
 
-La mascota de Mac viaja en `@fredo/pet-darwin`, una dependencia opcional de `usefredo` que npm solo instala en macOS. Es un binario universal (Apple silicon e Intel, macOS 13 o superior) con firma ad-hoc. Solo usa frameworks del sistema y no lee archivos. `npm run pack:pet` lo compila y genera el paquete, que se publica antes que `usefredo`. Para la app con instalador, firmada y notarizada, ver D2. `status` comprueba la integración y `uninstall` la quita.
+La mascota de Mac viaja en `@usefredo/pet-darwin`, una dependencia opcional de `usefredo` que npm solo instala en macOS. Es un binario universal (Apple silicon e Intel, macOS 13 o superior) con firma ad-hoc. Solo usa frameworks del sistema y no lee archivos. `npm run pack:pet` lo compila y genera el paquete, que se publica antes que `usefredo`. Para la app con instalador, firmada y notarizada, ver D2. `status` comprueba la integración y `uninstall` la quita.
 
 Pendiente de decisión de publicación en npm. Las siguientes tareas quedan para etapas posteriores.
 
@@ -123,7 +123,7 @@ El mismo hub con instalador, para personas que no son desarrolladoras.
 3. Configuración inicial: encuentra a Fredo por Bluetooth y le pasa el Wi-Fi.
 4. Un interruptor por cada agente instalado (Claude Desktop, ChatGPT, Cursor, Claude Code) que escribe su configuración. Revisar las extensiones de Claude Desktop que se instalan con un clic.
 5. Voz a texto local y gratis (por ejemplo, whisper.cpp). Notificaciones de la PC en Windows.
-6. Sin robot, el simulador en una ventana. **Prototipo nativo en macOS** disponible con `npm run pet`. La mascota flotante adapta su cuerpo al contenido y comparte la UI C++/LVGL con el ESP32-S3. Para validar la pantalla circular se usa `npm run native`. Ya viaja por npm (`@fredo/pet-darwin`, ver D1). Falta distribuirla con el instalador, firmada con Developer ID y notarizada.
+6. Sin robot, el simulador en una ventana. **Prototipo nativo en macOS** disponible con `npm run pet`. La mascota flotante adapta su cuerpo al contenido y comparte la UI C++/LVGL con el ESP32-S3. Para validar la pantalla circular se usa `npm run native`. Ya viaja por npm (`@usefredo/pet-darwin`, ver D1). Falta distribuirla con el instalador, firmada con Developer ID y notarizada.
 
 ### Paso D3 — App móvil
 1. Configuración por Bluetooth desde el teléfono, y Fredo funciona sin la compu.

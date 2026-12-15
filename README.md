@@ -16,7 +16,7 @@ fredo         # start the hub; with no robot, open the pet (Mac) or the browser
 ```
 
 Start a new Claude Code session after setup. On a Mac, npm also installs
-Fredo's floating pet (`@fredo/pet-darwin`). Keep the terminal open; Ctrl+C
+Fredo's floating pet (`@usefredo/pet-darwin`). Keep the terminal open; Ctrl+C
 closes the hub and the pet. The [usefredo README](packages/cli/README.md)
 covers what you get, every command and how to uninstall.
 
@@ -55,7 +55,7 @@ people is localized: English (`en`) and Spanish (`es`).
 npm install
 npm run demo:usefredo # build and run the distribution locally
 npm run pack:usefredo # create packages/cli/dist/usefredo-<version>.tgz
-npm run pack:pet     # build the Mac pet and create packages/pet-darwin/fredo-pet-darwin-<version>.tgz
+npm run pack:pet     # build the Mac pet and create packages/pet-darwin/usefredo-pet-darwin-<version>.tgz
 npm run pet          # the Mac pet, from this checkout
 npm run virtual      # development hub (http://127.0.0.1:7777) + virtual robot (http://localhost:5174)
 npm run hub          # hub only

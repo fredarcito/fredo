@@ -1,4 +1,4 @@
-# @fredo/pet-darwin
+# @usefredo/pet-darwin
 
 Fredo's floating pet for macOS 13 or later, on Apple silicon and Intel. It is
 the device's C++/LVGL interface in a native window, and it connects to the

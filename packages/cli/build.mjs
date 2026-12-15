@@ -48,7 +48,7 @@ const manifest = {
   engines: { node: '>=22.6' },
   bin: { usefredo: bin, fredo: bin },
   // The macOS pet; npm skips it elsewhere.
-  optionalDependencies: { '@fredo/pet-darwin': version },
+  optionalDependencies: { '@usefredo/pet-darwin': version },
   files: ['packages', 'chunks', 'LICENSE', 'THIRD_PARTY_NOTICES.md'],
 };
 await writeFile(join(outdir, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');

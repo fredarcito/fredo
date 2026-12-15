@@ -127,10 +127,10 @@ describe('findPet', () => {
     await mkdir(join(root, 'firmware/native/build'), { recursive: true });
     await writeFile(join(root, 'firmware/native/build/fredo_pet'), '');
     expect(findPet(root, 'darwin', none)).toBe(join(root, 'firmware/native/build/fredo_pet'));
-    await mkdir(join(root, 'node_modules/@fredo/pet-darwin/bin'), { recursive: true });
-    await writeFile(join(root, 'node_modules/@fredo/pet-darwin/bin/fredo_pet'), '');
-    const installed = () => 'file://' + join(root, 'node_modules/@fredo/pet-darwin/package.json');
-    expect(findPet(root, 'darwin', installed)).toBe(join(root, 'node_modules/@fredo/pet-darwin/bin/fredo_pet'));
+    await mkdir(join(root, 'node_modules/@usefredo/pet-darwin/bin'), { recursive: true });
+    await writeFile(join(root, 'node_modules/@usefredo/pet-darwin/bin/fredo_pet'), '');
+    const installed = () => 'file://' + join(root, 'node_modules/@usefredo/pet-darwin/package.json');
+    expect(findPet(root, 'darwin', installed)).toBe(join(root, 'node_modules/@usefredo/pet-darwin/bin/fredo_pet'));
     expect(findPet(root, 'linux', installed)).toBeUndefined();
   });
 });

@@ -68,7 +68,7 @@ const up = (url: string) => fetch(url).then(r => r.ok, () => false);
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /**
- * The macOS pet, if there is one: from npm (@fredo/pet-darwin, an optional
+ * The macOS pet, if there is one: from npm (@usefredo/pet-darwin, an optional
  * dependency of usefredo) or, in a checkout, built by `npm run pack:pet` or `npm run pet`.
  */
 export function findPet(root: string, platform = process.platform,
@@ -79,7 +79,7 @@ export function findPet(root: string, platform = process.platform,
     join(root, 'firmware', 'native', 'build', 'fredo_pet'),
   ];
   try {
-    candidates.unshift(join(dirname(fileURLToPath(resolve('@fredo/pet-darwin/package.json'))), 'bin', 'fredo_pet'));
+    candidates.unshift(join(dirname(fileURLToPath(resolve('@usefredo/pet-darwin/package.json'))), 'bin', 'fredo_pet'));
   } catch { /* not installed: not a Mac, or a checkout */ }
   return candidates.find(path => existsSync(path));
 }

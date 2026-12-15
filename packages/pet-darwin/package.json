@@ -1,5 +1,5 @@
 {
-  "name": "@fredo/pet-darwin",
+  "name": "@usefredo/pet-darwin",
   "version": "0.2.0",
   "description": "Fredo's floating pet for macOS: the device's C++/LVGL interface in a native window.",
   "license": "MIT",
