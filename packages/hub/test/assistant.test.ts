@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assistant } from '../src/assistant.ts';
+import { assistant, claudeArgs } from '../src/assistant.ts';
 
 let home: string;
 beforeEach(async () => { home = await mkdtemp(join(tmpdir(), 'fredo-test-')); });
@@ -43,4 +43,15 @@ it('rejects browsers, invalid choices and empty prompts', async () => {
   expect((await app.request('/agents', {headers:{host:'127.0.0.1',origin:'http://localhost'}})).status).toBe(403);
   expect((await app.request('/agents', post({favorite:'shell'}))).status).toBe(400);
   expect((await app.request('/question', post({question:' '}))).status).toBe(400);
+});
+it('starts Claude Code as the user\'s own Claude and returns the whole answer', async () => {
+  for (const flag of ['--tools','--strict-mcp-config','--setting-sources','--disable-slash-commands','--system-prompt'])
+    expect(claudeArgs).not.toContain(flag);
+  expect(claudeArgs).toContain('--append-system-prompt');
+  const long = 'El último comentario dice que el deploy quedó listo y que falta revisar los permisos. '.repeat(6);
+  const app = assistant(home, async a => a === 'claude' ? 'ready' : 'missing', async () => long);
+  const body = await (await app.request('/question', question)).json();
+  const node = Object.values(body.view.elements as Record<string, {type: string; props: {text?: string; expand?: boolean}}>)
+    .find(n => n.type === 'text')!;
+  expect(node.props).toEqual({text: long.trim(), expand: true});
 });

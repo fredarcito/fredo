@@ -1,8 +1,9 @@
-// Local, one-shot conversations. The CLIs own their login and receive only the
-// submitted question, in an empty working directory outside the user's project.
+// Local, one-shot conversations. Claude Code starts as the user's own Claude:
+// their settings, permission mode, hooks, connectors, skills and CLAUDE.md, in
+// their home folder. Codex still runs with only the submitted question.
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MESSAGES } from '@fredo/protocol';
 import { Hono } from 'hono';
@@ -13,12 +14,15 @@ type State = 'ready' | 'login' | 'missing' | 'unknown';
 const isAgent = (x: unknown): x is Agent => x === 'claude' || x === 'codex';
 const names = { claude: 'Claude Code', codex: 'Codex' };
 
+/** How long an answer may take: Claude may use tools and connectors. */
+export const ANSWER_MS = 5 * 60_000;
+
 function run(agent: Agent, args: string[], cwd: string, input?: string) {
   const env = { ...process.env };
   for (const key of ['ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN','OPENAI_API_KEY','CODEX_API_KEY','CLAUDECODE'])
     delete env[key];
   return new Promise<string>((resolve, reject) => {
-    const child = execFile(agent, args, { cwd, env, timeout: input ? 60000 : 8000, maxBuffer: 1024 * 1024 },
+    const child = execFile(agent, args, { cwd, env, timeout: input ? ANSWER_MS : 8000, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err) reject(err);
         else resolve((input ? stdout : stdout + stderr).trim());
@@ -41,25 +45,30 @@ async function detect(agent: Agent): Promise<State> {
   }
 }
 
-const instructions = `Sos Fredo. Contestá en español en texto plano, máximo 110 caracteres. No ejecutes acciones.
-Para el clima actual de una ciudad devolvé únicamente CLIMA|ciudad|código ISO de país de dos letras.
+const weatherRule = `Para el clima actual de una ciudad devolvé únicamente CLIMA|ciudad|código ISO de país de dos letras.
 El hub consultará los datos actuales. Nunca inventes datos en vivo. Si falta la ciudad, pedila.`;
+// Added to Claude Code's own prompt: the answer is read on Fredo's round screen.
+const fredoRule = `Esta pregunta llega desde Fredo, el robot de escritorio, y la respuesta se lee en su pantalla redonda.
+Contestá en español, en texto plano sin markdown, breve y al grano: primero la respuesta, después el detalle.
+${weatherRule}`;
+const codexRule = `Sos Fredo. Contestá en español en texto plano, máximo 110 caracteres. No ejecutes acciones.
+${weatherRule}`;
+
+export const claudeArgs = ['-p','--output-format','text','--no-session-persistence','--append-system-prompt',fredoRule];
 
 async function query(agent: Agent, question: string) {
+  if (agent === 'claude') return run(agent, claudeArgs, homedir(), question);
   const cwd = await mkdtemp(join(tmpdir(), 'fredo-chat-'));
   try {
-    const args = agent === 'claude'
-      ? ['-p','--output-format','text','--no-session-persistence','--tools','','--strict-mcp-config',
-         '--disable-slash-commands','--setting-sources','','--system-prompt',instructions]
-      : ['exec','--ephemeral','--skip-git-repo-check','--ignore-user-config','--ignore-rules',
-         '--sandbox','read-only','-c','features.shell_tool=false','-'];
-    return await run(agent, args, cwd, agent === 'claude' ? question : instructions + '\n\nPregunta: ' + question);
+    const args = ['exec','--ephemeral','--skip-git-repo-check','--ignore-user-config','--ignore-rules',
+      '--sandbox','read-only','-c','features.shell_tool=false','-'];
+    return await run(agent, args, cwd, codexRule + '\n\nPregunta: ' + question);
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
 }
 
-const text = (value: string) => ({ type: 'text', props: { text: value } });
+const text = (value: string, expand = false) => ({ type: 'text', props: expand ? { text: value, expand } : { text: value } });
 const title = (value: string) => ({ type: 'title', props: { text: value } });
 function card(...nodes: {type: string; props: object}[]) {
   const entries = nodes.map((node, i) => ['n' + i, { ...node, children: [] }] as const);
@@ -139,8 +148,9 @@ export function assistant(home = fredoHome(), probe = detect, ask = query) {
         catch { return c.json(card(title('Clima'), text('No pude consultar Open-Meteo.'))); }
       }
       if (!answer) throw Error('empty');
-      const lines = answer.replace(/\s+/g,' ').match(/.{1,42}(?:\s|$)|.{1,42}/gu) ?? [];
-      return c.json(card(title(names[agent]), ...lines.slice(0,4).map(s => text(s.trim()))));
+      // The whole answer in one text: the card shows its start, "Ver más" opens the rest.
+      const full = answer.replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n');
+      return c.json(card(title(names[agent]), text(full.length > 2000 ? full.slice(0,1999) + '…' : full, true)));
     } catch {
       return c.json(card(title('Fredo'), text('El agente no respondió. Revisá tu sesión.')));
     } finally { busy = false; }

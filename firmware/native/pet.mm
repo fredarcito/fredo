@@ -58,7 +58,7 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     const char *port = std::getenv("FREDO_PORT");
     NSString *url = [NSString stringWithFormat:@"http://127.0.0.1:%d/assistant/%@", port ? atoi(port) : 7777, path];
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
-    request.timeoutInterval = 90;
+    request.timeoutInterval = 330; // the hub allows an answer 5 min
     request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
     if (body) {
         request.HTTPMethod = @"POST";
