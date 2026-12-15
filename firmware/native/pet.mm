@@ -38,6 +38,17 @@ static CGImageRef image(const uint16_t *pixels) {
 }
 } // namespace
 
+// AppKit normally keeps the whole panel below the menu bar. The transparent
+// padding may cross it. FredoPetView constrains the visible body instead.
+@interface FredoPetPanel : NSPanel
+@end
+
+@implementation FredoPetPanel
+- (NSRect)constrainFrameRect:(NSRect)frame toScreen:(NSScreen *)screen {
+    return frame;
+}
+@end
+
 @interface FredoPetView : NSView {
   @public
     fredo::Ui *ui;
@@ -73,7 +84,7 @@ static CGImageRef image(const uint16_t *pixels) {
     const NSRect area = screen.visibleFrame;
     CGFloat hw = shape.width / 2 + margin, hh = shape.height / 2 + margin;
     CGFloat x = std::clamp(anchor.x, NSMinX(area) + hw, NSMaxX(area) - hw);
-    CGFloat y = std::clamp(anchor.y, NSMinY(area) + hh, NSMaxY(area) - hh);
+    CGFloat y = std::clamp(anchor.y, NSMinY(area) + hh, NSMaxY(area) - shape.height / 2);
     NSPoint point = NSMakePoint(round(x - extent / 2), round(y - extent / 2));
     if (!NSEqualPoints(self.window.frame.origin, point))
         [self.window setFrameOrigin:point];
@@ -193,6 +204,35 @@ static CGImageRef image(const uint16_t *pixels) {
 }
 @end
 
+static FredoPetPanel *makePetPanel() {
+    return [[FredoPetPanel alloc]
+            initWithContentRect:NSMakeRect(0, 0, extent, extent)
+                  styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+}
+
+// Exercise actual AppKit placement without showing another pet or contacting the hub.
+int testPetPlacement() {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        const NSRect area = NSScreen.mainScreen.visibleFrame;
+        auto panel = makePetPanel();
+        auto surface = [[FredoPetView alloc] initWithFrame:panel.contentView.bounds];
+        panel.contentView = surface;
+        surface->anchor = NSMakePoint(NSMidX(area), NSMaxY(area));
+        for (float height : {140.f, 254.f, 394.f, 140.f}) {
+            shape.height = height;
+            [surface place];
+            CGFloat gap = NSMaxY(area) - (NSMidY(panel.frame) + height / 2);
+            printf("Pet height %.0f, top gap %.1f pt\n", height, gap);
+            if (std::abs(gap) > .5)
+                return 1;
+        }
+        return 0;
+    }
+}
+
 int runPet(fredo::Ui &ui, const uint16_t *rgb, bool (*render)(uint32_t)) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -200,11 +240,7 @@ int runPet(fredo::Ui &ui, const uint16_t *rgb, bool (*render)(uint32_t)) {
         ui.setAdaptive(&shape);
         fredo::Robot robot(ui, hub::send);
         hub::connect();
-        auto panel = [[NSPanel alloc]
-            initWithContentRect:NSMakeRect(0, 0, extent, extent)
-                      styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
-                        backing:NSBackingStoreBuffered
-                          defer:NO];
+        auto panel = makePetPanel();
         panel.title = @"Fredo";
         panel.opaque = NO;
         panel.backgroundColor = NSColor.clearColor;

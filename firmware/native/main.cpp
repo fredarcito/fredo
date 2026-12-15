@@ -562,6 +562,8 @@ static void testPet(bool capture) {
     ui.setAdaptive(nullptr);
 }
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "--test-pet-placement"))
+        return testPetPlacement();
     init();
     if (argc > 1 && (!strcmp(argv[1], "--test-pet") || !strcmp(argv[1], "--capture-pet"))) {
         testPet(!strcmp(argv[1], "--capture-pet"));
