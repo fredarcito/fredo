@@ -3,6 +3,8 @@
 // modules go to $FREDO_HOME/modules (default ~/.fredo/modules), the mailbox's
 // cards to $FREDO_HOME/inbox.json.
 
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { FileModuleStore, fredoHome } from './modules.ts';
 import { DEFAULT_HOST, DEFAULT_PORT, startHub } from './server.ts';
@@ -12,7 +14,8 @@ const host = process.env.FREDO_HOST ?? DEFAULT_HOST;
 
 const modules = new FileModuleStore();
 const inboxFile = join(fredoHome(), 'inbox.json');
-const hub = await startHub({ port, host, modules, inboxFile });
+const robotDir = fileURLToPath(new URL('../../virtual/dist/', import.meta.url));
+const hub = await startHub({ port, host, modules, inboxFile, ...(existsSync(robotDir) && { robotDir }) });
 console.log(`Fredo hub listening on ${hub.url} (robots: ws://${host}:${hub.port}/ws, modules: ${modules.dir}, mailbox: ${inboxFile})`);
 
 const stop = () => void hub.close().then(() => process.exit(0));

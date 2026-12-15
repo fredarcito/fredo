@@ -6,7 +6,12 @@ import createFredo from './wasm/fredo.js';
 
 const SIZE = 466;
 const params = new URLSearchParams(location.search);
-const hubUrl = params.get('hub') ?? `ws://${location.hostname || '127.0.0.1'}:7777/ws`;
+// Standalone Vite uses the default hub. A packaged robot follows its origin,
+// including a non-default FREDO_PORT.
+const socketUrl = new URL('/ws', location.href);
+socketUrl.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+if (import.meta.env.DEV) socketUrl.port = '7777';
+const hubUrl = params.get('hub') ?? socketUrl.href;
 
 const canvas = document.querySelector<HTMLCanvasElement>('#screen')!;
 const ctx = canvas.getContext('2d')!;

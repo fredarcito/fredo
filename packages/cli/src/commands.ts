@@ -1,7 +1,7 @@
 // The fredo subcommands. Paths and Claude's CLI come in as options so tests
 // can point them at a temporary folder.
 
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -63,22 +63,30 @@ export function hubUrl(): string {
   return process.env.FREDO_URL ?? `http://${process.env.FREDO_HOST ?? '127.0.0.1'}:${process.env.FREDO_PORT ?? '7777'}`;
 }
 
-const SIMULATOR = 'http://localhost:5174';
-const up = (url: string) => fetch(url).then(() => true, () => false);
+const up = (url: string) => fetch(url).then(r => r.ok, () => false);
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** Starts the hub (unless one is running) and, with no robot, the simulator. */
 export async function start(env: Env & { simulator?: boolean }): Promise<void> {
   const log = env.log ?? console.log;
   const url = hubUrl();
-  const children: ChildProcess[] = [];
+  const robotDir = join(env.root, 'packages', 'virtual', 'dist');
+  const simulator = new URL('/robot/', url).href;
   let close: (() => Promise<void>) | undefined;
 
   if (await up(`${url}/health`)) {
     log(`Ya hay un hub corriendo en ${url}.`);
   } else {
     const { FileModuleStore, fredoHome, startHub, DEFAULT_HOST, DEFAULT_PORT } = await import('@fredo/hub');
+    // A fresh npm link checkout may not have run the production build yet.
+    // The npm tarball already contains the assets and never runs Vite.
+    if (!existsSync(join(robotDir, 'index.html')) && existsSync(join(env.root, 'packages', 'virtual', 'vite.config.ts'))) {
+      execFileSync('npm', ['run', 'build', '-w', '@fredo/virtual'], {
+        cwd: env.root, stdio: 'inherit', shell: process.platform === 'win32',
+      });
+    }
     const hub = await startHub({
+      robotDir,
       port: Number(process.env.FREDO_PORT ?? DEFAULT_PORT),
       host: process.env.FREDO_HOST ?? DEFAULT_HOST,
       modules: new FileModuleStore(),
@@ -93,20 +101,17 @@ export async function start(env: Env & { simulator?: boolean }): Promise<void> {
     const health = await fetch(`${url}/health`).then(r => r.json() as Promise<{ robots: number }>).catch(() => ({ robots: 0 }));
     if (health.robots > 0) {
       log('Robot conectado.');
-    } else if (await up(SIMULATOR)) {
-      log(`Sin robot: abro el simulador (${SIMULATOR}).`);
-      openBrowser(SIMULATOR);
+    } else if (await up(simulator)) {
+      log(`Sin robot: abro el simulador (${simulator}).`);
+      openBrowser(simulator);
     } else {
-      log(`Sin robot: abro el simulador (${SIMULATOR}).`);
-      const vite = join(env.root, 'node_modules', '.bin', 'vite');
-      children.push(spawn(vite, [], { cwd: join(env.root, 'packages', 'virtual'), stdio: ['ignore', 'ignore', 'inherit'] }));
+      log(`El hub no sirve ${simulator}. Reinicialo con este CLI.`);
     }
   }
 
-  if (!close && !children.length) return; // nothing of ours to keep alive
+  if (!close) return;
   log('Ctrl+C para apagar.');
   const stop = async () => {
-    for (const c of children) c.kill();
     await close?.();
     process.exit(0);
   };
@@ -117,5 +122,7 @@ export async function start(env: Env & { simulator?: boolean }): Promise<void> {
 function openBrowser(url: string): void {
   const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
   const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
-  spawn(cmd, args, { stdio: 'ignore', detached: true }).unref();
+  const browser = spawn(cmd, args, { stdio: 'ignore', detached: true });
+  browser.on('error', () => console.error(`Abrí el simulador en ${url}`));
+  browser.unref();
 }

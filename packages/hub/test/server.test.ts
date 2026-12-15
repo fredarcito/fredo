@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { isAllowedOrigin, startHub, type Hub } from '../src/server.ts';
 import { connectFakeRobot, waitFor, type FakeRobot } from '../src/testing.ts';
@@ -30,6 +33,27 @@ const connectRobot = async () => {
 const until = (cond: () => boolean) => waitFor(cond);
 
 describe('hub HTTP + WebSocket', () => {
+  it('serves the robot and its WASM from the local hub origin only under /robot/', async () => {
+    const robotDir = await mkdtemp(join(tmpdir(), 'fredo-assets-'));
+    const local = await startHub({ port: 0, robotDir });
+    try {
+      await writeFile(join(robotDir, 'index.html'), '<canvas></canvas>');
+      await writeFile(join(robotDir, 'fredo.wasm'), Buffer.from([0, 97, 115, 109]));
+      const index = await fetch(local.url + '/robot');
+      expect(index.url).toBe(local.url + '/robot/');
+      expect(await index.text()).toBe('<canvas></canvas>');
+      expect(isAllowedOrigin(new URL(index.url).origin)).toBe(true);
+      const binary = await fetch(local.url + '/robot/fredo.wasm');
+      expect(binary.headers.get('content-type')).toContain('application/wasm');
+      expect(await binary.bytes()).toEqual(Uint8Array.of(0, 97, 115, 109));
+      expect((await fetch(local.url + '/fredo.wasm')).status).toBe(404);
+      expect((await fetch(local.url + '/robot/missing')).status).toBe(404);
+    } finally {
+      await local.close();
+      await rm(robotDir, { recursive: true, force: true });
+    }
+  });
+
   it('reports health', async () => {
     const res = await fetch(`${hub.url}/health`);
     expect(await res.json()).toEqual({ ok: true, protocol: 1, robots: 0 });

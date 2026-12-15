@@ -9,7 +9,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "prebuild": "npm run build -w @fredo/virtual"
   },
   "dependencies": {
     "@fredo/hub": "0.1.0"

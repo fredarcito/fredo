@@ -1,6 +1,7 @@
 // HTTP API for callers and WebSocket for robots, on top of the Dispatcher.
 // Listens on 127.0.0.1 only: there is no authentication yet.
 
+import { serveStatic } from '@hono/node-server/serve-static';
 import { serve, type ServerType } from '@hono/node-server';
 import { createNodeWebSocket } from '@hono/node-ws';
 import {
@@ -25,6 +26,8 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 export const ASK_HEARTBEAT_MS = 30_000;
 
 export interface HubOptions {
+  /** Vite production assets mounted only under /robot/. */
+  robotDir?: string;
   port?: number;
   host?: string;
   /** Where saved modules live (EXPERIMENTAL). Default: in memory. */
@@ -77,6 +80,7 @@ export function createApp(
   modules: ModuleStore = new MemoryModuleStore(),
   status: StatusBoard = new StatusBoard(() => {}),
   inbox: Inbox = new Inbox(items => dispatcher.sync(inboxCommand(items))),
+  robotDir?: string,
 ) {
   const app = new Hono();
   const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
@@ -90,6 +94,14 @@ export function createApp(
     }
     await next();
   });
+
+  if (robotDir) {
+    app.get('/robot', c => c.redirect('/robot/'));
+    app.get('/robot/*', serveStatic({
+      root: robotDir,
+      rewriteRequestPath: path => path.slice('/robot'.length),
+    }));
+  }
 
   app.get('/health', c => c.json({ ok: true, protocol: PROTOCOL_VERSION, robots: dispatcher.robotCount }));
   app.get('/robots', c => c.json({ robots: [...robots.values()] }));
@@ -289,7 +301,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const inbox = new Inbox(items => dispatcher.sync(inboxCommand(items)), {
     ...(opts.inboxFile !== undefined && { file: opts.inboxFile }),
   });
-  const { app, injectWebSocket, closeSockets } = createApp(dispatcher, modules, status, inbox);
+  const { app, injectWebSocket, closeSockets } = createApp(dispatcher, modules, status, inbox, opts.robotDir);
   const host = opts.host ?? DEFAULT_HOST;
   return new Promise(resolve => {
     let server: ServerType;

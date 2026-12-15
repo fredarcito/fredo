@@ -1,7 +1,7 @@
 // Mirror the workspace entry paths so the linked and installed CLI resolve the
 // same root. Only the generated directory is a publishable npm package.
 import { build } from 'esbuild';
-import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,3 +32,5 @@ for (const entry of entries) {
   await writeFile(path, js.replace(/^#!.*\n/, '#!/usr/bin/env node\n'));
   await chmod(path, 0o755);
 }
+
+await cp(join(root, 'packages/virtual/dist'), join(outdir, 'packages/virtual/dist'), { recursive: true });
