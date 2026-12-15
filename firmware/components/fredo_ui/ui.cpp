@@ -1047,7 +1047,15 @@ void Ui::draw(bool staticContent) {
     drawFace(r, expressions[mood_], expressions[previous_], Mood(mood_), pose_, now_ - started_,
              (now_ % 8000) * pi / 4000, m, o * pi / 2 - .082f * wave, pull_, gazeX_, gazeY_, blink, react,
              blush_, startFeatures_, features_);
-    if (robot_) robot_->decorate(r);
+    if (robot_) {
+        robot_->decorate(r);
+        if (!robot_->badge.empty()) {
+            lv_layer_t layer;
+            lv_canvas_init_layer(canvas_, &layer);
+            label(layer, robot_->badge.c_str(), &fredo22, robot_->badgeX, robot_->badgeY, 0x000000, 1);
+            lv_canvas_finish_layer(canvas_, &layer);
+        }
+    }
     r.finishCircle();
     if (staticContent) {
         lv_area_t area{0, 0, top ? size - 1 : band - 1, top ? band - 1 : size - 1};

@@ -465,12 +465,22 @@ void Robot::decorate(Raster &r) {
         float h=(top||left?4:10)*(1+.58f*std::sin(9*t+j*1.7f));
         r.line(x,cy-h,x,cy+h,left?1:1.6f,0x79eac0);
     }
-    if (status=="alert" || (unread()&&!reading())) {
-        float x=left?cx:top?cx+32:cx+98, y=left?cy-32:top?cy:cy-107;
+    badge.clear();
+    const bool mail=unread()&&!reading();
+    if (status=="alert" || mail) {
+        // The mailbox badge: the count, black on its color (orange when a question
+        // waits). Radius 14, like the old virtual robot's badge, on the head's
+        // top-right corner: clear of the glint's arc and inside the round screen.
+        float x=left?cx:top?cx+32:334, y=left?cy-32:top?cy:74;
         Color color=status=="alert" || (!inbox.empty()&&inbox.front().ask)?0xffb875:0x78e6cf;
-        float radius=top||left?4:8;
+        float radius=mail?14:top||left?4:8;
         r.circle(x,y,radius+2+1.5f*std::sin(t*5),color,.22f);
         r.circle(x,y,radius,color);
+        if (mail) {
+            badge=unread()>9?"9+":std::to_string(unread());
+            badgeX=x;
+            badgeY=y;
+        }
         // The pulse when Fredo calls for attention: face.json's ripple, as a ring.
         float out, opacity;
         if (ui.ripple(radius,out,opacity))
