@@ -13,7 +13,7 @@ class Ui {
   public:
 #ifdef FREDO_FLOATING
     using Pixel = uint32_t;
-    static constexpr int size = 808, iconSize = 96;
+    static constexpr int size = 606, iconSize = 72;
     static constexpr auto format = LV_COLOR_FORMAT_XRGB8888;
 #else
     using Pixel = uint16_t;

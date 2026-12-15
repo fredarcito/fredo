@@ -15,8 +15,10 @@ import { appColors } from './data/app-colors.ts';
 
 const out = process.argv[2];
 const retina = process.argv.includes('--retina');
-const displaySize = retina ? 404 * 2 : face.canvas.targetSize;
-const iconSamples = retina ? 2 : 4;
+// The Mac pet: its 303 pt window (404 view units × .75, pet.mm) at 2× for Retina.
+const displaySize = retina ? 606 : face.canvas.targetSize;
+// Icon masks: 48 px on the device, 72 px on the pet; rendered at 4× or 3× and averaged.
+const iconSize = retina ? 72 : 48, iconSamples = retina ? 3 : 4, iconRender = iconSize * iconSamples;
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 mkdirSync(out, { recursive: true });
 const hex = color => color.replace('#', '0x');
@@ -106,15 +108,15 @@ function iconMask(icon) {
     return '<'+tag+' '+Object.entries(attrs).map(([key,value])=>key+'="'+value+'"').join(' ')+' fill="'+fill+'"/>';
   });
   if (icon==='message-circle') for (const x of [8,12,16]) parts.push('<circle cx="'+x+'" cy="12" r="1.2" stroke="none" fill="black"/>');
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="192" height="192" stroke="white" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'+parts.join('')+'</svg>';
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="'+iconRender+'" height="'+iconRender+'" stroke="white" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'+parts.join('')+'</svg>';
   const rgba = new Resvg(svg,{background:'black'}).render().pixels;
-  // Use the same vector paths for 48px firmware masks and 96px desktop masks.
+  // The same vector paths for the device's and the pet's masks.
   const mask = [];
-  for (let y = 0; y < 192; y += iconSamples) {
-    for (let x = 0; x < 192; x += iconSamples) {
+  for (let y = 0; y < iconRender; y += iconSamples) {
+    for (let x = 0; x < iconRender; x += iconSamples) {
       let sum = 0;
       for (let j = y; j < y + iconSamples; j++)
-        for (let i = x; i < x + iconSamples; i++) sum += rgba[(j * 192 + i) * 4];
+        for (let i = x; i < x + iconSamples; i++) sum += rgba[(j * iconRender + i) * 4];
       mask.push(Math.round(sum / (iconSamples ** 2)));
     }
   }

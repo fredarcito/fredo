@@ -7,7 +7,10 @@
 
 namespace {
 constexpr int side = fredo::Ui::size;
-constexpr CGFloat extent = 404, margin = 22;
+// Window points per unit of the views' 404-unit design space: the device's
+// round screen, shown at a desktop size.
+constexpr CGFloat unit = .75;
+constexpr CGFloat extent = 404 * unit, margin = 22 * unit;
 static uint8_t alpha[side * side];
 static fredo::Adaptive shape{alpha};
 
@@ -57,11 +60,11 @@ static CGImageRef image(const fredo::Ui::Pixel *pixels) {
 static NSColor *rgbColor(uint32_t c) {
     return [NSColor colorWithSRGBRed:(c >> 16 & 255) / 255. green:(c >> 8 & 255) / 255. blue:(c & 255) / 255. alpha:1];
 }
-// The composer's text over the pill of its "field" text, in view points (404 × 404).
-// The box is the view's only element, centered at 221 (top-down) and 88 tall; the
-// text starts 12 below its top edge, like its side padding.
-constexpr CGFloat fieldWidth = 240, fieldHeight = 64, fieldX = 202 - fieldWidth / 2,
-                  fieldY = 404 - (221 - 88 / 2 + 12) - fieldHeight;
+// The composer's text over the pill of its "field" text, in view units (404 × 404)
+// times unit. The box is the view's only element, centered at 221 (top-down) and
+// 88 tall; the text starts 12 below its top edge, like its side padding.
+constexpr CGFloat fieldWidth = 240 * unit, fieldHeight = 64 * unit, fieldX = extent / 2 - fieldWidth / 2,
+                  fieldY = extent - (221 - 88 / 2 + 12) * unit - fieldHeight;
 
 static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NSDictionary *)) {
     const char *port = std::getenv("FREDO_PORT");
@@ -146,10 +149,12 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
             break;
         }
     const NSRect area = screen.visibleFrame;
-    CGFloat hw = shape.width * scale / 2 + margin, hh = shape.height * scale / 2 + margin;
+    CGFloat hw = shape.width * unit * scale / 2 + margin, hh = shape.height * unit * scale / 2 + margin;
     CGFloat x = std::clamp(anchor.x, NSMinX(area) + hw, NSMaxX(area) - hw);
-    CGFloat y = std::clamp(anchor.y, NSMinY(area) + hh, NSMaxY(area) - shape.height * scale / 2);
-    NSPoint point = NSMakePoint(round(x - extent / 2), round(y - extent / 2));
+    CGFloat y = std::clamp(anchor.y, NSMinY(area) + hh, NSMaxY(area) - shape.height * unit * scale / 2);
+    // Whole screen pixels: the window is 303 pt, so half points are common.
+    const CGFloat px = screen.backingScaleFactor;
+    NSPoint point = NSMakePoint(round((x - extent / 2) * px) / px, round((y - extent / 2) * px) / px);
     if (!NSEqualPoints(self.window.frame.origin, point))
         [self.window setFrameOrigin:point];
 }
@@ -182,7 +187,7 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     ui->showView(composer);
     // Only the text and the caret: the pill under it is the shared view's (a "field" text).
     field = [[NSTextField alloc] initWithFrame:NSMakeRect(fieldX, fieldY, fieldWidth, fieldHeight)];
-    field.font = [NSFont systemFontOfSize:17];
+    field.font = [NSFont systemFontOfSize:round(17 * unit)];
     field.placeholderAttributedString = [[NSAttributedString alloc] initWithString:reply ? @"Respondele a Claude…" : @"Preguntale a Fredo…"
         attributes:@{NSForegroundColorAttributeName: rgbColor(0x9eb1c9), NSFontAttributeName: field.font}];
     field.textColor = rgbColor(0xf3f8ff);
@@ -388,7 +393,7 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     NSArray *names = @[@"Mini", @"Pequeño", @"Normal", @"Grande"];
     int i = 0;
     for (NSInteger size : sizes)
-        choice(sizeMenu, [NSString stringWithFormat:@"%@ · %ld pt", names[i++], (long)size],
+        choice(sizeMenu, [NSString stringWithFormat:@"%@ · %ld pt", names[i++], lround(size * unit)],
                @selector(setRestSize:), size, restSize);
     NSMenu *opacityMenu = group(@"Opacidad en reposo");
     for (NSInteger value : opacities)
@@ -456,8 +461,8 @@ int testPetPlacement() {
         for (NSInteger size : sizes) {
             [settings.itemArray[0].submenu performActionForItemAtIndex:index++];
             [surface applyAppearance:1];
-            const auto point = localPoint(NSMakePoint(extent / 2 + size / 2, extent / 2), surface->scale);
-            if (std::abs(point.x - (extent / 2 + 70) * side / extent) > .5)
+            const auto point = localPoint(NSMakePoint(extent / 2 + size * unit / 2, extent / 2), surface->scale);
+            if (std::abs(point.x - (extent / 2 + 70 * unit) * side / extent) > .5)
                 return 1;
         }
         [settings.itemArray[0].submenu performActionForItemAtIndex:0];
@@ -474,7 +479,7 @@ int testPetPlacement() {
                 return 1;
             shape.height = height;
             [surface place];
-            CGFloat gap = NSMaxY(area) - (NSMidY(panel.frame) + expected / 2);
+            CGFloat gap = NSMaxY(area) - (NSMidY(panel.frame) + expected * unit / 2);
             printf("Pet height %.0f, top gap %.1f pt\n", expected, gap);
             if (std::abs(gap) > .5)
                 return 1;
@@ -523,7 +528,7 @@ int runPet(fredo::Ui &ui, const fredo::Ui::Pixel *rgb, bool (*render)(uint32_t))
         [surface loadSettings:[[NSUserDefaults alloc] initWithSuiteName:@"com.usefredo.pet"]];
         panel.contentView = surface;
         auto area = NSScreen.mainScreen.visibleFrame;
-        CGFloat inset = surface->restSize / 2 + margin;
+        CGFloat inset = surface->restSize * unit / 2 + margin;
         surface->anchor = NSMakePoint(NSMaxX(area) - inset, NSMinY(area) + inset);
         [surface tick];
         [panel orderFrontRegardless];
