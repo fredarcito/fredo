@@ -75,7 +75,7 @@ terminal, closes the hub and the pet it opened. The pet has no Dock icon, so Cmd
 fredo              # start the hub; with no robot, open the pet (Mac) or the browser
 fredo --sim        # open the browser version, also on a Mac
 fredo --no-sim     # start only the hub
-fredo pet          # open the Mac pet
+fredo pet          # open only the Mac pet; it wakes up when a hub runs
 fredo setup        # connect Claude Code to Fredo
 fredo status       # check the hub, the robot or pet, the MCP server and the hooks
 fredo uninstall    # remove what setup added
