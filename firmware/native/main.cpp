@@ -521,6 +521,12 @@ static void testPet(bool capture) {
     auto send = [&](const std::string &json) { check(robot.handle(json, ticks), "pet command"); };
     settle("idle");
     check(frame.width == 140 && frame.height == 140, "pet resting size");
+    for (int i = 0; i < 60; ++i) {
+        render(ticks + 1000);
+        check(ui.expression() == 0, "quiet desktop idle");
+    }
+    ui.action(Action::NextExpression);
+    check(ui.expression() != 0, "desktop still reacts to input");
     ui.action(Action::Menu);
     settle("menu");
     check(frame.reveal == 1 && ui.screen() == Screen::Menu, "pet menu");

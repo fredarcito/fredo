@@ -395,7 +395,8 @@ bool Ui::update(uint32_t now) {
     pull_ = lerp(pull_, now - scrolled_ < 360 ? 1.f : 0.f, 1 - std::exp(-dt / 110));
     if (pull_ < .001f)
         pull_ = 0;
-    if (screen_ == Screen::Face && now - idle_ > 4500 && !mood_) {
+    // A persistent desktop companion reserves gestures for input and notifications.
+    if (!adaptive() && screen_ == Screen::Face && now - idle_ > 4500 && !mood_) {
         constexpr Mood idle[] = {Mood::curious, Mood::playful, Mood::shy,
                                  Mood::happy,   Mood::peek,    Mood::smug};
         play(int(idle[cycle_++ % 6]));
@@ -649,7 +650,7 @@ template <typename Features>
 static void drawFace(Raster &r, const Expression &e, const Expression &prev, Mood mood, Pose pose, float t,
                      float phase, float m, float angle, float pull, float gazeX, float gazeY, float blink,
                      float reaction, float blush, const Features &start, Features &face) {
-    const float breath = std::sin(phase);
+    const float breath = std::sin(phase) * (r.layout ? .25f : 1.f);
     float progress = smooth(t / 260);
     float s = lerp(1.f + .012f * breath, .18f, m);
     float turn = pose.degrees * pi / 180 * (1 - m), sn = std::sin(turn), cs = std::cos(turn);
@@ -1062,8 +1063,10 @@ void Ui::draw(bool staticContent) {
     const float page = smooth((now_ - paged_) / 175.f);
     const float sway = direction_ * (1 - page);
     auto face = [&]() {
+        const int blinkPeriod = r.layout ? 7200 : 3530;
+        const int untilBlink = blinkPeriod - 230 - int(now_ % blinkPeriod);
         const float blink = std::max(
-            mood_ == 0 && now_ - started_ > 300 ? smooth(1 - std::abs(int(now_ % 3530) - 3300) / 95.f) : 0.f,
+            mood_ == 0 && now_ - started_ > 300 ? smooth(1 - std::abs(untilBlink) / 95.f) : 0.f,
             attentionBlink());
         const float t = now_ - paged_;
         float react = o * smooth((t - 460) / 170) * (1 - smooth((t - 840) / 230));
