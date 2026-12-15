@@ -13,10 +13,22 @@ interface Group { matcher?: string; hooks: Hook[] }
 type Hooks = Record<string, Group[]>;
 
 /** A hook command is Fredo's when it runs one of these files. */
-const OURS = /packages[\\/]hooks[\\/]src[\\/](permission-request|withdraw|notify)\.ts"?\s*$/;
+const OURS = /packages[\\/]hooks[\\/]src[\\/](permission-request|withdraw|notify)\.(?:ts|js)"?\s*$/;
+
+// Installed builds mirror the checkout layout. Keep the TypeScript flags
+// exclusively for development via npm link.
+function entry(root: string, pkg: 'hooks' | 'mcp', file: string): string[] {
+  const base = join(root, 'packages', pkg, 'src', file);
+  return existsSync(base + '.js')
+    ? [base + '.js']
+    : ['--experimental-strip-types', '--no-warnings', base + '.ts'];
+}
 
 function command(root: string, file: string): string {
-  return `node --experimental-strip-types --no-warnings "${join(root, 'packages', 'hooks', 'src', `${file}.ts`)}"`;
+  const args = entry(root, 'hooks', file);
+  const path = args.pop()!;
+  const escaped = process.platform === 'win32' ? path : path.replace(/["$`\\]/g, '\\$&');
+  return ['node', ...args, '"' + escaped + '"'].join(' ');
 }
 
 /** Fredo's hooks, as Claude Code settings, pointing at the files under root. */
@@ -98,7 +110,7 @@ export const runClaude: Run = args =>
   });
 
 export function mcpArgs(root: string): string[] {
-  return ['mcp', 'add', '--scope', 'user', 'fredo', '--', 'node', '--experimental-strip-types', '--no-warnings', join(root, 'packages', 'mcp', 'src', 'main.ts')];
+  return ['mcp', 'add', '--scope', 'user', 'fredo', '--', 'node', ...entry(root, 'mcp', 'main')];
 }
 
 /** Registers Fredo's MCP server for every project, replacing an earlier one. */

@@ -8,9 +8,13 @@
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "node build.mjs"
   },
   "dependencies": {
     "@fredo/hub": "0.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

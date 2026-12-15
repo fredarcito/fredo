@@ -101,3 +101,18 @@ describe('setup, status and uninstall', () => {
     await expect(setup({ root: dir, settings: join(dir, 's.json'), run, log: () => {} })).rejects.toThrow(/nope/);
   });
 });
+
+it('migrates linked hooks to installed JavaScript and removes either form', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'usefredo build-'));
+  for (const file of ['mcp/src/main', 'hooks/src/permission-request', 'hooks/src/notify', 'hooks/src/withdraw']) {
+    await mkdir(join(dir, 'packages', file, '..'), { recursive: true });
+    await writeFile(join(dir, 'packages', file + '.js'), '');
+  }
+  const installed = addHooks(addHooks(theirs, ROOT), dir);
+  expect(hasHooks(installed)).toBe(true);
+  expect(JSON.stringify(installed)).not.toContain('strip-types');
+  expect(JSON.stringify(installed)).toContain('permission-request.js');
+  expect(mcpArgs(dir).slice(-2)).toEqual(['node', join(dir, 'packages/mcp/src/main.js')]);
+  expect(removeHooks(installed)).toEqual(theirs);
+  expect(addHooks(installed, ROOT)).toEqual(addHooks(theirs, ROOT));
+});
