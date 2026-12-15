@@ -58,7 +58,7 @@ static NSColor *rgbColor(uint32_t c) {
     return [NSColor colorWithSRGBRed:(c >> 16 & 255) / 255. green:(c >> 8 & 255) / 255. blue:(c & 255) / 255. alpha:1];
 }
 // The composer's text over the pill of its "field" text, in view points (404 × 404).
-constexpr CGFloat fieldWidth = 236, fieldHeight = 22, fieldX = 202 - fieldWidth / 2, fieldY = 150;
+constexpr CGFloat fieldWidth = 240, fieldHeight = 66, fieldX = 202 - fieldWidth / 2, fieldY = 128;
 
 static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NSDictionary *)) {
     const char *port = std::getenv("FREDO_PORT");
@@ -173,23 +173,26 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
 - (void)openComposer:(BOOL)reply {
     if (robot->reading() || field || waiting) return;
     replying = reply;
-    const char *json = reply
-        ? R"({"root":"r","elements":{"r":{"type":"center","children":["a","b"]},"a":{"type":"title","props":{"text":"Responder"}},"b":{"type":"text","props":{"text":" ","field":true}}}})"
-        : R"({"root":"r","elements":{"r":{"type":"center","children":["a","b"]},"a":{"type":"title","props":{"text":"Preguntale a Fredo"}},"b":{"type":"text","props":{"text":" ","field":true}}}})";
+    // No title: the eyes and a text area; the placeholder says what to do.
+    const char *json = R"({"root":"r","elements":{"r":{"type":"center","children":["b"]},"b":{"type":"text","props":{"text":" ","field":true,"rows":3}}}})";
     if (!composer.load(json, 0)) return;
     ui->showView(composer);
     // Only the text and the caret: the pill under it is the shared view's (a "field" text).
     field = [[NSTextField alloc] initWithFrame:NSMakeRect(fieldX, fieldY, fieldWidth, fieldHeight)];
     field.font = [NSFont systemFontOfSize:17];
-    field.placeholderAttributedString = [[NSAttributedString alloc] initWithString:reply ? @"Escribí tu respuesta…" : @"Escribí tu pregunta…"
+    field.placeholderAttributedString = [[NSAttributedString alloc] initWithString:reply ? @"Respondele a Claude…" : @"Preguntale a Fredo…"
         attributes:@{NSForegroundColorAttributeName: rgbColor(0x9eb1c9), NSFontAttributeName: field.font}];
     field.textColor = rgbColor(0xf3f8ff);
     field.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     field.bordered = NO;
     field.bezeled = NO;
     field.drawsBackground = NO;
-    field.usesSingleLineMode = YES;
-    field.cell.scrollable = YES;
+    // A text area: lines wrap; Return sends, Option-Return adds a line.
+    field.usesSingleLineMode = NO;
+    field.cell.wraps = YES;
+    field.cell.scrollable = NO;
+    field.cell.lineBreakMode = NSLineBreakByWordWrapping;
+    field.maximumNumberOfLines = 0;
     field.focusRingType = NSFocusRingTypeNone;
     field.target = self;
     field.action = @selector(submitQuestion:);

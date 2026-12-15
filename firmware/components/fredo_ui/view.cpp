@@ -149,6 +149,22 @@ struct Painter {
              j < std::min(Ui::size, int((y + radius) * k + .5f)); ++j)
             std::fill(r.data + j * Ui::size + left, r.data + j * Ui::size + right, solid);
     }
+    // A rounded rectangle (a pill when the radius is half the height).
+    void box(float x, float y, float w, float h, float radius, Color c) {
+        radius = std::min(radius, h / 2);
+        const float x0 = x - w / 2, x1 = x + w / 2, y0 = y - h / 2, y1 = y + h / 2;
+        for (float cx : {x0 + radius, x1 - radius})
+            for (float cy : {y0 + radius, y1 - radius})
+                r.circle(cx, cy, radius, ink(c));
+        const auto solid = pack(ink(c));
+        auto fill = [&](float a, float b, float t, float d) {
+            const int l = std::clamp(int(a * k + .5f), 0, Ui::size), rr = std::clamp(int(b * k + .5f), 0, Ui::size);
+            for (int j = std::max(0, int(t * k + .5f)); j < std::min(Ui::size, int(d * k + .5f)); ++j)
+                std::fill(r.data + j * Ui::size + l, r.data + j * Ui::size + rr, solid);
+        };
+        fill(x0 + radius, x1 - radius, y0, y1);
+        fill(x0, x1, y0 + radius, y1 - radius);
+    }
     // Draws s in up to `lines` lines, cut with "...". With `more`, a cut text ends with
     // "… more" in the accent color instead. Returns whether the text was cut.
     bool text(const char *s, float x, float y, float width, Color color = white, int size = 22,
@@ -329,7 +345,7 @@ struct View::Impl {
             node.height = 28;
         // A host's text field (the Mac pet's composer): only the pill; the host types over it.
         if (type == Text && flag(p, "field"))
-            node.height = 40;
+            node.height = 40 + 24 * std::clamp(int(num(p, "rows")) - 1, 0, 4);
         if (type == Buttons || type == Checklist || type == Timeline || type == Carousel || type == Panel) {
             if (n < 1 || n > (type == Carousel ? 8 : 3))
                 return -1;
@@ -533,8 +549,8 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         if (node.type == Text && flag(p, "field")) {
             // A thin rim in the head's cyan, then the dark track: the host draws the text.
             const float width = std::min(w, 272.f);
-            g.pill(x, y, width + 3, node.height + 3, mix(track, cyan, .35f));
-            g.pill(x, y, width, node.height, track);
+            g.box(x, y, width + 3, node.height + 3, 18, mix(track, cyan, .35f));
+            g.box(x, y, width, node.height, 17, track);
             break;
         }
         if (*str(p, "more")) {
