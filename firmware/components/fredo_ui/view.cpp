@@ -401,6 +401,9 @@ struct View::Impl {
         if (type == Number) {
             node.height = eq(str(p, "size"), "sm") ? 36 : eq(str(p, "size"), "md") ? 51 : 70;
             skyVisible |= node.height >= 60 && *str(p, "sky");
+            // The sky art reaches 42 above the value (the sun) and 60 below (the hills):
+            // reserve all of it so the next element starts below the hills.
+            if (node.height >= 60 && *str(p, "sky")) node.height = 104;
         }
         if (type == Icon || type == Monogram)
             node.height = eq(str(p, "size"), "sm") ? 28 : eq(str(p, "size"), "lg") ? 62 : 44;
@@ -667,7 +670,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         fmt(node.value, integer(p, "decimals", 6), !get(p, "decimals").IsNumber());
         const char *sky = str(p, "sky");
         if (*sky && w >= 190 && h >= 60) {
-            skyNumber(g, x, y, w, sky, buf, std::abs(x-202) < 1);
+            skyNumber(g, x, y - 9, w, sky, buf, std::abs(x-202) < 1); // centers the art in its 104
         } else label(buf, y, white, h < 40 ? 34 : h < 60 ? 48 : 68);
         break;
     }
