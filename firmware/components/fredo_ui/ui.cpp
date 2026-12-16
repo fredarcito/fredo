@@ -83,12 +83,12 @@ const char *Ui::expressionName(int i) {
 }
 static Point slot(int i, float offset, int total, bool floating) {
     const int cols = std::min(3, total - i / 3 * 3);
-    const float y = (floating ? 210 : 202) + (i / 3 - 1) * step - offset;
+    const float y = (floating ? 213 : 202) + (i / 3 - 1) * step - offset;
     return {(floating ? 202.f : 214.f) + (i % 3 - (cols - 1) * .5f) * 96, y};
 }
 // Touch, keyboard and the eyes use the same grid, including partial rows.
 static float slotScale(float y, bool floating) {
-    const float distance = std::abs(y - (floating ? 210 : 202));
+    const float distance = std::abs(y - (floating ? 213 : 202));
     return smooth((step * 1.5f - distance) / (step * .5f));
 }
 
@@ -117,7 +117,7 @@ void Ui::mount(lv_obj_t *parent, Pixel (&buf)[pixels], uint32_t now) {
     lv_obj_center(canvas_);
     lv_obj_remove_flag(canvas_, LV_OBJ_FLAG_SCROLLABLE);
     now_ = last_ = started_ = idle_ = now;
-    scrolled_ = now - 1500;
+    pointerAt_ = scrolled_ = now - 1500;
     update(now);
 }
 void Ui::play(int index) {
@@ -349,9 +349,11 @@ void Ui::pointerDown(int x, int y) {
 }
 void Ui::pointerMove(int x, int y) {
     float px = x / k, py = y / k;
-    if (screen_ == Screen::Face && !sleeping_) {
-        aimX_ = std::clamp((px - 202) / 150, -1.f, 1.f);
-        aimY_ = std::clamp((py - 188) / 150, -1.f, 1.f);
+    if (screen_ == Screen::Face && !sleeping_ && !thinking_ && !looking_) {
+        pointerAt_ = now_;
+        const float half = adaptive() ? 70 : 150;
+        aimX_ = std::clamp((px - 202) / half, -1.f, 1.f);
+        aimY_ = std::clamp((py - (adaptive() ? 202 : 188)) / half, -1.f, 1.f);
     }
     if (!down_)
         return;
@@ -437,6 +439,11 @@ void Ui::scroll(float delta) {
 bool Ui::update(uint32_t now) {
     now_ = now;
     applyThinking();
+    // Ease back to a sidelong glance after the pointer leaves the face.
+    if (screen_ == Screen::Face && !thinking_ && !looking_ && now - pointerAt_ > 650) {
+        aimX_ = mood_ ? 0.f : 1.f;
+        aimY_ = 0;
+    }
     const auto elapsed = now - last_;
     // A clip may already have ended while its eyes and lighting still return to neutral.
     const bool settling = previous_ != mood_ && now - started_ < 260;
@@ -538,7 +545,7 @@ bool Ui::update(uint32_t now) {
                                         (screen_ == Screen::App && orbit_ == 1 && now - paged_ > 500));
 #ifdef FREDO_FLOATING
     if (adaptive_) {
-        float w=350, h=screen_==Screen::Menu ? 322 : 300;
+        float w=350, h=screen_==Screen::Menu ? 338 : 300;
         if (view_) view_->measure(w,h);
         if (robot_ && view_==&robot_->content && !view_->expanded() &&
             (robot_->mode=="focus" || robot_->mode=="record")) w=248;
@@ -548,6 +555,22 @@ bool Ui::update(uint32_t now) {
     draw(!adaptive() && stable && settled_ && (!view_ || !view_->redraw(now)));
     settled_ = stable;
     return true;
+}
+
+// A tapered quadratic stroke. One coverage pass keeps the tips soft even at 466 px.
+static void eyebrow(Raster &r, Point pos, float scale, float lift, float close, float opacity) {
+    const float unit = scale * k;
+    const float cx = pos.x * k, cy = pos.y * k - (31 + 16*lift - 3*close) * unit;
+    const float width = (20 + 3*lift) * unit;
+    for (int i = int(cx-width); i <= cx+width; ++i) {
+        const float u = (i-cx)/width;
+        if (std::abs(u) >= 1) continue;
+        const float arc = 1 - u*u;
+        const float center = cy + ((4 - 6*lift)*u - (4 + 5*lift)*arc) * unit;
+        const float radius = 3.7f * unit * std::sqrt(arc);
+        for (int j = int(center-radius); j <= center+radius+1; ++j)
+            r.pixel(i, j, paper, opacity * sat(radius + .5f - std::abs(j-center)));
+    }
 }
 
 static void eye(Raster &r, float x, float y, float w, float h, float radius, float gx, float gy,
@@ -793,7 +816,7 @@ static void crest(Raster &r, float x, float top, float span, float reveal, float
 template <typename Features>
 static void drawFace(Raster &r, const Expression &e, const Expression &prev, Mood mood, Pose pose, float t,
                      float phase, float m, float angle, float pull, float gazeX, float gazeY, float blink,
-                     float reaction, float clockWink, Color accent, float blush, const Features &start, Features &face) {
+                     float reaction, float clockWink, float menuSpread, Color accent, float blush, const Features &start, Features &face) {
     const float breath = std::sin(phase) * (r.layout ? .25f : 1.f);
     float progress = smooth(t / 260);
     float s = lerp(1.f + .012f * breath, .18f, m);
@@ -1001,9 +1024,13 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     const float amount = std::abs(face.emblem);
     const float unfold = smooth((amount - .43f) / .57f);
     float lookX = gazeX * 14, lookY = gazeY * 16;
-    // Resting gaze yields to the pointer and to expressive motion.
-    if (mood == Mood::neutral)
-        lookX += 16 * relief * (1 - sat(std::abs(gazeX) + std::abs(gazeY)));
+    // As the gaze crosses the face, transfer the raised brow to the leading eye.
+    if (mood == Mood::neutral) {
+        lookX += 2 * gazeX * relief;
+        lookY += 4 * relief;
+    }
+    const bool expressive = mood == Mood::neutral || mood == Mood::smug || mood == Mood::peek;
+    face.brow = from(start.brow, expressive ? 1.f : 0.f);
     if (mood == Mood::suspicious) {
         lookX = lerp(lookX, -16 + 31 * smooth((t - 990) / 240), pulse(0, 340, 1770, 2280));
         lookY = 2;
@@ -1038,10 +1065,15 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         const auto a = prev.eyes[i], b = e.eyes[i];
         auto pos = local(lerp(a.x, b.x, progress) - 202, lerp(a.y, b.y, progress) - 188);
         const float side = i ? 1.f : -1.f;
+        pos.x += side * menuSpread;
         face.closed[i] = from(start.closed[i], std::max(shut, i ? wink : 0.f));
         const float closed = std::max({blink, face.closed[i], reaction, smooth(amount / .43f)});
         float lid = 0, slope = 0;
-        if (mood == Mood::angry) {
+        const float lift = mood == Mood::smug ? float(i) : smooth(.5f + side * face.gx / 28);
+        if (mood == Mood::neutral) {
+            lid = lerp(.265f, .085f, lift) * relief;
+            slope = lerp(.12f, -.075f, lift) * relief;
+        } else if (mood == Mood::angry) {
             lid = .38f;
             slope = -.32f * side;
         } else if (mood == Mood::worried) {
@@ -1071,6 +1103,9 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
             const float w = lerp(a.w, b.w, progress) * s * (1 - .21f * relief);
             const float h = lerp(a.h, b.h, progress) * s * (1 - .22f * relief);
             const float lidWeight = 1 - smooth(closed);
+            const float brow = face.brow * relief * (1 - amount);
+            if (brow > .01f)
+                eyebrow(r, pos, s, lift, closed, brow);
             eye(r, pos.x, pos.y, w, h, lerp(a.r, b.r, progress) * s * (1 - .27f * relief),
                 face.gx * s,
                 lerp(face.gy, face.gy * .56f + 1, relief) * s, closed,
@@ -1305,7 +1340,7 @@ void Ui::draw(bool staticContent) {
         features_.glint = 1 - gearsIn();
         features_.badge = robot_ && robot_->badgeOutside();
         drawFace(r, expressions[mood_], expressions[previous_], Mood(mood_), pose_, now_ - started_,
-                 (now_ % 8000) * pi / 4000, m, o * pi / 2 - .082f * wave, pull_, gazeX_, gazeY_, blink * (1-wink), react, wink, accent,
+                 (now_ % 8000) * pi / 4000, m, o * pi / 2 - .082f * wave, pull_, gazeX_, gazeY_, blink * (1-wink), react, wink, 2.2f * smooth(m) * (1 - smooth(o)), accent,
                  blush_, startFeatures_, features_);
     };
     if (r.layout) face();

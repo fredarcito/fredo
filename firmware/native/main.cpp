@@ -591,6 +591,22 @@ static void testPet(bool capture) {
     auto send = [&](const std::string &json) { check(robot.handle(json, ticks), "pet command"); };
     settle("idle");
     check(frame.width == 140 && frame.height == 140, "pet resting size");
+    // The highest ivory stroke on each side is the corresponding eyebrow.
+    auto browTop = [](int side) {
+        for (int y = 0; y < size/2; ++y)
+            for (int x = 14; x < 62; ++x)
+                if (panel[y*size + size/2 + side*x] == fredo::pack(fredo::paper)) return y;
+        return size;
+    };
+    check(browTop(1) + 9 < browTop(-1), "idle glance lifts the right brow");
+    ui.pointerMove(int(138 * fredo::k), size/2);
+    for (int i = 0; i < 72; ++i) {
+        render(ticks + 17);
+        if (capture && i % 2 == 0)
+            snapshot(("glance-" + std::to_string(100 + i)).c_str());
+        if (i == 24) check(browTop(-1) + 9 < browTop(1), "brows follow the pointer");
+    }
+    check(browTop(1) + 9 < browTop(-1), "resting glance returns");
     for (int i = 0; i < 60; ++i) {
         render(ticks + 1000);
         check(ui.expression() == 0, "quiet desktop idle");

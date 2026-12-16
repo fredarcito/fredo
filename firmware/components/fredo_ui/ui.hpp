@@ -70,11 +70,11 @@ class Ui {
     Pixel *buffer_ = nullptr;
     Screen screen_ = Screen::Face;
     uint32_t now_ = 0, last_ = 0, started_ = 0, idle_ = 0, pressed_ = 0, moved_ = 0, scrolled_ = 0,
-             paged_ = 0;
+             paged_ = 0, pointerAt_ = 0;
     int mood_ = 0, previous_ = 0, selected_ = 0, oldApp_ = 0, direction_ = 0, cycle_ = 0;
     struct Features {
         float closed[2]{}, lid[2]{}, slope[2]{};
-        float bend = -.28f, emblem = 0, gx = 0, gy = 0;
+        float brow = 0, bend = -.28f, emblem = 0, gx = 0, gy = 0;
         float mouthW = 0, mouthH = 0;
         float scale = 1, cx = 202, cy = 188; // the head's center and scale, for the gears
         float glint = 1;                      // the head's glint gives way to the gears

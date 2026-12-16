@@ -283,6 +283,8 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
         const auto p = localPoint(self.window.mouseLocationOutsideOfEventStream, scale);
         BOOL inside =
             NSPointInRect(p, NSMakeRect(0, 0, side, side)) && alpha[int(p.y) * side + int(p.x)] > 24;
+        if (inside && ui->screen() == fredo::Ui::Screen::Face)
+            ui->pointerMove(p.x, p.y);
         if (self.window.ignoresMouseEvents == inside)
             self.window.ignoresMouseEvents = !inside;
     }
