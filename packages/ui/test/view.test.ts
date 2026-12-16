@@ -197,3 +197,16 @@ describe('native component limits', () => {
     expect(validateView({root:'a', elements:{a:qr}}).ok).toBe(true);
   });
 });
+
+it('supports up to 24 rows in an explicitly scrollable list', () => {
+  const page = (n: number, type = 'row') => {
+    const children = Array.from({length:n}, (_, i) => 'r'+i);
+    return validateView({root:'l', elements:{
+      l:{type:'list',props:{scrollable:true},children},
+      ...Object.fromEntries(children.map(k => [k,{type,props:{title:k,detail:'Details',text:k}}])),
+    }});
+  };
+  expect(page(24).ok).toBe(true);
+  expect(page(25).ok).toBe(false);
+  expect(page(4,'text').ok).toBe(false);
+});

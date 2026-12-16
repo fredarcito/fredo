@@ -103,7 +103,8 @@ struct Node {
     const char *key = nullptr;
     const Json *props = nullptr;
     Kind type = Stack;
-    int n = 0, child[8]{};
+    int n = 0;
+    uint8_t child[24]{}; // Indices into nodes[32]. Fits in the old eight-int allocation.
     float height = 0;
     bool alignStart = false, cut = false;
     Box box{};
@@ -140,6 +141,7 @@ struct Painter {
     lv_obj_t *canvas;
     float alpha, progress;
     uint32_t now;
+    float clipTop = 0, clipBottom = 404;
     Color ink(Color c) { return mix(0, c, alpha); }
     void pill(float x, float y, float w, float h, Color c) {
         if (w < h || h < 1)
@@ -234,6 +236,8 @@ struct Painter {
         d.flag = cutFlags;
         const int left = int((x - width / 2) * k), top = int(y * k) - dim.y / 2;
         lv_area_t area{left, top, left + limit - 1, top + dim.y - 1};
+        layer._clip_area.y1 = int(clipTop * k);
+        layer._clip_area.y2 = int(clipBottom * k) - 1;
         lv_draw_label(&layer, &d, &area);
         lv_canvas_finish_layer(canvas, &layer);
         return cut;
@@ -286,6 +290,10 @@ struct View::Impl {
     uint8_t qr[2][qrBytes]{};
     uint32_t start = 0, last = 0;
     bool dirty = true;
+    Node *list = nullptr;
+    float target = 0, limit = 0, lastY = 0, velocity = 0;
+    uint32_t moved = 0;
+    bool tracking = false, dragging = false;
     int add(const char *id, int depth) {
         if (used >= 32 || depth > 4 || !*id)
             return -1;
@@ -308,11 +316,12 @@ struct View::Impl {
         node.props = &p;
         node.n = count(children);
         node.height = heights[type];
-        node.value = num(p, "value");
+        node.value = type == List ? 0 : num(p, "value");
         const auto &items = get(p, "items");
         const int n = count(items);
         if (type <= List) {
-            if (node.n < 1 || node.n > (type == List ? 3 : type == Ring ? 8 : 6))
+            const bool scrollable = type == List && flag(p, "scrollable");
+            if (node.n < 1 || node.n > (scrollable ? 24 : type == List ? 3 : type == Ring ? 8 : 6))
                 return -1;
             bool horizontal = type == Stack && eq(str(p, "direction"), "row");
             for (int i = 0; i < node.n; i++) {
@@ -322,14 +331,23 @@ struct View::Impl {
                 int child = add(key.GetString(), depth + 1);
                 if (child < 0)
                     return -1;
-                node.child[i] = child;
+                if (scrollable && nodes[child].type != Row)
+                    return -1;
+                node.child[i] = uint8_t(child);
+                if (scrollable) nodes[child].height = 58;
+
                 if (!horizontal && type != Ring && !eq(str(p, "align"), "center"))
                     nodes[child].alignStart = true;
                 if (type == Ring && nodes[child].height > 76)
                     return -1;
-                if (type != Ring)
+                if (type != Ring && (!scrollable || i < 3))
                     node.height = horizontal ? std::max(node.height, nodes[child].height)
                                              : node.height + nodes[child].height + (i ? gap(p) : 0);
+            }
+            if (scrollable && node.n > 3) {
+                if (list) return -1;
+                list = &node;
+                limit = (58 + gap(p)) * (node.n - 3);
             }
         } else if (node.n)
             return -1;
@@ -479,9 +497,13 @@ const char *View::cutText(const char *key) const {
     }
     return nullptr;
 }
+bool View::scrolling() const {
+    return impl && !open_ && impl->list && impl->target != impl->list->value;
+}
 bool View::redraw(uint32_t now) const {
     if (!impl)
         return false;
+    if (scrolling()) return true;
     if (impl->dirty || panelDirty_ || now - impl->start < 480 || impl->last - impl->start < 480)
         return true;
     for (int i = 0; i < impl->used; i++) {
@@ -526,19 +548,42 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     case List: {
         bool row = node.type == Stack && eq(str(p, "direction"), "row");
         float space = gap(p), each = (w - space * (node.n - 1)) / node.n, top = y - h / 2;
+        const bool scrolling = &node == list;
+        if (scrolling) {
+            const float thumb = h * 3 / node.n, bx = x + w / 2 - 4;
+            const float at = top + (h - thumb) * val / limit;
+            g.line(bx, top, bx, top + h, 1, track);
+            g.line(bx, at, bx, at + thumb, 1.6f, cyan);
+            g.clipTop = top;
+            g.clipBottom = top + h;
+            top -= val;
+        }
         for (int j = 0; j < node.n; j++) {
             int id2 = node.child[j];
             float ch = nodes[id2].height;
+            if (scrolling && (top + ch <= g.clipTop || top >= g.clipBottom)) {
+                nodes[id2].box = {};
+                top += ch + space;
+                continue;
+            }
             float cy = row ? y : top + ch / 2;
             const float safe =
                 2 * std::sqrt(std::max(0.f, 194 * 194 - std::pow(std::abs(cy - 202) + ch / 2, 2.f)));
             float cw = row ? each : g.r.layout ? w : std::min(w, std::max(158.f, safe));
             float cx = row ? x - w / 2 + each / 2 + j * (each + space) : x;
-            if (node.type == List && j)
+            if (scrolling) cw = w - 16;
+            if (node.type == List && j && top - space / 2 > g.clipTop)
                 g.line(x - cw * .4f, top - space / 2, x + cw * .4f, top - space / 2, .65f, track);
             paint(g, id2, {cx, cy, cw, ch});
+            if (scrolling) {
+                auto &hit = nodes[id2].box;
+                const float y0 = std::max(g.clipTop, top), y1 = std::min(g.clipBottom, top + ch);
+                hit.y = (y0 + y1) / 2;
+                hit.h = y1 - y0;
+            }
             top += ch + space;
         }
+        if (scrolling) { g.clipTop = 0; g.clipBottom = 404; }
         break;
     }
     case Ring: {
@@ -657,10 +702,11 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         float start = x - w / 2 + 7;
         const char *name = str(p, "icon"), *mono = str(p, "monogram");
         if (*name || *mono) {
-            g.dot(start + 19, y, 17, track);
-            if (*name)
+            const bool showIcon = y - 17 >= g.clipTop && y + 17 <= g.clipBottom;
+            if (showIcon) g.dot(start + 19, y, 17, track);
+            if (*name && showIcon)
                 g.icon(name, start + 19, y, 22, accent);
-            else
+            else if (showIcon)
                 g.text(mono, start + 19, y, 38, accent);
             start += 49;
         }
@@ -680,7 +726,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
                    flag(p, "expand");
         if (*sub)
             g.text(sub, start + span / 2, y + 12, span, grey, 22, LV_TEXT_ALIGN_LEFT);
-        if (flag(p, "unread"))
+        if (flag(p, "unread") && y >= g.clipTop && y <= g.clipBottom)
             g.dot(x - w / 2, y, 3, mint);
         break;
     }
@@ -977,6 +1023,11 @@ void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
         return;
     auto &v = *impl;
     const float t = smooth((now - v.start) / 400.f);
+    if (v.list && !open_ && !v.tracking) {
+        auto &offset = v.list->value;
+        offset += (v.target - offset) * (1 - std::exp(-float(now - v.last) / 64));
+        if (std::abs(offset - v.target) < .1) offset = v.target;
+    }
     Painter g{r, canvas, opacity, t, now};
     // The open panel stands alone: texts under it would peek out at its sides.
     if (r.layout && !open_) {
@@ -1028,8 +1079,11 @@ void View::collapse() {
         impl->dirty = true;
 }
 void View::scroll(float delta) {
-    if (!open_)
+    if (!open_) {
+        if (impl && impl->list)
+            impl->target = std::clamp(impl->target + delta, 0.f, impl->limit);
         return;
+    }
     float next = std::clamp(scroll_ + delta, 0.f, maxScroll_);
     if (next != scroll_) {
         scroll_ = next;
@@ -1103,12 +1157,20 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
         return true;
     }
     if (event == Touch::Down) {
+        v.tracking = v.list && v.list->box.contains(x,y);
+        if (v.tracking) {
+            v.target = float(v.list->value);
+            v.dragging = false;
+            v.lastY = y;
+            v.velocity = 0;
+            v.moved = now;
+        }
         v.pressX = x;
         v.pressY = y;
         v.held = -1;
         for (int i = v.used - 1; i >= 0; --i) {
             auto &n = v.nodes[i];
-            if (!n.box.contains(x, y))
+            if (n.box.w <= 0 || !n.box.contains(x, y))
                 continue;
             switch (n.type) {
             case Buttons:
@@ -1122,11 +1184,15 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
             case Carousel:
                 v.held = i;
                 break;
+            case List:
+                if (n.n <= 3) continue;
+                v.held = i;
+                break;
             case Label:
             case Text:
             case Title:
             case Row:
-                if (!n.cut && !flag(*n.props, "press") && !*str(*n.props, "more"))
+                if (!n.cut && !(n.type == Row && *str(*n.props, "detail")) && !flag(*n.props, "press") && !*str(*n.props, "more"))
                     continue;
                 v.held = i;
                 break;
@@ -1134,6 +1200,22 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
                 continue;
             }
             break;
+        }
+    }
+    if (v.tracking && event != Touch::Down) {
+        v.dragging |= std::abs(y - v.pressY) > 7;
+        if (event == Touch::Up) v.tracking = false;
+        if (v.dragging) {
+            const float dy = v.lastY - y;
+            const float dt = std::max(8.f, float(now - v.moved));
+            if (dy || dt > 70) v.velocity = std::clamp(dy / dt, -2.f, 2.f);
+            v.list->value = v.target = std::clamp(v.target + dy, 0.f, v.limit);
+            v.lastY = y;
+            v.moved = now;
+            if (!v.tracking) v.target = std::clamp(v.target + v.velocity * 92, 0.f, v.limit);
+            v.held = -1;
+            v.dirty = true;
+            return true;
         }
     }
     if (v.held < 0)
@@ -1215,6 +1297,10 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
     case Text:
     case Title:
     case Row:
+        if (n.type == Row && *str(p, "detail")) {
+            expand(str(p, "detail"));
+            return true;
+        }
         break;
     default:
         return false;

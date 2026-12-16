@@ -32,6 +32,7 @@ class View {
     void collapse();
     bool expanded() const { return open_; }
     void scroll(float delta);
+    bool scrolling() const;
     using Callback = void (*)(const char *key, int index, double value, void *context);
     Callback onChange = nullptr;
     void *context = nullptr;

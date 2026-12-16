@@ -404,7 +404,7 @@ void Ui::pointerUp(int x, int y) {
 }
 void Ui::scroll(float delta) {
     // Same direction as the menu: the host's sign already follows the trackpad.
-    if (view_ && view_->expanded()) {
+    if (view_) {
         view_->scroll(delta * .5f);
         return;
     }
@@ -423,7 +423,7 @@ bool Ui::update(uint32_t now) {
     const auto elapsed = now - last_;
     // A clip may already have ended while its eyes and lighting still return to neutral.
     const bool settling = previous_ != mood_ && now - started_ < 260;
-    bool active = settling || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
+    bool active = settling || (view_ && view_->scrolling()) || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
                   orbit_ != (screen_ == Screen::App ? 1 : 0) || std::abs(target_ - offset_) > .05f ||
                   down_ || now - scrolled_ < 800 || now - paged_ < 660 || mood_ || attending_ || thinking_ ||
                   std::abs(gazeX_ - aimX_) + std::abs(gazeY_ - aimY_) > .02f;

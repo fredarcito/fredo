@@ -335,6 +335,29 @@ static void test(bool capture, bool review) {
         "custom row");
     step(600);
     shot("custom-row");
+    check(live.load(R"({"root":"l","elements":{
+        "l":{"type":"list","props":{"scrollable":true},"children":["a","b","c","d"]},
+        "a":{"type":"row","props":{"title":"A"}},"b":{"type":"row","props":{"title":"B"}},
+        "c":{"type":"row","props":{"title":"C"}},
+        "d":{"type":"row","props":{"title":"D","detail":"Full title"}}}})", ticks), "scrollable list");
+    step(600);
+    auto press = [&](int x, int y) {
+        ui.pointerDown(x, y);
+        ui.pointerUp(x, y);
+        step(80);
+    };
+    ui.pointerDown(230, 280);
+    ui.pointerMove(230, 194);
+    ui.pointerUp(230, 194);
+    step(500);
+    check(live.value("l") == 67, "scroll clamps to last row");
+    press(230, 315);
+    check(live.expanded(), "row opens full detail");
+    press(230, 160);
+    check(!live.expanded() && live.value("l") == 67, "return at same offset");
+    ui.scroll(-240);
+    step(600);
+    check(live.value("l") == 0, "wheel returns to top");
     // A text longer than the drawing buffer still ends with "Ver más" (agent answers, 8 lines).
     std::string answer;
     for (int i = 0; i < 14; ++i)

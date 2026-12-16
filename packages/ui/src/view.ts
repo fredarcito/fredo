@@ -89,6 +89,7 @@ export function validateView(input: unknown): ViewResult {
   const count = Object.keys(view.elements).length;
   if (count > LIMITS.elements) issues.push({ path: ['elements'], message: `Too many elements (${count}); at most ${LIMITS.elements}.` });
 
+  let scrolling = false;
   for (const [key, el] of Object.entries(view.elements)) {
     const at = ['elements', key, 'children'];
     const n = el.children.length;
@@ -97,7 +98,14 @@ export function validateView(input: unknown): ViewResult {
       continue;
     }
     if (n === 0) issues.push({ path: at, message: `Layout "${el.type}" needs at least one child.` });
-    const max =
+    const scrollable = el.type === 'list' && el.props.scrollable === true;
+    if (scrollable && el.children.some(k => view.elements[k]?.type !== 'row'))
+      issues.push({ path: at, message: 'A scrollable list can only contain rows.' });
+    if (scrollable && n > LIMITS.listRows) {
+      if (scrolling) issues.push({ path: at, message: 'Only one scrolling list per view.' });
+      scrolling = true;
+    }
+    const max = scrollable ? LIMITS.scrollRows :
       el.type === 'ring' ? LIMITS.ringChildren : el.type === 'list' ? LIMITS.listRows : LIMITS.stackChildren;
     if (n > max) issues.push({ path: at, message: `"${el.type}" fits at most ${max} children (has ${n}).` });
   }

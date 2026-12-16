@@ -66,7 +66,7 @@ export const PROPS = {
   ring: z.object({
     hub: z.boolean().optional().describe('When true, the first child sits in the middle and the rest go around the edge.'),
   }),
-  list: z.object({}),
+  list: z.object({ scrollable: z.boolean().optional() }),
   // ── Components ─────────────────────────────────────────────────────────────
   title: z.object({ text: line(60) }),
   label: z.object({ text: line(40) }),
@@ -112,6 +112,7 @@ export const PROPS = {
   monogram: z.object({ text: z.string().min(1).max(2), size: size.optional() }),
   row: z.object({
     title: line(40),
+    detail: line(500).optional().describe("Full text shown on tapping the row."),
     subtitle: line(60).optional().describe('One line under the title.'),
     icon: iconName.optional().describe('Lucide icon on the left.'),
     monogram: z.string().min(1).max(2).optional().describe('One or two letters on the left (instead of an icon).'),
@@ -160,7 +161,7 @@ export const DESCRIPTIONS: Record<ElementType, string> = {
   stack: 'Layout. Children one after another (column or row), centered inside the round safe zone.',
   center: 'Layout. Children centered in the middle of the screen, tightly grouped. Good for one big value.',
   ring: 'Layout. Children placed around the edge of the round screen, starting at the top, clockwise.',
-  list: 'Layout. Children as rows with dividers, one line each (use row for an icon, a subtitle and a value on the right). Up to 3 rows.',
+  list: 'Layout. Children as rows with dividers, one line each (use row for an icon, a subtitle and a value on the right). Up to 3 rows, or set scrollable:true for up to 24 row children with vertical scrolling.',
   title: 'Main text. One line; longer text ends in "…".',
   label: 'Small caption above or below a value. One line.',
   text: 'Secondary text. Up to two lines (or `lines`); longer text ends in "…" (or "… Ver más" with expand).',
@@ -197,6 +198,7 @@ export const LIMITS = {
   depth: 4,
   ringChildren: 8,
   listRows: 3,
+  scrollRows: 24,
   stackChildren: 6,
 } as const;
 
@@ -269,7 +271,7 @@ const promptTemplate: PromptTemplate = ({ catalog: data, formatZodType, options 
     '',
     'RULES:',
     ...[...RULES, ...(options.customRules ?? [])].map(r => `- ${r}`),
-    `- At most ${LIMITS.elements} elements, ${LIMITS.depth} levels deep, ${LIMITS.stackChildren} children per stack or center, ${LIMITS.ringChildren} around a ring, ${LIMITS.listRows} rows in a list.`,
+    `- At most ${LIMITS.elements} elements, ${LIMITS.depth} levels deep, ${LIMITS.stackChildren} children per stack or center, ${LIMITS.ringChildren} around a ring, ${LIMITS.listRows} rows in a list (or ${LIMITS.scrollRows} with scrollable:true).`,
     '',
     'EXAMPLE (a bitcoin price app):',
     JSON.stringify(EXAMPLE),
