@@ -641,6 +641,16 @@ static void testPet(bool capture) {
     check(Ui::idleMove(move), "an idle move from motion.idle");
     for (int i = 0; i < 80 && ui.expression() != 0; ++i) render(ticks + 100);
     check(ui.expression() == Ui::idleBack(), "idle move goes back, without dozing");
+    // Left alone for sleepAfterMs it falls asleep (sleepy → yawn → doze); a tap wakes it.
+    while (!ui.asleep() && ticks - rested < Ui::sleepAfterMs() + 20000) render(ticks + 100);
+    check(ui.asleep() && ticks - rested > Ui::sleepAfterMs(), "falls asleep when left alone");
+    ui.pointerMove(int(138 * fredo::k), size/2);
+    render(ticks + 100);
+    check(ui.asleep(), "hovering does not wake it");
+    ui.pointerDown(size/2, size/2);
+    ui.pointerUp(size/2, size/2);
+    render(ticks + 17);
+    check(!ui.asleep() && ui.expression() == 0, "a tap wakes it");
     ui.action(Action::NextExpression);
     check(ui.expression() != 0, "desktop still reacts to input");
     ui.action(Action::Menu);

@@ -57,6 +57,8 @@ class Ui {
     static uint32_t idleMaxMs();
     static bool idleMove(int mood);
     static int idleBack();
+    static uint32_t sleepAfterMs();
+    bool asleep() const { return sleeping_; }
     static int appCount();
     static int expressionCount();
     static int duration(int i);
@@ -97,6 +99,7 @@ class Ui {
     // Life at rest (motion.idle): the next random wait, the last move and whether
     // the clip playing is one of them (a lone yawn goes back instead of dozing).
     uint32_t idleWait_ = 0, seed_ = 0x9e3779b9u;
+    uint32_t activity_ = 0; // the last touch, pointer move or message: falls asleep after sleepAfterMs
     int lastIdle_ = -1;
     bool resting_ = false;
     uint32_t random();

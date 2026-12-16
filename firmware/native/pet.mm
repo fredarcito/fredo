@@ -320,7 +320,8 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
 - (void)tapFace {
     if (ui->screen() != fredo::Ui::Screen::Face)
         return;
-    if (!robot->unread() && robot->state()!="alert") { [self askFredo]; return; }
+    // Asleep, the first tap only wakes Fredo; the next one asks as usual.
+    if (!ui->asleep() && !robot->unread() && robot->state()!="alert") { [self askFredo]; return; }
     ui->pointerDown(side / 2, side / 2);
     ui->pointerUp(side / 2, side / 2);
 }

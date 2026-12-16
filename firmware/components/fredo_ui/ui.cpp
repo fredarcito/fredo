@@ -116,7 +116,7 @@ void Ui::mount(lv_obj_t *parent, Pixel (&buf)[pixels], uint32_t now) {
     lv_canvas_set_buffer(canvas_, buf, size, size, format);
     lv_obj_center(canvas_);
     lv_obj_remove_flag(canvas_, LV_OBJ_FLAG_SCROLLABLE);
-    now_ = last_ = started_ = idle_ = now;
+    now_ = last_ = started_ = idle_ = activity_ = now;
     pointerAt_ = scrolled_ = now - 1500;
     update(now);
 }
@@ -139,6 +139,7 @@ bool Ui::idleMove(int mood) {
     return false;
 }
 int Ui::idleBack() { return int(idleMotion.back); }
+uint32_t Ui::sleepAfterMs() { return idleMotion.sleepAfterMs; }
 uint32_t Ui::random() {
     seed_ ^= seed_ << 13;
     seed_ ^= seed_ >> 17;
@@ -159,6 +160,7 @@ bool Ui::express(const char *name) {
     return false;
 }
 void Ui::attend() {
+    activity_ = now_;
     if (sleeping_)
         play(0);
     if (looking_) {
@@ -307,7 +309,7 @@ void Ui::open(int i, int dir) {
     play(0);
 }
 void Ui::action(Action a) {
-    idle_ = now_;
+    idle_ = activity_ = now_;
     dirty_ = true;
     settled_ = false;
     if (robot_ && robot_->action(a)) return;
@@ -359,7 +361,7 @@ void Ui::pointerDown(int x, int y) {
     settled_ = false;
     down_ = true;
     dragging_ = false;
-    pressed_ = moved_ = idle_ = now_;
+    pressed_ = moved_ = idle_ = activity_ = now_;
     if (view_)
         view_->touch(View::Touch::Down, x / k, y / k, now_);
     downX_ = x / k;
@@ -369,6 +371,7 @@ void Ui::pointerDown(int x, int y) {
 }
 void Ui::pointerMove(int x, int y) {
     float px = x / k, py = y / k;
+    if (!sleeping_) activity_ = now_; // hovering keeps it awake, but does not wake it
     if (screen_ == Screen::Face && !sleeping_ && !thinking_ && !looking_) {
         pointerAt_ = now_;
         const float half = adaptive() ? 70 : 150;
@@ -503,6 +506,11 @@ bool Ui::update(uint32_t now) {
     // Life at rest, the same on the board and the pet: now and then one move on the
     // plain face, at a random moment, never while something waits in the mailbox.
     if (!idleWait_) restAgain();
+    // Away from the plain face, busy or with mail, it stays awake; else it dozes off.
+    const bool calm = screen_ == Screen::Face && !thinking_ && (!robot_ || robot_->inbox.empty());
+    if (!calm) activity_ = now;
+    if (calm && !mood_ && !sleeping_ && now - activity_ > idleMotion.sleepAfterMs)
+        play(int(Mood::sleepy));
     if (screen_ == Screen::Face && !mood_ && !sleeping_ && (!robot_ || robot_->inbox.empty()) &&
         now - idle_ > idleWait_) {
         int total = 0;
