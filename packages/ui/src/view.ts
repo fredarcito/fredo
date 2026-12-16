@@ -84,6 +84,8 @@ export function validateView(input: unknown): ViewResult {
     issues.push({ path: i.elementKey ? ['elements', i.elementKey] : ['root'], message: i.message });
   }
 
+  if (Object.values(view.elements).filter(el => el.type === 'qrCode').length > 2)
+    issues.push({ path: ['elements'], message: 'At most two QR codes fit in one view.' });
   const count = Object.keys(view.elements).length;
   if (count > LIMITS.elements) issues.push({ path: ['elements'], message: `Too many elements (${count}); at most ${LIMITS.elements}.` });
 

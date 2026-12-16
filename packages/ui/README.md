@@ -1,3 +1,16 @@
 # @fredo/ui (experimental)
 
-The view catalog: the layouts (`stack`, `center`, `ring`, `list`) and components (`title`, `label`, `text`, `number`, `delta`, `sparkline`, `tag`, `buttons`, `icon`, `monogram`) an agent may compose into a view, as zod schemas on [json-render](https://json-render.dev). `validateView()` explains what is wrong so the agent can fix it; `catalogPrompt()` is what agents read. Icons are Lucide names (`"cloud-rain"`).
+The catalog exposes four layouts and 26 components through Fredo's MCP tools and
+the `fredo://catalog` and `fredo://catalog/schema.json` resources. The same Zod
+definitions validate live views and saved modules. Controls keep their state
+while the view is open. Changing a toggle or a slider does not change system settings.
+
+With the local hub and the native pet running, use `npm run demo:components`
+to play 13 native gallery examples through `fredo_view`. Pass a component name
+to leave one view open, e.g. `npm run demo:components -- slider`.
+
+- Meters and controls include `progressRing`, `gauge`, `counter`, `timer`, `toggle` and `slider`.
+- Charts include `barChart`, `donutChart` and `waveform`.
+- Other views include `calendar`, `timeline`, `carousel`, `qrCode` and `checklist`.
+
+See [the gallery](../../firmware/native/gallery) for complete JSON examples.

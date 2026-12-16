@@ -23,7 +23,8 @@ const fail = (input: unknown) => {
 };
 
 describe('catalog', () => {
-  it('has the four layouts and ten components', () => {
+  it('has the four layouts and 26 components', () => {
+    expect(COMPONENTS).toHaveLength(26);
     expect(catalog.componentNames.sort()).toEqual([...LAYOUTS, ...COMPONENTS].sort());
   });
 
@@ -172,5 +173,27 @@ describe('catalog prompt examples', () => {
     const examples = lines.flatMap((l, i) => (l.startsWith('EXAMPLE (') ? [JSON.parse(lines[i + 1]!)] : []));
     expect(examples.length).toBe(4);
     for (const e of examples) expect(validateView(e).ok).toBe(true);
+  });
+});
+
+describe('native component limits', () => {
+  it.each([
+    ['gauge', { value: 101 }], ['progressRing', { value: 5, min: 5, max: 5 }],
+    ['slider', { value: 1, step: 0 }], ['counter', { value: -1 }],
+    ['timer', { seconds: 86401 }], ['toggle', { label: 'Audio', value: 1 }],
+    ['calendar', { year: 2025, month: 2, day: 29 }],
+    ['donutChart', { values: [0, 1] }], ['barChart', { values: [1, 2], labels: ['A'] }],
+    ['timeline', { items: [] }], ['waveform', { values: Array(121).fill(1) }],
+    ['carousel', { items: Array(9).fill('Slide') }], ['checklist', { items: Array(4).fill('Task') }],
+    ['qrCode', { text: 'ñ'.repeat(54) }],
+  ])('rejects invalid %s props', (type, props) => {
+    fail({ root: 'x', elements: { x: { type, props } } });
+  });
+
+  it('limits the QR buffers per view', () => {
+    const qr = { type: 'qrCode', props: { text: 'ñ'.repeat(53) } };
+    const elements = { a: qr, b: qr, c: qr };
+    fail({ root: 'm', elements: { ...elements, m: { type: 'center', children: ['a','b','c'] } } });
+    expect(validateView({root:'a', elements:{a:qr}}).ok).toBe(true);
   });
 });

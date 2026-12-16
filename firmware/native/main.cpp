@@ -605,6 +605,12 @@ static void testPet(bool capture) {
     send(R"({"type":"inbox","items":[]})");
     settle("read");
     check(corner() == 0, "badge gone from the window shape");
+    if (capture) {
+        for (int i = 0; i < int(std::size(gallery)); ++i) {
+            send(std::string(R"({"type":"view","view":)") + gallery[i] + "}");
+            settle(("gallery-" + std::to_string(101 + i)).c_str());
+        }
+    }
     std::sort(draws.begin(), draws.end());
     printf("PASS floating render p95 %.2f ms\n", draws[draws.size() * 95 / 100]);
     ui.setAdaptive(nullptr);

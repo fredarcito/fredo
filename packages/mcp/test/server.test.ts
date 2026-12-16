@@ -1,3 +1,4 @@
+import { readdir, readFile } from 'node:fs/promises';
 import { startHub, type Hub } from '@fredo/hub';
 import { connectFakeRobot, waitFor, type FakeRobot } from '@fredo/hub/testing';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -100,6 +101,21 @@ describe('@fredo/mcp views and modules (experimental)', () => {
     expect(JSON.parse((schema.contents[0] as { text: string }).text)).toHaveProperty('properties.elements');
     const tool = (await client.listTools()).tools.find(t => t.name === 'fredo_view')!;
     expect(tool.description).toContain('EXAMPLE');
+  });
+
+  it('delivers the native gallery through the published catalog without dropping props', async () => {
+    const r = await connect();
+    const gallery = new URL('../../../firmware/native/gallery/', import.meta.url);
+    const tool = (await client.listTools()).tools.find(t => t.name === 'fredo_view')!;
+    for (const file of await readdir(gallery)) {
+      if (!file.endsWith('.json')) continue;
+      const example = JSON.parse(await readFile(new URL(file, gallery), 'utf8'));
+      for (const el of Object.values(example.elements as Record<string, {type: string}>))
+        expect(tool.description).toContain('- ' + el.type + ' {');
+      const result = await client.callTool({name: 'fredo_view', arguments: {view: example}});
+      expect(textOf(result), file).toMatch(/^Shown on Fredo/);
+      expect(await r.next(), file).toMatchObject({type: 'view', view: example});
+    }
   });
 
   it('shows a valid view', async () => {
