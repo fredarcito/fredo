@@ -101,6 +101,14 @@ lines.push('constexpr uint8_t glintDistance[68][76] = {' +
   Array.from({length:68}, (_,i) => '{'+glint.slice(i*76,i*76+76).join(',')+'}').join(',') + '};');
 const names = ['neutral', ...Object.keys(moves)];
 lines.push('enum class Mood { '+names.join(',')+' };');
+// Life at rest (motion.idle): a random wait in everyMs, then a weighted move.
+{
+  const idle = face.motion.idle, picks = Object.entries(idle.moves);
+  for (const [name] of picks) if (!moves[name]) throw new Error('motion.idle: unknown move '+name);
+  if (!names.includes(idle.back)) throw new Error('motion.idle: unknown back '+idle.back);
+  lines.push('constexpr struct { uint32_t minMs, maxMs; int count; Mood moves['+picks.length+']; int weights['+picks.length+']; Mood back; } idleMotion = {'+
+    [idle.everyMs[0], idle.everyMs[1], picks.length, '{'+picks.map(([n])=>'Mood::'+n)+'}', '{'+picks.map(([,w])=>w)+'}', 'Mood::'+idle.back]+'};');
+}
 lines.push('constexpr Expression expressions[] = {');
 for (const name of names) {
   const e = face.emotions[name] ?? face.emotions.neutral;

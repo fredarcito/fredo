@@ -128,7 +128,27 @@ void Ui::play(int index) {
     initial_ = pose_;
     startFeatures_ = features_;
     sleeping_ = false;
+    resting_ = false;
     dirty_ = true;
+}
+uint32_t Ui::idleMinMs() { return idleMotion.minMs; }
+uint32_t Ui::idleMaxMs() { return idleMotion.maxMs; }
+bool Ui::idleMove(int mood) {
+    for (int i = 0; i < idleMotion.count; i++)
+        if (int(idleMotion.moves[i]) == mood) return true;
+    return false;
+}
+int Ui::idleBack() { return int(idleMotion.back); }
+uint32_t Ui::random() {
+    seed_ ^= seed_ << 13;
+    seed_ ^= seed_ >> 17;
+    seed_ ^= seed_ << 5;
+    return seed_;
+}
+// A new random wait in motion.idle.everyMs, counted from the last activity.
+void Ui::restAgain() {
+    seed_ ^= now_ * 2654435761u;
+    idleWait_ = idleMotion.minMs + random() % (idleMotion.maxMs - idleMotion.minMs + 1);
 }
 bool Ui::express(const char *name) {
     for (int i = 0; i < moods; i++)
@@ -480,11 +500,25 @@ bool Ui::update(uint32_t now) {
     pull_ = lerp(pull_, now - scrolled_ < 360 ? 1.f : 0.f, 1 - std::exp(-dt / 110));
     if (pull_ < .001f)
         pull_ = 0;
-    // A persistent desktop companion reserves gestures for input and notifications.
-    if (!adaptive() && screen_ == Screen::Face && now - idle_ > 4500 && !mood_) {
-        constexpr Mood idle[] = {Mood::curious, Mood::playful, Mood::shy,
-                                 Mood::happy,   Mood::peek,    Mood::smug};
-        play(int(idle[cycle_++ % 6]));
+    // Life at rest, the same on the board and the pet: now and then one move on the
+    // plain face, at a random moment, never while something waits in the mailbox.
+    if (!idleWait_) restAgain();
+    if (screen_ == Screen::Face && !mood_ && !sleeping_ && (!robot_ || robot_->inbox.empty()) &&
+        now - idle_ > idleWait_) {
+        int total = 0;
+        for (int i = 0; i < idleMotion.count; i++)
+            if (int(idleMotion.moves[i]) != lastIdle_) total += idleMotion.weights[i];
+        int roll = int(random() % uint32_t(std::max(1, total)));
+        int pick = int(idleMotion.moves[0]);
+        for (int i = 0; i < idleMotion.count; i++) {
+            if (int(idleMotion.moves[i]) == lastIdle_) continue;
+            pick = int(idleMotion.moves[i]);
+            if ((roll -= idleMotion.weights[i]) < 0) break;
+        }
+        play(pick);
+        resting_ = true;
+        lastIdle_ = pick;
+        restAgain();
     }
     if (screen_ == Screen::Menu) {
         const int focus = menuFocus();
@@ -513,8 +547,10 @@ bool Ui::update(uint32_t now) {
     if (e.motion && t >= unsigned(e.duration)) {
         if (mood_ == int(Mood::sleepy))
             play(int(Mood::yawn));
-        else if (mood_ == int(Mood::yawn))
+        else if (mood_ == int(Mood::yawn) && !resting_)
             play(int(Mood::doze));
+        else if (resting_)
+            play(int(idleMotion.back));
         else if (mood_ == int(Mood::doze))
             sleeping_ = true;
         else

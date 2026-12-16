@@ -52,6 +52,11 @@ class Ui {
     Screen screen() const { return screen_; }
     int selected() const { return selected_; }
     int expression() const { return mood_; }
+    // motion.idle, for tests: the wait range, whether a mood is one of its moves, the mood it goes back to.
+    static uint32_t idleMinMs();
+    static uint32_t idleMaxMs();
+    static bool idleMove(int mood);
+    static int idleBack();
     static int appCount();
     static int expressionCount();
     static int duration(int i);
@@ -89,6 +94,13 @@ class Ui {
     float morph_ = 0, orbit_ = 0, offset_ = 0, target_ = 0, speed_ = 0, pull_ = 0;
     float downX_ = 0, downY_ = 0, lastY_ = 0, startOffset_ = 0;
     bool down_ = false, dragging_ = false, sleeping_ = false, dirty_ = true;
+    // Life at rest (motion.idle): the next random wait, the last move and whether
+    // the clip playing is one of them (a lone yawn goes back instead of dozing).
+    uint32_t idleWait_ = 0, seed_ = 0x9e3779b9u;
+    int lastIdle_ = -1;
+    bool resting_ = false;
+    uint32_t random();
+    void restAgain();
     Pose pose_{}, initial_{};
     void play(int index);
     void open(int index, int direction = 0);

@@ -630,10 +630,17 @@ static void testPet(bool capture) {
         if (i == 24) check(browTop(-1) + 9 < browTop(1), "brows follow the pointer");
     }
     check(browTop(1) + 9 < browTop(-1), "resting glance returns");
-    for (int i = 0; i < 60; ++i) {
-        render(ticks + 1000);
-        check(ui.expression() == 0, "quiet desktop idle");
+    // Life at rest (motion.idle): calm before everyMs[0], one move by everyMs[1], then back.
+    const uint32_t rested = ticks;
+    while (ticks - rested < Ui::idleMinMs() - 2000) {
+        render(ticks + 100);
+        check(ui.expression() == 0, "quiet before the first idle move");
     }
+    while (ui.expression() == 0 && ticks - rested < Ui::idleMaxMs() + 2000) render(ticks + 100);
+    const int move = ui.expression();
+    check(Ui::idleMove(move), "an idle move from motion.idle");
+    for (int i = 0; i < 80 && ui.expression() != 0; ++i) render(ticks + 100);
+    check(ui.expression() == Ui::idleBack(), "idle move goes back, without dozing");
     ui.action(Action::NextExpression);
     check(ui.expression() != 0, "desktop still reacts to input");
     ui.action(Action::Menu);

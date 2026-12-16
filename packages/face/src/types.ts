@@ -110,7 +110,12 @@ export interface MotionSpec {
   squash: { scale: Pair; ms: number };
   beat: { holdMs: number };
   react: { holdMs: number };
-  idle: { everyMs: number; mode: Emotion; back: Emotion };
+  /**
+   * Life at rest, the same on the board and the pet: after a random wait in
+   * `everyMs` ([min, max]) on the plain face, one move from `moves` (a clip
+   * of moves.json → its weight), never the same twice in a row, then `back`.
+   */
+  idle: { everyMs: Pair; moves: Record<string, number>; back: Emotion };
   /**
    * Calling for attention (the mailbox's "puppy"), PROVISIONAL: the same move
    * every time, without changing the emotion. `hops` little jumps that squash
