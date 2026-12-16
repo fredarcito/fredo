@@ -45,7 +45,7 @@ struct Adaptive {
         width = std::clamp(w.value, 130.f, 360.f);
         height = std::clamp(h.value, 130.f, 397.f);
         const float t = std::clamp(open.value, 0.f, 1.f);
-        eyesY = y + (32 - height / 2) * t;
+        eyesY = y + (27 - height / 2) * t;
         // Keep controls hidden until the body can enclose their hit boxes.
         reveal = active ? std::clamp(1.f - std::max(targetW - width, targetH - height) / 32, 0.f, 1.f) : 0;
     }

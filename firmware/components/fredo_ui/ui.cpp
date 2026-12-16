@@ -675,7 +675,7 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
 #ifdef FREDO_FLOATING
             if (r.layout) {
                 // Blend the baked silhouette into a soft rectangle. Keep a shallow
-                // waist and a raised right shoulder as the content grows.
+                // waist and level the shoulders as the content grows.
                 const float u0 = (u / float(unit) - 84) / 66.4f;
                 const float v0 = (v / float(unit) - 84 + 5.5f) / 66.4f;
                 const float ax0 = std::abs(u0), ay0 = std::abs(v0);
@@ -684,8 +684,8 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
                 const float waist = 1-sat(ay0*1.45f);
                 const float pinch = 1-sat(ax0*1.6f);
                 float qx = (ax0-1)*hw + radius + 4*waist*waist;
-                float qy = (ay0-1)*hh + radius + (v0<0 ? 9 : 5)*pinch*pinch;
-                if (v0<0) qy -= 3*u0;
+                float qy = (ay0-1)*hh + radius + (v0<0 ? 3 : 5)*pinch*pinch;
+                if (v0<0) qy -= 3*u0*(1-morph);
                 const float dx=std::max(qx,0.f), dy0=std::max(qy,0.f);
                 const float card = radius - std::sqrt(dx*dx + dy0*dy0) - std::min(0.f,std::max(qx,qy));
                 const float scale = std::min(sx,sy);
@@ -712,6 +712,18 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
             else
                 row[x] = quantize(c, x, y);
         }
+    }
+}
+
+// A narrow, antialiased fold. Both shapes supply their own contour in pixels.
+// Restrict shading to the band itself, without a blur buffer or a second mask.
+static void foldColumn(Raster &r, int x, float edge, float strength) {
+    if (strength <= 0) return;
+    for (int j = int(edge - 13*k); j <= edge + 10*k; ++j) {
+        const float dy = j - edge;
+        const float falloff = sat(1 - std::abs(dy) / ((dy < 0 ? 13 : 10)*k));
+        const float line = sat(.5f + .54f*k - std::abs(dy));
+        r.pixel(x, j, 0x79e8fa, strength * (.23f*falloff*falloff + .67f*line));
     }
 }
 
@@ -787,6 +799,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     const float stretch =
         lerp(1.02f, 1.f, cap) * (1 - .025f * breath + .12f * pull * (1 - cap) + .07f * flex);
     const float width = 1 + .025f * breath - .09f * pull - .04f * flex;
+    const float press = std::max(blink, reaction);
     if (!r.layout && blend > 0) {
         for (int i = 0; i < 120; i++) {
             float dx = outline[i].x - 202, dy = outline[i].y - 188;
@@ -809,6 +822,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
             } else if (i > 60) {
                 surface = lerp(depth - 6 * smooth((reach - .55f) / .45f), -12.f, cap);
             }
+            surface -= 1.6f * press * cap * (1 - smooth(std::abs(ry) / 105.f));
             const float rx = surface - 27 + 4 * pull;
             p.x = lerp(p.x, cx + rx * ca - ry * sa, blend);
             p.y = lerp(p.y, cy + rx * sa + ry * ca, blend);
@@ -857,6 +871,10 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
                 const float ink = blend * (1 - fade) * (1 - smooth((along - 48) / lerp(52.f, 73.f, cap)));
                 paint(last, expressions[0].rim, ink * (1 - (right - last)));
                 paint(last + 1, expressions[0].rim, ink * (right - last));
+                if (vertical && cap > 0 && along < 105) {
+                    const float light = 1 - smooth(along / 105.f);
+                    foldColumn(r, j, right, blend*cap*light*.78f);
+                }
             }
         });
     }
@@ -941,6 +959,20 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     }
     face.gx = from(start.gx, lookX);
     face.gy = from(start.gy, lookY);
+    if (r.layout && m > .68f) {
+        // Grow out from the eyes as the body opens. Keep the fold live even
+        // when the settled body is cached, so a blink gently lifts its center.
+        const float reveal = smooth((m - .68f) / .32f);
+        const float span = r.layout->width * lerp(.32f, .40f, reveal);
+        const float lift = 2 * std::max(press, shut) + .8f * wink;
+        const float bottom = cy + 24 * s / .235f - lift + .07f * face.gy;
+        for (int i = int((cx - span)*k); i <= (cx + span)*k; ++i) {
+            const float u = std::abs(i/k - cx) / span;
+            const float wave = 1 - smooth(u);
+            const float edge = lerp(r.layout->top() + 3, bottom, wave);
+            foldColumn(r, i, edge*k, reveal * (1 - smooth(u*u)) * (1 - .49f*smooth(u*4)));
+        }
+    }
     for (int i = 0; i < 2; i++) {
         const auto a = prev.eyes[i], b = e.eyes[i];
         auto pos = local(lerp(a.x, b.x, progress) - 202, lerp(a.y, b.y, progress) - 188);

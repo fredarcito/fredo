@@ -519,16 +519,7 @@ static void testPet(bool capture) {
     static std::string reply;
     fredo::Robot robot(ui, [](const std::string &message) { reply = message; });
     std::vector<double> draws;
-    auto settle = [&](const char *name) {
-        for (int i = 0; i < 47; ++i) {
-            robot.update(ticks);
-            auto start = Clock::now();
-            if (render(ticks + 17))
-                draws.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
-            check(frame.width <= 360 && frame.height <= 420, "pet bounds");
-        }
-        check(mask[0] == 0 && mask[size * size / 2 + size / 2] == 255, "pet coverage");
-        std::printf("%s %.0fx%.0f\n", name, frame.width, frame.height);
+    auto snapshot = [&](const char *name) {
         if (!capture)
             return;
         auto *f = fopen(("pet-" + std::string(name) + ".pam").c_str(), "wb");
@@ -541,6 +532,20 @@ static void testPet(bool capture) {
             fputc(mask[i], f);
         }
         fclose(f);
+    };
+    auto settle = [&](const char *name) {
+        for (int i = 0; i < 47; ++i) {
+            robot.update(ticks);
+            auto start = Clock::now();
+            if (render(ticks + 17))
+                draws.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+            if (capture && i < 25 && !strcmp(name, "gallery-101"))
+                snapshot(("opening-" + std::to_string(100 + i)).c_str());
+            check(frame.width <= 360 && frame.height <= 420, "pet bounds");
+        }
+        check(mask[0] == 0 && mask[size * size / 2 + size / 2] == 255, "pet coverage");
+        std::printf("%s %.0fx%.0f\n", name, frame.width, frame.height);
+        snapshot(name);
     };
     auto send = [&](const std::string &json) { check(robot.handle(json, ticks), "pet command"); };
     settle("idle");
@@ -571,6 +576,8 @@ static void testPet(bool capture) {
     const float weather = frame.height;
     send(std::string(R"({"type":"view","view":)") + gallery[8] + "}");
     settle("calendar");
+    check(frame.eyesY - frame.top() >= 25 && frame.head(frame.x, frame.eyesY),
+          "expanded eyes stay inside the header");
     check(frame.height > weather, "pet height by content");
     ui.pointerDown(size / 2, int(frame.eyesY * fredo::k));
     ui.pointerUp(size / 2, int(frame.eyesY * fredo::k));
