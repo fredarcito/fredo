@@ -717,6 +717,19 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
     }
 }
 
+// A narrow, antialiased fold. Follow the circular rim in pixels.
+// Restrict shading to the band itself, without a blur buffer or a second mask.
+static void foldColumn(Raster &r, int x, float edge, float strength) {
+    if (strength <= 0) return;
+    for (int j = int(edge - 13*k); j <= edge + 10*k; ++j) {
+        const float dy = j - edge;
+        const float falloff = sat(1 - std::abs(dy) / ((dy < 0 ? 13 : 10)*k));
+        const float line = sat(.5f + .54f*k - std::abs(dy));
+        r.pixel(x, j, 0x79e8fa, strength * (.23f*falloff*falloff + .67f*line));
+    }
+}
+
+#ifdef FREDO_FLOATING
 // Two uneven lobes of the same gel. Sample the silhouette once per column;
 // the short fade underneath joins the head to the card without a divider.
 static void crest(Raster &r, float x, float top, float span, float reveal, float stretch) {
@@ -724,8 +737,7 @@ static void crest(Raster &r, float x, float top, float span, float reveal, float
         return;
     const float shoulder = top + 29;
     const float height = 26 * stretch * reveal;
-    const float halfWidth = r.layout ? span : 110.f;
-    for (int i = int((x - halfWidth) * k); i <= (x + halfWidth) * k; ++i) {
+    for (int i = int((x - span) * k); i <= (x + span) * k; ++i) {
         const float u = (i / k - x) / span;
         const float peak = u < 0 ? .39f : .42f;
         const float amplitude = u < 0 ? .78f : 1.f;
@@ -734,21 +746,12 @@ static void crest(Raster &r, float x, float top, float span, float reveal, float
                                     : amplitude * (1 - smooth((a - peak) / (1 - peak)));
         const float edge = shoulder - height * lobe;
         const float fade = 1 - smooth((a - .48f) / .52f);
-        const float strength = r.layout ? reveal : reveal * (1 - smooth((a - .82f) / .60f));
-        // On the circular panel carve the same silhouette into the top band.
-        if (!r.layout) {
-            for (int j = 0; j < edge * k + 1; ++j)
-                r.pixel(i, j, 0, reveal * sat(edge * k - j + .5f));
-        }
-        if (strength <= 0)
-            continue;
         const int end = std::min(Ui::size, int((shoulder + 30) * k));
-        const int start = r.layout ? int(top * k) - 2 : int(edge * k);
+        const int start = int(top * k) - 2;
         for (int j = std::max(0, start); j < end; ++j) {
             const float d = j / k - edge;
             const float cover = smooth(.5f + d * k * .68f);
-#ifdef FREDO_FLOATING
-            if (r.layout && j <= shoulder * k + 2) {
+            if (j <= shoulder * k + 2) {
                 auto &alpha = r.layout->alpha[j * Ui::size + i];
                 // Rebuild the animated strip over the cached, flat shoulders.
                 if (r.layout->open.value >= 1)
@@ -756,15 +759,13 @@ static void crest(Raster &r, float x, float top, float span, float reveal, float
                 else
                     alpha = std::max(alpha, uint8_t(255 * cover * reveal));
             }
-#endif
             if (d < -1)
                 continue;
             const float halo = sat(1 - d / 20);
             const float soft = sat(1 - d / 53);
             const float glow = fade * (.18f * soft * soft + .46f * halo * halo);
             const Color gel = mix(0x0b293c, 0x41d4fd, glow + .09f * halo * halo);
-            const float opacity = r.layout ? strength : strength * cover;
-            r.pixel(i, j, gel, opacity * (1 - smooth((j / k - shoulder) / 29)));
+            r.pixel(i, j, gel, reveal * (1 - smooth((j / k - shoulder) / 29)));
         }
     }
     // A short reflection follows the crown of the higher lobe.
@@ -780,6 +781,8 @@ static void crest(Raster &r, float x, float top, float span, float reveal, float
         prev = p;
     }
 }
+
+#endif
 
 template <typename Features>
 static void drawFace(Raster &r, const Expression &e, const Expression &prev, Mood mood, Pose pose, float t,
@@ -853,9 +856,8 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     const float stretch =
         lerp(1.02f, 1.f, cap) * (1 - .025f * breath + .12f * pull * (1 - cap) + .07f * flex);
     const float width = 1 + .025f * breath - .09f * pull - .04f * flex;
-
-    const float rise = r.layout ? smooth((m - .68f) / .32f) : blend * smooth((cap - .8f) * 5);
-    if (!r.layout && blend > 0 && rise < 1) {
+    const float press = std::max(blink, reaction);
+    if (!r.layout && blend > 0) {
         for (int i = 0; i < 120; i++) {
             float dx = outline[i].x - 202, dy = outline[i].y - 188;
             auto p = local(dx * pose.scale_x(), dy * pose.scale_y());
@@ -877,7 +879,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
             } else if (i > 60) {
                 surface = lerp(depth - 6 * smooth((reach - .55f) / .45f), -12.f, cap);
             }
-
+            surface -= 1.6f * press * cap * (1 - smooth(std::abs(ry) / 105.f));
             const float rx = surface - 27 + 4 * pull;
             p.x = lerp(p.x, cx + rx * ca - ry * sa, blend);
             p.y = lerp(p.y, cy + rx * sa + ry * ca, blend);
@@ -894,7 +896,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
                                 e.top == expressions[0].top ? 1.f : 0.f, progress);
         litHead(r, cx, cy, s * pose.scale_x(), s * pose.scale_y(), cs, sn, body,
                 mix(prev.rim, e.rim, progress), blue, relief);
-    } else if (!r.layout && rise < 1) {
+    } else if (!r.layout) {
         const Color base = unpack(solid);
         r.polygon(pts, 120, [&](int j, float left, float right) {
             const int first = int(std::ceil(left)), last = int(std::floor(right));
@@ -908,8 +910,8 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
             const float y = (vertical ? right : j) / k - 202;
             const float along = std::abs(y * ca - x * sa);
             const float fade = blend * smooth((along - 56) / lerp(51.f, 66.f, cap));
-            const Color fill = mix(fade > 0 ? mix(base, 0, fade) : body, surface, rise);
-            if (fade > 0 || rise > 0) {
+            const Color fill = fade > 0 ? mix(base, 0, fade) : body;
+            if (fade > 0) {
                 for (int i = l; i < end; ++i) {
                     const int px = vertical ? j : i, py = vertical ? i : j;
                     r.data[py * Ui::size + px] = quantize(fill, px, py);
@@ -923,9 +925,13 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
             paint(first - 1, fill, first - left);
             paint(last + 1, fill, right - last);
             if (blend > 0 && right > 0 && right < Ui::size) {
-                const float ink = blend * (1 - cap) * (1 - fade) * (1 - smooth((along - 48) / lerp(52.f, 73.f, cap)));
+                const float ink = blend * (1 - fade) * (1 - smooth((along - 48) / lerp(52.f, 73.f, cap)));
                 paint(last, expressions[0].rim, ink * (1 - (right - last)));
                 paint(last + 1, expressions[0].rim, ink * (right - last));
+                if (vertical && cap > 0 && along < 105) {
+                    const float light = 1 - smooth(along / 105.f);
+                    foldColumn(r, j, right, blend*cap*light*.78f);
+                }
             }
         });
     }
@@ -1010,14 +1016,15 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     }
     face.gx = from(start.gx, lookX);
     face.gy = from(start.gy, lookY);
-    if (rise > 0) {
-        const float bounce = r.layout ? std::clamp((r.layout->open.value - 1)*6, 0.f, .12f)
-                                      : .12f * spring(rise);
+#ifdef FREDO_FLOATING
+    if (r.layout && m > .68f) {
+        const float rise = smooth((m - .68f) / .32f);
+        const float bounce = std::clamp((r.layout->open.value - 1) * 6, 0.f, .12f);
         const float lift = 1 + bounce + .032f * std::sin(phase) - .055f * std::max(blink, shut);
-        const float span = r.layout ? r.layout->width * .255f : 72.f;
-        crest(r, cx, r.layout ? r.layout->top() : 0.f, span, rise, lift);
+        crest(r, cx, r.layout->top(), r.layout->width * .255f, rise, lift);
         cy -= (lift - 1) * 12 * rise;
     }
+#endif
     for (int i = 0; i < 2; i++) {
         const auto a = prev.eyes[i], b = e.eyes[i];
         auto pos = local(lerp(a.x, b.x, progress) - 202, lerp(a.y, b.y, progress) - 188);
@@ -1218,7 +1225,7 @@ void Ui::draw(bool staticContent) {
 #endif
     constexpr int band = 72;
     const bool top = screen_ == Screen::App;
-    const auto backdrop = pack(!r.layout && top ? mix(0, surface, smooth(orbit_)) : 0);
+    const auto backdrop = pack(!r.layout && top && view_ ? mix(0, surface, smooth(orbit_)) : 0);
     if (!staticContent)
         std::fill_n(buffer_, pixels, backdrop);
     else if (top)

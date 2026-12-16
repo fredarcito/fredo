@@ -193,15 +193,17 @@ static void test(bool capture, bool review) {
     step(68);
     shot("clock");
     check(ui.screen() == Screen::App && ui.selected() == 4, "clock tap");
-    // The higher right lobe, lower left lobe and notch must fit inside the glass.
-    auto firstLit = [](int offset) {
-        for (int y = 0; y < 72; ++y)
-            if (panel[y * size + size / 2 + offset]) return y;
-        return 72;
+    // Both cheeks extend below the center, with shoulders reaching along the glass.
+    auto lowerEdge = [](int offset) {
+        for (int y = 71; y >= 0; --y)
+            if (panel[y * size + size / 2 + offset])
+                return y;
+        return -1;
     };
-    check(firstLit(35) < firstLit(-33) && firstLit(-33) < firstLit(0), "asymmetric crown");
-    check(firstLit(0) + 6 < firstLit(90) && firstLit(90) < 42, "head joins shoulders");
-    check(hasGlint(size / 2 + 42, 11), "crown reflection");
+    for (int side : {-1, 1}) {
+        check(lowerEdge(side * 21) >= lowerEdge(0) + 2, "upper rim cheek");
+        check(lowerEdge(side * 100) > 23, "upper rim shoulder");
+    }
     for (int i = 1; i <= Ui::appCount(); i++) {
         ui.action(Action::Next);
         step(480);
@@ -565,6 +567,7 @@ static void testPet(bool capture) {
         ui.action(Action::Next);
     settle("clock");
     check(ui.selected() == 4, "pet clock selected");
+    check(std::abs(frame.eyesY - frame.top() - 36) < .1f, "pet eye clearance");
     auto covered = [&](float dx, float dy) {
         return mask[int((frame.top() + dy)*fredo::k)*size + int((frame.x + dx)*fredo::k)] > 127;
     };
