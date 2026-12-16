@@ -133,9 +133,16 @@ function iconMask(icon) {
   }
   return mask.join(',');
 }
+// Pastels carry the black glyphs. Keep the original accents for app headings.
+const menuColors = {
+  music: '#bba4fa', 'cloud-rain': '#83caff', 'message-circle': '#9befc3',
+  'calendar-days': '#ff9b88', clock: '#ffe385', mail: '#83caff',
+  moon: '#a5b4ff', settings: '#fff3dd', heart: '#ffb1ce',
+};
 lines.push('constexpr App apps[] = {');
 for (const [index,[icon,name,title,detail]] of samples.entries()) {
-  const [bg,fg] = appColors(icon,index);
+  const [,fg] = appColors(icon,index);
+  const bg = menuColors[icon] ?? fg;
   lines.push('{'+[str(icon),str(name.toUpperCase()),str(title),str(detail),hex(bg),hex(fg),'{'+iconMask(icon)+'}']+'},');
 }
 lines.push('};','constexpr struct { const char *name; uint8_t mask[Ui::iconSize * Ui::iconSize]; } viewIcons[] = {');
@@ -145,7 +152,7 @@ for (const icon of ['cloud','calendar','video','utensils','pen-tool','sparkles',
 lines.push('};','}');
 // 14: only the mailbox badge's count on the small head (digits and '+').
 for (const size of [14,22,34,48,68]) {
-  const weight = size === 14 ? '700Bold' : size >= 48 ? '400Regular' : '500Medium';
+  const weight = size === 14 ? '700Bold' : '500Medium';
   const font = root+'node_modules/@expo-google-fonts/space-grotesk/'+weight+'/SpaceGrotesk_'+weight+'.ttf';
   execFileSync(root+'node_modules/.bin/lv_font_conv',['--font',font,'--size',String(Math.round((size === 34 ? 27 : size) * displaySize / face.canvas.targetSize)),'--bpp',retina ? '8' : '4','--no-compress',
     '--format','lvgl','--lv-include','lvgl.h','-r',size===14?'0x2b,0x30-0x39':size===68?'0x20-0x7e,0xb0':'0x20-0x7e,0xa1-0xff,0x2026','-o',out+'/fredo'+size+'.c']);

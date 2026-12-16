@@ -582,8 +582,13 @@ static void testPet(bool capture) {
     ui.action(Action::Menu);
     settle("menu");
     check(frame.reveal == 1 && ui.screen() == Screen::Menu, "pet menu");
-    ui.pointerDown(int(106 * fredo::k), int(100 * fredo::k));
-    ui.pointerUp(int(106 * fredo::k), int(100 * fredo::k));
+    ui.scroll(2000);
+    settle("menu-end");
+    check(ui.selected() == 16, "three visible rows reach the final pair of apps");
+    ui.scroll(-2000);
+    settle("menu-start");
+    ui.pointerDown(int(106 * fredo::k), int(128 * fredo::k));
+    ui.pointerUp(int(106 * fredo::k), int(128 * fredo::k));
     check(ui.screen() == Screen::App, "pet menu hit");
     settle("app");
     for (int i = 0; i < 4; ++i)

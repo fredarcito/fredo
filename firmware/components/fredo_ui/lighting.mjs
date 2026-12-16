@@ -1,9 +1,7 @@
-// Bake the signed distance and the blue lighting ramp in flash, not in the LVGL heap.
+// Bake the signed distance in flash, not in the LVGL heap.
 export function lightingTables(outline) {
   const points = outline.map(pair => pair.split(' ').map(Number));
   const clamp = x => Math.min(1, Math.max(0, x));
-  const smooth = t => clamp(t) ** 2 * (3 - 2 * clamp(t));
-  const mix = (a, b, t) => a.map((c, i) => Math.round(c + (b[i] - c) * t));
   const table = (type, name, n, fn) =>
     'constexpr ' + type + ' ' + name + '[] = {' + Array.from({length:n}, (_, i) => fn(i)).join(',') + '};';
 
@@ -20,16 +18,5 @@ export function lightingTables(outline) {
     }
     return Math.max(0, Math.min(255, 32 + Math.round(Math.sqrt(best) * (inside ? 4 : -4))));
   });
-  const halo = table('uint8_t', 'haloIndex', 256, index => {
-    const d = Math.max(0, (index - 32) / 4);
-    const glow = .28 * clamp(1-d/51)**3 + .12 * clamp(1-d/8) + .27 * clamp(1-d/1.5);
-    return Math.round(63 * glow / .67);
-  });
-  const colors = table('Color', 'blueSurface', 85 * 64, index => {
-    const y = Math.floor(index / 64) * 2 - 84;
-    const base = mix([3,16,36], y < 0 ? [12,55,81] : [10,34,72], smooth(Math.abs(y)/77));
-    const [r,g,b] = mix(base, [53,223,248], .67 * (index % 64) / 63);
-    return (r << 16) | (g << 8) | b;
-  });
-  return [field, halo, colors].join('\n');
+  return field;
 }

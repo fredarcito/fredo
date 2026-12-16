@@ -40,7 +40,7 @@ constexpr int count = sizeof(apps) / sizeof(*apps);
 constexpr int moods = sizeof(expressions) / sizeof(*expressions);
 constexpr int step = 82;
 int Ui::menuCount() const { return count + (robot_ ? int(robot_->saved()) : 0); }
-float Ui::scrollLimit() const { return std::max(0,(menuCount()+2)/3-4)*step; }
+float Ui::scrollLimit() const { return std::max(0, (menuCount()+2)/3 - (adaptive() ? 3 : 4)) * step; }
 const uint8_t *iconMask(const char *name) {
     for (const auto &app : apps)
         if (!std::strcmp(name, app.icon))
@@ -76,9 +76,9 @@ int Ui::expressionCount() {
 const char *Ui::expressionName(int i) {
     return i >= 0 && i < moods ? expressions[i].name : "";
 }
-static Point slot(int i, float offset, int total) {
+static Point slot(int i, float offset, int total, bool floating) {
     const int cols = std::min(3, total - i / 3 * 3);
-    float y = 78 + i / 3 * step - offset;
+    const float y = (floating ? 128 : 78) + i / 3 * step - offset;
     float weight = sat(1 - std::abs(y - 202) / step);
     return {202 + (i % 3 - (cols - 1) * .5f) * 96 + 5 * weight * weight, y};
 }
@@ -394,9 +394,8 @@ void Ui::pointerUp(int x, int y) {
         action(Action::Back);
     else
         for (int i = 0; i < menuCount(); i++) {
-            auto p = slot(i, offset_, menuCount());
-            if (adaptive()) p.y+=22;
-            if (p.y >= (adaptive() ? 70 : 48) && p.y < (adaptive() ? 374 : 352) && std::hypot(px - p.x, py - p.y) < 40) {
+            auto p = slot(i, offset_, menuCount(), adaptive());
+            if (p.y >= (adaptive() ? 103 : 48) && p.y < (adaptive() ? 320 : 352) && std::hypot(px - p.x, py - p.y) < 40) {
                 open(i);
                 return;
             }
@@ -504,7 +503,7 @@ bool Ui::update(uint32_t now) {
                                         (screen_ == Screen::App && orbit_ == 1 && now - paged_ > 500));
 #ifdef FREDO_FLOATING
     if (adaptive_) {
-        float w=350, h=screen_==Screen::Menu ? 394 : 300;
+        float w=350, h=screen_==Screen::Menu ? 322 : 300;
         if (view_) view_->measure(w,h);
         if (robot_ && view_==&robot_->content && !view_->expanded() &&
             (robot_->mode=="focus" || robot_->mode=="record")) w=248;
@@ -528,7 +527,7 @@ static void eye(Raster &r, float x, float y, float w, float h, float radius, flo
     const float invH = 1 / height, invR = 1 / radius;
     // The pupil disappears behind the lid before the eye becomes a thin arc.
     const float visible = 1 - smooth((closed - .58f) / .19f);
-    const float glint = mini ? 1.f : radius * .196f;
+    const float glint = mini ? radius * .21f : radius * .24f;
     const float glintScale = .5f / glint;
     constexpr float edge = .65f;
     // Include fractional columns beyond the ellipse. Convert the implicit ellipse
@@ -548,26 +547,19 @@ static void eye(Raster &r, float x, float y, float w, float h, float radius, flo
             const float distance = std::min((v2 - v * v) * normal, j - cut);
             if (distance <= -edge)
                 continue;
-            Color c = light;
-            if (!mini) {
-                float dist = sat(u * u + (v + .19f) * (v + .19f));
-                Color outer = mix(0x39e7fc, 0x00aede, sat(v));
-                c = mix(0xf7ffff, outer, smooth(dist * .88f + .08f));
-            }
+            const float stroke = hw * .083f * (1 - fold);
+            Color c = mix(inkBlack, light, sat(.5f + distance - stroke));
             const float dyp = (j - pupilY) * invR;
             const float d = dxp * dxp + dyp * dyp;
             const float pupil = (1 - d) * radius * .5f;
             if (pupil > -edge && visible > 0) {
-                Color ink =
-                    mix(0x020820, 0x23477d, sat(1 - dxp * dxp * 1.8f - (dyp + .75f) * (dyp + .75f) * .85f));
+                Color ink = inkBlack;
                 if (dxp < .1f && dyp < .2f) {
                     const float sx = (dxp + (mini ? .28f : .36f)) * radius;
                     const float sy = (dyp + (mini ? .35f : .45f)) * radius;
                     const float shine = (glint * glint - sx * sx - sy * sy) * glintScale;
-                    const float dot = (dxp + .55f) * (dxp + .55f) + (dyp + .04f) * (dyp + .04f);
-                    ink = mix(ink, 0xbffaff, sat((.009025f - dot) * radius * 5.26f + .5f));
                     if (shine > -edge)
-                        ink = mix(ink, 0xffffff, .5f + shine / (2 * edge));
+                        ink = mix(ink, paper, .5f + shine / (2 * edge));
                 }
                 c = mix(c, ink, sat(.5f + pupil / (2 * edge)) * visible);
             }
@@ -619,8 +611,7 @@ static void drawGlint(Raster &r, Point center, float sx, float sy, float cs, flo
                 continue;
             const float d = lerp(lerp(a[0], a[1], u - i), lerp(b[0], b[1], u - i), v - j) / 16.f;
             const float core = smooth((4.2f - d) / 1.4f);
-            const float halo = 1 - smooth((d - 1) / 14);
-            r.pixel(x, y, tint, opacity * (.68f * core + .17f * halo));
+            r.pixel(x, y, tint, opacity * core);
         }
     }
 }
@@ -648,11 +639,11 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
 #ifdef FREDO_FLOATING
     const float morph = r.layout ? smooth(r.layout->open.value) : 0;
 #endif
-    const float coverageScale = .25f * k * std::min(sx, sy) / 1.85f;
-    Color tinted[64];
-    if (blue < 1)
-        for (int i = 0; i < 64; ++i)
-            tinted[i] = mix(body, rim, .67f * i / 63);
+    const float coverageScale = k * std::min(sx, sy) / 1.85f;
+    const Color fill = mix(body, gel, blue * relief);
+    const Color depth = mix(body, mix(rim, shadowBlue, blue), relief);
+    const Color outline = mix(body, inkBlack, relief);
+    const float aa = std::min(sx, sy) * k;
     for (int y = top; y < bottom; ++y) {
         const float dy = y - cy * k;
         int u = 84 * unit + int(((left - cx * k) * cs + dy * sn) * ax);
@@ -665,13 +656,18 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
             int d = a[0];
             if (d < 15 && !r.layout)
                 continue;
-            // The inner area has no halo. Avoid three reads and two interpolations there.
-            if (d < 200) {
-                const int fx = (u >> 4) & 255, fy = (v >> 4) & 255;
-                const int p = (256 - fx) * d + fx * a[1];
-                const int q = (256 - fx) * a[169] + fx * a[170];
-                d = ((256 - fy) * p + fy * q + 32768) >> 16;
-            }
+            // Sample the same contour shifted 10 units left and 16 up for a hard
+            // crescent of depth. Interior texels need neither interpolation nor shading.
+            const int fx = (u >> 4) & 255, fy = (v >> 4) & 255;
+            auto sampleDistance = [&](const uint8_t *src) {
+                const int p = (256 - fx) * src[0] + fx * src[1];
+                const int q = (256 - fx) * src[169] + fx * src[170];
+                return (((256 - fy) * p + fy * q + 32768) >> 16) - 32;
+            };
+            float edge = d < 140 ? sampleDistance(a) * .25f : (d - 32) * .25f;
+            float inner = edge;
+            if (d < 140)
+                inner = u < 163 * unit && v < 160 * unit ? sampleDistance(a + 8 * 169 + 5) * .25f : -8.f;
 #ifdef FREDO_FLOATING
             if (r.layout) {
                 // Blend the baked silhouette into a soft rectangle. Keep a shallow
@@ -680,39 +676,31 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
                 const float v0 = (v / float(unit) - 84 + 5.5f) / 66.4f;
                 const float ax0 = std::abs(u0), ay0 = std::abs(v0);
                 const float hw = sx * 132.8f, hh = sy * 132.8f;
-                const float radius = std::min(48.f, std::min(hw,hh)*.48f);
+                const float radius = std::min(66.f, std::min(hw,hh)*.48f);
                 const float waist = 1-sat(ay0*1.45f);
                 const float pinch = 1-sat(ax0*1.6f);
-                float qx = (ax0-1)*hw + radius + 4*waist*waist;
-                float qy = (ay0-1)*hh + radius + (v0<0 ? 29.f : 5*pinch*pinch);
+                float qx = (ax0-1)*hw + radius + 9*smooth(waist);
+                float qy = (ay0-1)*hh + radius + (v0<0 ? 29.f : 9*smooth(pinch));
                 if (v0<0) qy -= 3*u0*(1-morph);
-                const float dx=std::max(qx,0.f), dy0=std::max(qy,0.f);
-                const float card = radius - std::sqrt(dx*dx + dy0*dy0) - std::min(0.f,std::max(qx,qy));
+                auto rounded = [radius](float x, float y) {
+                    const float dx = std::max(x, 0.f), dy = std::max(y, 0.f);
+                    return radius - std::sqrt(dx*dx + dy*dy) - std::min(0.f, std::max(x,y));
+                };
                 const float scale = std::min(sx,sy);
-                const float distance = lerp((d-32)*.25f*scale,card,morph);
+                const float distance = lerp(edge * scale, rounded(qx,qy), morph);
                 if (distance < -1) continue;
                 r.layout->alpha[y*Ui::size+x] = uint8_t(255*smooth(.5f+distance*k*.68f));
-                d=std::clamp(int(32+4*distance/lerp(scale,.72f,morph)),0,255);
+                edge = distance / scale;
+                inner = lerp(inner, rounded(qx + (u0 > 0 ? 9 : -9), qy + (v0 > 0 ? 13 : -13)) / scale, morph);
             }
 #endif
-            const int glow = haloIndex[d];
-            Color c = blueSurface[(((v + unit) >> 13) << 6) + glow];
-            if (blue < 1)
-                c = blue <= 0 ? tinted[glow] : mix(tinted[glow], c, blue);
-            if (relief < 1)
-                c = mix(body, c, relief);
-#ifdef FREDO_FLOATING
-            if (r.layout && morph > 0) {
-                const float rimLight = sat(1 - (d - 32) / 100.f);
-                const Color matte = mix(mix(0x0b293c, 0x061c2b, sat(v / float(145 * unit))),
-                                        0x308bb0, .24f * rimLight * rimLight);
-                c = mix(c, matte, morph);
-            }
-#endif
-            if (d < 44 && !r.layout)
-                r.pixel(x, y, c, smooth(.5f + (d - 32) * coverageScale));
+            Color c = inner >= 5 ? fill : mix(depth, fill, .5f + (inner - 4) * aa);
+            if (edge < 5)
+                c = mix(outline, c, .5f + (edge - 4) * aa);
+            if (edge < 3 && !r.layout)
+                r.pixel(x, y, c, smooth(.5f + edge * coverageScale));
             else
-                row[x] = quantize(c, x, y);
+                row[x] = pack(c);
         }
     }
 }
@@ -745,8 +733,7 @@ static void crest(Raster &r, float x, float top, float span, float reveal, float
         const float lobe = a < peak ? lerp(.54f, amplitude, smooth(a / peak))
                                     : amplitude * (1 - smooth((a - peak) / (1 - peak)));
         const float edge = shoulder - height * lobe;
-        const float fade = 1 - smooth((a - .48f) / .52f);
-        const int end = std::min(Ui::size, int((shoulder + 30) * k));
+        const int end = std::min(Ui::size, int((shoulder + 7) * k));
         const int start = int(top * k) - 2;
         for (int j = std::max(0, start); j < end; ++j) {
             const float d = j / k - edge;
@@ -761,24 +748,8 @@ static void crest(Raster &r, float x, float top, float span, float reveal, float
             }
             if (d < -1)
                 continue;
-            const float halo = sat(1 - d / 20);
-            const float soft = sat(1 - d / 53);
-            const float glow = fade * (.18f * soft * soft + .46f * halo * halo);
-            const Color gel = mix(0x0b293c, 0x41d4fd, glow + .09f * halo * halo);
-            r.pixel(i, j, gel, reveal * (1 - smooth((j / k - shoulder) / 29)));
+            r.pixel(i, j, mix(inkBlack, gel, .5f + (d - 4) * k), reveal);
         }
-    }
-    // A short reflection follows the crown of the higher lobe.
-    if (reveal < .55f)
-        return;
-    const float shine = smooth((reveal - .55f) / .45f);
-    Point prev{};
-    for (int i = 0; i <= 8; ++i) {
-        const float t = i / 8.f;
-        Point p{x + span * (.44f + .16f * t), shoulder - height + 5 + 4 * t * t + t};
-        if (i)
-            r.line(prev.x, prev.y, p.x, p.y, 1.25f, 0x55ebf6, .74f * shine);
-        prev = p;
     }
 }
 
@@ -826,10 +797,10 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
             if (settled)
                 frame->background.assign(r.data, r.data + Ui::pixels);
         }
-        const float gx=lerp(85.5f*sx,frame->width/2-39,m);
-        const float gy=lerp(-107.5f*sy,-frame->height/2-11*sy+47,m);
-        const float shine=lerp(scale,.46f,m);
-        drawGlint(r,{cx+gx*cs-gy*sn,cy+gx*sn+gy*cs},shine,shine,cs,sn,mix(prev.glint,e.glint,progress),face.glint*(1-m));
+        const float gx=lerp(85.5f*sx,frame->width/2-46,m);
+        const float gy=lerp(-107.5f*sy,-frame->height/2-11*sy+55,m);
+        const float shine=lerp(scale,.64f,m);
+        drawGlint(r,{cx+gx*cs-gy*sn,cy+gx*sn+gy*cs},shine,shine,cs,sn,mix(prev.glint,e.glint,progress),face.glint);
         s=lerp(scale*(1+.012f*breath),.235f,m);
         cy=lerp(cy,frame->eyesY,m);
     }
@@ -995,6 +966,9 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     const float amount = std::abs(face.emblem);
     const float unfold = smooth((amount - .43f) / .57f);
     float lookX = gazeX * 14, lookY = gazeY * 16;
+    // Resting gaze yields to the pointer and to expressive motion.
+    if (mood == Mood::neutral)
+        lookX -= 13 * (1 - sat(std::abs(gazeX) + std::abs(gazeY)));
     if (mood == Mood::suspicious) {
         lookX = lerp(lookX, -16 + 31 * smooth((t - 990) / 240), pulse(0, 340, 1770, 2280));
         lookY = 2;
@@ -1063,10 +1037,20 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
             const float h = lerp(a.h, b.h, progress) * s * (1 - .17f * relief);
             const float lidWeight = 1 - smooth(closed);
             eye(r, pos.x, pos.y, w, h, lerp(a.r, b.r, progress) * s * (1 - .06f * relief),
-                lerp(face.gx, face.gx * .68f + 5, relief) * s,
+                (face.gx - 3 * relief) * s,
                 lerp(face.gy, face.gy * .56f + 1, relief) * s, closed,
                 lerp(lerp(face.bend, .35f, reaction), 0, smooth(amount / .43f)), face.lid[i] * lidWeight,
-                face.slope[i] * lidWeight, 0xD6F6FF, m > .8f);
+                face.slope[i] * lidWeight, paper, m > .8f);
+        }
+    }
+    if (mood == Mood::neutral && relief > 0 && progress > .6f) {
+        const float opacity = relief * smooth((progress - .6f) / .4f);
+        Point last = local(11, 69);
+        for (int i = 1; i <= 10; ++i) {
+            const float t = i * .1f;
+            const Point next = local(11 + 34*t, 69 - 17*t*t);
+            r.line(last.x, last.y, next.x, next.y, 4*s, inkBlack, opacity);
+            last = next;
         }
     }
     const float inhale =
@@ -1182,8 +1166,8 @@ static void card(Raster &r, lv_obj_t *canvas, int i, float shift, float opacity)
     lv_layer_t layer;
     lv_canvas_init_layer(canvas, &layer);
     label(layer, app.name, &fredo22, x + 15, center - gap, app.fg, opacity);
-    label(layer, app.title, title, x, center, 0xf4f6fb, opacity);
-    label(layer, app.detail, &fredo22, x, center + gap, 0xb6bac4, opacity);
+    label(layer, app.title, title, x, center, paper, opacity);
+    label(layer, app.detail, &fredo22, x, center + gap, 0x7fcaff, opacity);
     lv_canvas_finish_layer(canvas, &layer);
     float y = center + gap + 40;
     if (i == 0 || i == 17) {
@@ -1213,7 +1197,7 @@ static void card(Raster &r, lv_obj_t *canvas, int i, float shift, float opacity)
     } else if (graph) {
         for (int j = -10; j <= 10; j++)
             r.line(x + j * 9, y + 8, x + j * 9, y - (j % 5 ? 0 : 7), 1.3f,
-                   mix(0, ink, 1 - std::abs(j) * .075f));
+                   mix(0, ink, 1 - std::abs(j) * .024f));
         r.line(x - 4, y - 17, x, y - 13, 1.5f, ink);
         r.line(x, y - 13, x + 4, y - 17, 1.5f, ink);
     }
@@ -1260,13 +1244,12 @@ void Ui::draw(bool staticContent) {
     if (r.layout) face();
     if (!staticContent && menu > 0) {
         for (int i = 0; i < menuCount(); i++) {
-            auto p = slot(i, offset_, menuCount());
-            if (r.layout) p.y+=22;
+            auto p = slot(i, offset_, menuCount(), r.layout);
             if (p.y < -38 || p.y > 442)
                 continue;
             const auto *saved = i<extra ? &robot_->modules[i] : nullptr;
             const auto &app = apps[saved ? i%count : i-extra];
-            const float scale = r.layout ? menu*smooth((p.y-55)/44)*smooth((394-p.y)/44)
+            const float scale = r.layout ? menu*smooth((p.y-88)/40)*smooth((332-p.y)/40)
                                           : menu * smooth((p.y + 18) / 70) * smooth((419 - p.y) / 67);
             if (scale < .025f)
                 continue;
@@ -1278,11 +1261,11 @@ void Ui::draw(bool staticContent) {
                 r.circle(x, p.y, 38 * zoom, 0x66eeed);
             r.circle(x, p.y, (active ? 35 : 37) * zoom, app.bg);
             auto mask = saved ? iconMask(saved->icon.c_str()) : app.mask;
-            if (mask) r.mask(mask, x, p.y, 38 * zoom, app.fg, 1);
+            if (mask) r.mask(mask, x, p.y, 38 * zoom, inkBlack, 1);
             else if (zoom>.5f) {
                 lv_layer_t layer;
                 lv_canvas_init_layer(canvas_,&layer);
-                label(layer,saved->initials.c_str(),&fredo34,x,p.y,app.fg,zoom);
+                label(layer,saved->initials.c_str(),&fredo34,x,p.y,inkBlack,zoom);
                 lv_canvas_finish_layer(canvas_,&layer);
             }
         }
@@ -1290,8 +1273,8 @@ void Ui::draw(bool staticContent) {
         if (scrollLimit() > 0 && show > 0) {
             float a = (-35 + 67 * offset_ / scrollLimit()) * pi / 180;
             if (r.layout) {
-                float y=108+155*offset_/scrollLimit();
-                r.line(357,y,357,y+37,1.5f,0x56e3dc,show);
+                float y=128+128*offset_/scrollLimit();
+                r.line(346,y,346,y+37,2.5f,0x56e3dc,show);
             } else r.arc(202, 202, 194, a, a + .196f, 1.45f, mix(0, 0x56e3dc, show));
         }
     }

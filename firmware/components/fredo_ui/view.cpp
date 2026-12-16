@@ -45,7 +45,7 @@ int textLines(const Json &p) {
 int count(const Json &a) {
     return a.IsArray() ? int(a.Size()) : 0;
 }
-constexpr Color white = 0xf5f6f8, grey = 0xacc2d2, cyan = 0x90c8ec, mint = 0x73e3cd, coral = 0xffa29a,
+constexpr Color white = paper, grey = 0x96c9e6, cyan = 0x90c8ec, mint = 0x73e3cd, coral = 0xffa29a,
                 purple = 0xb7b0db, gold = 0xffce87, track = 0x294251;
 constexpr Color palette[] = {cyan, mint, 0x678fb0, purple, gold, coral};
 Color tone(const Json &p, Color fallback = cyan) {
@@ -626,33 +626,26 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         if (*sky && w >= 190 && h >= 60) {
             const float sunX = x + w/2 - 40;
             if (eq(sky,"sun")) {
-                // One color per scanline, with fractional coverage at the disk edge.
-                const float radius=34*k;
-                for (int j=int((y-34)*k); j<=(y+34)*k; ++j) {
-                    const float dy=j-y*k;
-                    const float span=std::sqrt(std::max(0.f,radius*radius-dy*dy));
-                    const Color c=mix(0xffe7a6,0xff996e,(dy/radius+1)*.5f);
-                    for (int i=int(sunX*k-span); i<=sunX*k+span+1; ++i)
-                        g.r.pixel(i,j,c,g.alpha*sat(span+.5f-std::abs(i-sunX*k)));
-                }
+                g.r.circle(sunX, y, 38, 0xffbc08, g.alpha);
             } else if (eq(sky,"moon")) {
                 g.icon("moon",sunX,y,56,grey);
             } else {
                 g.icon(eq(sky,"rain") ? "cloud-rain" : "cloud",sunX,y,56,grey);
             }
-            // Three bands sampled by column. Only a full-width value can paint to the bezel.
-            if (std::abs(x-202)<1 && w>220) {
-                for (int i=0; i<Ui::size; ++i) {
-                    const float u = float(i)/Ui::size;
-                    const float a = y+69-6*std::sin(u*7)-59*smooth((u-.57f)*4);
-                    const float b = y+78-5*std::sin(u*8)-43*smooth((u-.66f)*4);
-                    const float c = y+85-3*std::sin(u*7)-20*smooth((u-.75f)*4);
-                    auto strip = [&](float top,float bottom,Color color) {
-                        for (int j=std::max(0,int(top*k)); j<std::min(Ui::size,int(bottom*k)); ++j)
-                            g.r.pixel(i,j,color,g.alpha);
-                    };
-                    strip(a,b,0x214455);
-                    strip(b,c,0x193749);
+            // Keep the landscape inside the right side of the weather tile.
+            // Cover the base of the sun, leaving the condition and range readable.
+            if (std::abs(x-202) < 1 && w > 220) {
+                const float left = x + 14, right = x + w/2;
+                const float bottom = (y + 60) * k;
+                for (int i = int(left*k); i < right*k; ++i) {
+                    const float u = sat((i/k - left) / (right - left));
+                    const float back = (y + 60 - 44*smooth((u-.22f)*1.8f) + 14*smooth((u-.8f)*5)) * k;
+                    const float front = (y + 60 - 36*smooth(u*4) + 36*smooth((u-.25f)/.75f)) * k;
+                    const float top = std::min(back,front);
+                    for (int j = std::max(0,int(top)); j < std::min(float(Ui::size),bottom); ++j) {
+                        const Color hill = mix(0x427cc4, 0x056b7e, j+.5f-front);
+                        g.r.pixel(i,j,hill,g.alpha*sat(j+.5f-top)*sat(bottom-j));
+                    }
                 }
             }
             g.text(buf,x-42,y,w-84,white,68,LV_TEXT_ALIGN_LEFT);
@@ -996,7 +989,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
 void View::measure(float &width, float &height) const {
     if (!impl || open_) { width=350; height=396; return; }
     const float content = impl->nodes[0].height;
-    height = std::clamp(content + 97.f, 180.f, 397.f);
+    height = std::clamp(content + 111.f, 180.f, 397.f);
     width = 286;
     for (int i=0; i<impl->used; ++i) {
         const auto &node = impl->nodes[i];
@@ -1034,12 +1027,12 @@ void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
     // The open panel stands alone: texts under it would peek out at its sides.
     if (r.layout && !open_) {
         const float width=std::min(304.f,r.layout->width-68);
-        v.paint(g, 0, {202, 221 + 6 * (1-t), width, v.nodes[0].height});
+        v.paint(g, 0, {202, 217 + 6 * (1-t), width, v.nodes[0].height});
     } else if (!open_)
         // Centered, but never under the head: a tall view moves down into the free space.
         v.paint(g, 0, {202, std::max(207.f, 66 + v.nodes[0].height / 2) + 9 * (1 - t), 304, v.nodes[0].height});
     if (pages > 1 && r.layout) {
-        float y = 202 + r.layout->height/2 - 16;
+        float y = 202 + r.layout->height/2 - 32;
         g.line(166,y,238,y,1.5f,track);
         const float step=72.f/pages;
         g.line(166+step*page,y,166+step*(page+1),y,2,cyan);
