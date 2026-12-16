@@ -117,7 +117,7 @@ static void showPage(int i) {
     check(live.load(gallery[live.page], ticks), "gallery JSON");
     ui.showView(live);
 }
-static void test(bool capture, bool review) {
+static void test(bool capture, bool review, bool motion) {
     std::vector<double> draws;
     auto step = [&](int ms) {
         while (ms > 0) {
@@ -142,6 +142,14 @@ static void test(bool capture, bool review) {
             step(450);
             check(ui.express(Ui::expressionName(i)), "review expression");
             const int length = Ui::duration(i);
+            if (motion) {
+                // Preserve the LVGL tick cadence while exporting the full gesture at 20 fps.
+                for (int ms = 0; ms < length + 300; ms += 50) {
+                    shot("motion-" + std::to_string(i+100) + "-" + std::to_string(1000+ms/50));
+                    step(50);
+                }
+                continue;
+            }
             int elapsed = 0, sample = 0;
             for (int time :
                  {70, length / 4, length / 2, 3 * length / 4, length - 34, length + 34, length + 300}) {
@@ -248,6 +256,18 @@ static void test(bool capture, bool review) {
     ui.action(Action::Back);
     step(730);
     check(ui.screen() == Screen::Face, "home");
+    // Count distinct light strokes through the center of each closed eye.
+    auto strokes = [](int side) {
+        int count = 0;
+        bool previous = false;
+        for (int y = 65; y < 290; ++y) {
+            const auto rgb = fredo::unpack(panel[y*size + size/2 + side*59]);
+            const bool bright = (rgb >> 16) > 100;
+            if (bright && !previous) ++count;
+            previous = bright;
+        }
+        return count;
+    };
     for (int i = 1; i < Ui::expressionCount(); i++) {
         check(ui.express(Ui::expressionName(i)), "expression");
         if (!strcmp(Ui::expressionName(i), "playful")) {
@@ -260,6 +280,8 @@ static void test(bool capture, bool review) {
             step(620);
         }
         shot(Ui::expressionName(i));
+        if (!strcmp(Ui::expressionName(i), "happy"))
+            check(strokes(-1) == 2 && strokes(1) == 2, "happy brows clear both smiling eyes");
     }
     // A normal clip must release the eyelids and settle back to idle.
     for (int i = 1; i < Ui::expressionCount(); ++i) {
@@ -278,6 +300,7 @@ static void test(bool capture, bool review) {
     check(!strcmp(Ui::expressionName(ui.expression()), "doze"), "yawn to doze");
     step(6700);
     shot("sleep");
+    check(strokes(-1) == 1 && strokes(1) == 1, "asleep brows have faded");
     ui.pointerDown(230, 230);
     ui.pointerUp(230, 230);
     step(480);
@@ -722,7 +745,8 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 &&
         (!strcmp(argv[1], "--test") || !strcmp(argv[1], "--capture") || !strcmp(argv[1], "--review"))) {
-        test(strcmp(argv[1], "--test") != 0, !strcmp(argv[1], "--review"));
+        test(strcmp(argv[1], "--test") != 0, !strcmp(argv[1], "--review"),
+             argc > 2 && !strcmp(argv[2], "--motion"));
         lv_deinit();
         return 0;
     }

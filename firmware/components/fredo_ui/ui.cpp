@@ -557,16 +557,20 @@ bool Ui::update(uint32_t now) {
     return true;
 }
 
-// A tapered quadratic stroke. One coverage pass keeps the tips soft even at 466 px.
-static void eyebrow(Raster &r, Point pos, float scale, float lift, float close, float opacity) {
+// Each side has its own pose in eye-local units. Positive tilt lowers the
+// right tip. Store the interpolated pose so interrupted clips resume smoothly.
+template <class Brow>
+static void eyebrow(Raster &r, Point pos, float scale, float visible, const Brow &b) {
+    const float opacity = visible * b.opacity;
+    if (opacity < .01f) return;
     const float unit = scale * k;
-    const float cx = pos.x * k, cy = pos.y * k - (31 + 16*lift - 3*close) * unit;
-    const float width = (20 + 3*lift) * unit;
+    const float cx = pos.x * k, cy = pos.y * k - b.height * unit;
+    const float width = b.width * unit;
     for (int i = int(cx-width); i <= cx+width; ++i) {
         const float u = (i-cx)/width;
         if (std::abs(u) >= 1) continue;
         const float arc = 1 - u*u;
-        const float center = cy + ((4 - 6*lift)*u - (4 + 5*lift)*arc) * unit;
+        const float center = cy + (b.tilt*u - b.arch*arc) * unit;
         const float radius = 3.7f * unit * std::sqrt(arc);
         for (int j = int(center-radius); j <= center+radius+1; ++j)
             r.pixel(i, j, paper, opacity * sat(radius + .5f - std::abs(j-center)));
@@ -999,6 +1003,12 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         }
     }
     const float wink = mood == Mood::playful ? pulse(145, 335, 850, 1160) : clockWink;
+    const float inhale =
+        mood == Mood::sneeze ? pulse(110, 395, 455, 615) * .52f + pulse(640, 1050, 1130, 1300) : 0;
+    const float surprise = mood == Mood::surprised ? pulse(0, 185, 460, 760)
+                           : mood == Mood::boo     ? pulse(795, 1040, 1360, 1810)
+                                                   : 0;
+    const float blast = mood == Mood::sneeze ? pulse(1200, 1350, 1410, 1650) : 0;
     const float flinch = mood == Mood::sneeze ? pulse(1110, 1290, 1540, 1830) : 0;
     const float excite = mood == Mood::boo ? pulse(220, 570, 770, 960) : 0;
     // Ease from what was actually visible, even if the previous clip was interrupted.
@@ -1029,11 +1039,12 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         lookX += 2 * gazeX * relief;
         lookY += 4 * relief;
     }
-    const bool expressive = mood == Mood::neutral || mood == Mood::smug || mood == Mood::peek;
-    face.brow = from(start.brow, expressive ? 1.f : 0.f);
-    if (mood == Mood::suspicious) {
+    if (mood == Mood::smug) {
+        lookX = lerp(lookX, 13, pulse(0, 260, 950, 1300));
+        lookY = 4;
+    } else if (mood == Mood::suspicious) {
         lookX = lerp(lookX, -16 + 31 * smooth((t - 990) / 240), pulse(0, 340, 1770, 2280));
-        lookY = 2;
+        lookY = 9;
     } else if (mood == Mood::dizzy) {
         const float orbit = pulse(0, 325, 1560, 2330);
         const float angle = t * .013f - .0000014f * t * t;
@@ -1061,6 +1072,67 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         cy -= (lift - 1) * 12 * rise;
     }
 #endif
+    // Brow beats anticipate the mouth and follow the existing motion timeline.
+    constexpr float kisses[] = {720.f, 1660.f, 2460.f};
+    auto browPose = [&](int i, float lift, float closed) -> typename Features::Brow {
+        const float side = i ? 1.f : -1.f;
+        switch (mood) {
+        case Mood::neutral:
+            return {31 + 16*lift - 3*closed, 4 - 6*lift, 4 + 5*lift, 20 + 3*lift, 1};
+        case Mood::smug: {
+            const float cock = pulse(60, 250, 410, 590) + .75f*pulse(520, 670, 770, 1000);
+            if (i) return {48 + 9*cock, -4, 10, 22, 1};
+            return {35, 3, 3, 20, 1};
+        }
+        case Mood::playful:
+            if (i) return {51 - 21*wink, -3, 8, 20, 1};
+            return {47 + 10*pulse(90, 270, 510, 890), 5, 9, 21, 1};
+        case Mood::happy:
+            return {51 - 15*happy + 7*pulse(490, 690, 785, 980), -4*side, 8 - 4*happy, 21 - 4*happy, 1 - .23f*happy};
+        case Mood::content:
+            return {46 - 14*happy, 2*side, 3, 17, 1 - .50f*happy};
+        case Mood::curious:
+            if (i) return {54 + 11*pulse(40, 310, 770, 1260), -5, 11, 22, 1};
+            return {34, 5, 4, 20, 1};
+        case Mood::peek:
+            return {49 + 8*lift, 3*side, 5 + 5*lift, 20, 1};
+        case Mood::suspicious:
+            return {29 + 10*lift, -4*side, 2 + 4*lift, 23, 1};
+        case Mood::angry:
+            return {27 - 4*pulse(120, 310, 770, 1170), -9*side, 1, 25, 1};
+        case Mood::worried:
+            return {34 + 4*pulse(40, 330, 820, 1240), 10*side, 3, 22, 1};
+        case Mood::surprised:
+            return {55 + 9*surprise, 0, 10, 18, 1};
+        case Mood::boo:
+            return {49 - 20*excite + 11*surprise, -5*side*excite, 6 + 4*surprise, 22, 1};
+        case Mood::dizzy: {
+            const float wobble = side * face.gx / 18;
+            return {54 + 5*wobble, 7*wobble, 7, 19, 1};
+        }
+        case Mood::shy:
+            return {52 + 3*side, 7*side, 4, 17, .9f};
+        case Mood::starry:
+            return {49 + 7*amount, 0, 9, 18, 1 - .35f*amount};
+        case Mood::love:
+            return {48 + 3*std::sin(t*.009f), 4*side, 7, 19, 1};
+        case Mood::kiss: {
+            float send = 0;
+            for (float launch : kisses)
+                send += pulse(launch-200, launch, launch+70, launch+360);
+            return {43 + 8*send, 3*side, 7, 18, 1};
+        }
+        case Mood::sneeze:
+            return {48 + 12*inhale - 22*flinch, side*(4*inhale - 9*blast), 6 - 4*flinch, 22, 1};
+        case Mood::sleepy:
+            return {33 - 12*rest, 4*side, 3, 20, 1 - .5f*rest};
+        case Mood::yawn:
+            return {33 + 9*yawn, 7*side, 5 + 4*yawn, 19, .75f};
+        case Mood::doze:
+            return {37 - 14*rest, 3*side, 3, 18, .72f*(1 - sleep)};
+        }
+        return {};
+    };
     for (int i = 0; i < 2; i++) {
         const auto a = prev.eyes[i], b = e.eyes[i];
         auto pos = local(lerp(a.x, b.x, progress) - 202, lerp(a.y, b.y, progress) - 188);
@@ -1086,13 +1158,26 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
             lid = i ? .025f : .20f;
             slope = side * .11f;
         } else if (mood == Mood::suspicious) {
-            lid = (i ? .39f : .31f) + .08f * pulse(740, 960, 1090, 1340);
+            lid = .32f - .1f * lift + .07f * pulse(740, 960, 1090, 1340);
             slope = side * .095f;
         } else if (mood == Mood::sleepy || mood == Mood::yawn) {
             lid = .23f;
         }
         face.lid[i] = from(start.lid[i], lid);
         face.slope[i] = from(start.slope[i], slope);
+        const auto &before = start.brows[i];
+        const auto target = browPose(i, lift, closed);
+        auto &brow = face.brows[i];
+        brow = {from(before.height, target.height), from(before.tilt, target.tilt),
+                from(before.arch, target.arch), from(before.width, target.width),
+                from(before.opacity, target.opacity)};
+        // Shape and eyelid transitions have different durations. Leave a gap
+        // above the visible eye even if a larger expression is interrupted.
+        const float h = lerp(a.h, b.h, progress) * (1 - .22f * relief);
+        const float lidWeight = 1 - smooth(closed);
+        const float exposed = 1 - std::max(.88f * closed, 2 * face.lid[i] * lidWeight);
+        brow.height = std::max(brow.height, h * exposed + 7);
+        eyebrow(r, pos, s, relief, brow);
         // Change shape at the narrowest point of a blink, never stack two eyes.
         if (unfold > 0) {
             const bool heart = face.emblem > 0;
@@ -1101,24 +1186,13 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
                    .12f + .88f * unfold);
         } else {
             const float w = lerp(a.w, b.w, progress) * s * (1 - .21f * relief);
-            const float h = lerp(a.h, b.h, progress) * s * (1 - .22f * relief);
-            const float lidWeight = 1 - smooth(closed);
-            const float brow = face.brow * relief * (1 - amount);
-            if (brow > .01f)
-                eyebrow(r, pos, s, lift, closed, brow);
-            eye(r, pos.x, pos.y, w, h, lerp(a.r, b.r, progress) * s * (1 - .27f * relief),
+            eye(r, pos.x, pos.y, w, h * s, lerp(a.r, b.r, progress) * s * (1 - .27f * relief),
                 face.gx * s,
                 lerp(face.gy, face.gy * .56f + 1, relief) * s, closed,
                 lerp(lerp(face.bend, .35f, std::max(reaction, i ? clockWink : 0.f)), 0, smooth(amount / .43f)), face.lid[i] * lidWeight,
                 face.slope[i] * lidWeight, paper, m > .8f);
         }
     }
-    const float inhale =
-        mood == Mood::sneeze ? pulse(110, 395, 455, 615) * .52f + pulse(640, 1050, 1130, 1300) : 0;
-    const float surprise = mood == Mood::surprised ? pulse(0, 185, 460, 760)
-                           : mood == Mood::boo     ? pulse(795, 1040, 1360, 1810)
-                                                   : 0;
-    const float blast = mood == Mood::sneeze ? pulse(1200, 1350, 1410, 1650) : 0;
     face.mouthW = from(start.mouthW, 22 * yawn + 9 * inhale + 23 * blast + 10 * surprise);
     face.mouthH = from(start.mouthH, 32 * yawn + 11 * inhale + 10 * blast + 13 * surprise);
     auto mouth = local(0, (65 + 3 * yawn) * pose.scale_y());
@@ -1181,7 +1255,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     }
     if (mood == Mood::kiss && relief > 0) {
         // Each heart leaves on a forward nod and rises on its own arc.
-        for (float launch : {720.f, 1660.f, 2460.f}) {
+        for (float launch : kisses) {
             const float a = sat((t - launch) / 685);
             if (a <= 0 || a >= 1)
                 continue;

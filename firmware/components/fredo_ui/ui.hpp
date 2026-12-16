@@ -74,7 +74,10 @@ class Ui {
     int mood_ = 0, previous_ = 0, selected_ = 0, oldApp_ = 0, direction_ = 0, cycle_ = 0;
     struct Features {
         float closed[2]{}, lid[2]{}, slope[2]{};
-        float brow = 0, bend = -.28f, emblem = 0, gx = 0, gy = 0;
+        struct Brow {
+            float height = 42, tilt = 0, arch = 6, width = 20, opacity = 0;
+        } brows[2];
+        float bend = -.28f, emblem = 0, gx = 0, gy = 0;
         float mouthW = 0, mouthH = 0;
         float scale = 1, cx = 202, cy = 188; // the head's center and scale, for the gears
         float glint = 1;                      // the head's glint gives way to the gears
