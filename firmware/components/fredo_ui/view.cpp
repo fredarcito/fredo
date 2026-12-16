@@ -45,9 +45,9 @@ int textLines(const Json &p) {
 int count(const Json &a) {
     return a.IsArray() ? int(a.Size()) : 0;
 }
-constexpr Color white = 0xf3f8ff, grey = 0x9eb1c9, cyan = 0x71d9ff, mint = 0x75e6b9, coral = 0xff938e,
-                purple = 0xc0a2ff, gold = 0xffcf80, track = 0x1a2638;
-constexpr Color palette[] = {cyan, purple, mint, gold, coral, 0x6f8cfa};
+constexpr Color white = 0xf5f6f8, grey = 0xacc2d2, cyan = 0x90c8ec, mint = 0x73e3cd, coral = 0xffa29a,
+                purple = 0xb7b0db, gold = 0xffce87, track = 0x294251;
+constexpr Color palette[] = {cyan, mint, 0x678fb0, purple, gold, coral};
 Color tone(const Json &p, Color fallback = cyan) {
     auto t = str(p, "tone");
     return eq(t, "good")      ? mint
@@ -114,7 +114,7 @@ struct Node {
 };
 constexpr int qrBytes = qrcodegen_BUFFER_LEN_FOR_VERSION(6);
 constexpr int heights[] = {0,   0,   244, 0,  37,  26, 48, 70,  29,  77,  32,  49,  48,  48,  65,
-                           174, 185, 170, 91, 110, 60, 78, 150, 172, 221, 182, 165, 188, 182, 109};
+                           174, 126, 170, 91, 158, 60, 78, 150, 172, 221, 182, 165, 188, 182, 109};
 static_assert(std::size(types) == std::size(heights));
 } // namespace
 } // namespace fredo
@@ -253,8 +253,7 @@ struct Painter {
         r.line(x, y, a, b, width, ink(c));
     }
 };
-// Spanish number format: "," for decimals and "." between thousands from five
-// digits up (97.250, but 2026), as Intl.NumberFormat('es') does.
+// Group quantities from four digits (7.400). Calendar years use their own formatter.
 void formatNumber(char *out, size_t size, double v, int decimals, bool trim) {
     char raw[48];
     std::snprintf(raw, sizeof raw, "%.*f", std::clamp(decimals, 0, 6), v);
@@ -272,7 +271,7 @@ void formatNumber(char *out, size_t size, double v, int decimals, bool trim) {
     for (size_t i = 0; i < whole; i++) {
         r += s[i];
         const size_t left = whole - i - 1;
-        if (whole >= 5 && left && left % 3 == 0) r += '.';
+        if (whole >= 4 && left && left % 3 == 0) r += '.';
     }
     if (dot) r += ',', r += dot + 1;
     std::snprintf(out, size, "%s", r.c_str());
@@ -324,7 +323,7 @@ struct View::Impl {
                 if (child < 0)
                     return -1;
                 node.child[i] = child;
-                if (type == Stack && eq(str(p, "align"), "start"))
+                if (!horizontal && type != Ring && !eq(str(p, "align"), "center"))
                     nodes[child].alignStart = true;
                 if (type == Ring && nodes[child].height > 76)
                     return -1;
@@ -402,6 +401,7 @@ struct View::Impl {
                 return -1;
             node.value = std::clamp(node.value, lo, hi);
         }
+        if (type == Progress && flag(p, "goal")) node.height = 186;
         if (type == Toggle)
             node.value = flag(p, "value");
         if (type == Calendar) {
@@ -414,6 +414,7 @@ struct View::Impl {
             node.value = num(p, "seconds");
             if (node.value <= 0 || node.value > 86400)
                 return -1;
+            node.value = std::clamp(num(p,"remaining",node.value),0.,node.value);
             node.running = flag(p, "running");
             node.tick = start;
         }
@@ -507,7 +508,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     const Color accent = tone(p);
     const char *unit = str(p, "unit");
     char buf[90];
-    auto alignment = node.alignStart ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER;
+    auto alignment = node.alignStart && node.type != Carousel && node.type != Gauge ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER;
     auto label = [&](const char *s, float cy, Color c = grey, int fs = 22) {
         g.text(s, x, cy, w, c, fs, alignment);
     };
@@ -576,7 +577,41 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         break;
     case Number: {
         fmt(node.value, integer(p, "decimals", 6), !get(p, "decimals").IsNumber());
-        label(buf, y, white, h < 40 ? 34 : h < 60 ? 48 : 68);
+        const char *sky = str(p, "sky");
+        if (*sky && w >= 190 && h >= 60) {
+            const float sunX = x + w/2 - 40;
+            if (eq(sky,"sun")) {
+                // One color per scanline, with fractional coverage at the disk edge.
+                const float radius=34*k;
+                for (int j=int((y-34)*k); j<=(y+34)*k; ++j) {
+                    const float dy=j-y*k;
+                    const float span=std::sqrt(std::max(0.f,radius*radius-dy*dy));
+                    const Color c=mix(0xffe7a6,0xff996e,(dy/radius+1)*.5f);
+                    for (int i=int(sunX*k-span); i<=sunX*k+span+1; ++i)
+                        g.r.pixel(i,j,c,g.alpha*sat(span+.5f-std::abs(i-sunX*k)));
+                }
+            } else if (eq(sky,"moon")) {
+                g.icon("moon",sunX,y,56,grey);
+            } else {
+                g.icon(eq(sky,"rain") ? "cloud-rain" : "cloud",sunX,y,56,grey);
+            }
+            // Three bands sampled by column. Only a full-width value can paint to the bezel.
+            if (std::abs(x-202)<1 && w>220) {
+                for (int i=0; i<Ui::size; ++i) {
+                    const float u = float(i)/Ui::size;
+                    const float a = y+69-6*std::sin(u*7)-59*smooth((u-.57f)*4);
+                    const float b = y+78-5*std::sin(u*8)-43*smooth((u-.66f)*4);
+                    const float c = y+85-3*std::sin(u*7)-20*smooth((u-.75f)*4);
+                    auto strip = [&](float top,float bottom,Color color) {
+                        for (int j=std::max(0,int(top*k)); j<std::min(Ui::size,int(bottom*k)); ++j)
+                            g.r.pixel(i,j,color,g.alpha);
+                    };
+                    strip(a,b,0x214455);
+                    strip(b,c,0x193749);
+                }
+            }
+            g.text(buf,x-42,y,w-84,white,68,LV_TEXT_ALIGN_LEFT);
+        } else label(buf, y, white, h < 40 ? 34 : h < 60 ? 48 : 68);
         break;
     }
     case Delta: {
@@ -592,16 +627,15 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     }
     case Tag: {
         auto s = str(p, "text");
-        g.pill(x, y, std::min(w, 28 + float(strlen(s)) * 11), 30, mix(0, accent, .18f));
         label(s, y, accent);
         break;
     }
     case Icon:
-        g.icon(str(p, "name"), x, y, std::min(w, h), accent);
+        g.icon(str(p, "name"), x, y, std::min(w, h) * .78f, accent);
         break;
     case Monogram:
-        g.dot(x, y, h * .5f, mix(0, accent, .22f));
-        label(str(p, "text"), y, accent);
+        g.dot(x, y, h * .44f, track);
+        g.text(str(p, "text"), x, y, w, accent);
         break;
     case Buttons: {
         float bw = std::min(124.f, (w - 9 * (n - 1)) / n);
@@ -610,7 +644,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             float cx = x + (j - (n - 1) * .5f) * (bw + 9);
             auto name = str(a, "icon"), s = str(a, "label");
             Color color = tone(a, accent);
-            g.pill(cx, y, *s ? bw : 46, 46, node.value == j ? color : mix(0, color, .2f));
+            g.box(cx, y, *s ? bw : 40, 40, *s ? 13 : 20, node.value == j ? color : mix(surface, color, .16f));
             Color fg = node.value == j ? 0x08101b : color;
             if (*name)
                 g.icon(name, cx - (*s ? bw / 2 - 19 : 0), y, 23, fg);
@@ -623,7 +657,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         float start = x - w / 2 + 7;
         const char *name = str(p, "icon"), *mono = str(p, "monogram");
         if (*name || *mono) {
-            g.dot(start + 19, y, 19, mix(0, accent, .16f));
+            g.dot(start + 19, y, 17, track);
             if (*name)
                 g.icon(name, start + 19, y, 22, accent);
             else
@@ -652,7 +686,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     }
     case Panel: {
         float left = x - w / 2 + 16, top = y - h / 2 + 22;
-        g.line(left, top - 9, left, y + h / 2 - 12, 1.4f, accent);
+        g.line(left, top - 9, left, y + h / 2 - 12, 1.f, accent);
         if (*str(p, "title")) {
             if (*str(p, "icon"))
                 g.icon(str(p, "icon"), left + 23, top, 20, accent);
@@ -664,20 +698,44 @@ void View::Impl::paint(Painter &g, int id, Box b) {
                    top + 39 * j, w - 42, white, 22, LV_TEXT_ALIGN_LEFT);
         break;
     }
-    case Progress:
+    case Progress: {
+        if (w < 160) {
+            g.arc(x,y,36,-pi/2,1.5f*pi,2,track);
+            g.arc(x,y,36,-pi/2,2*pi*ratio-pi/2,2,accent);
+            std::snprintf(buf,sizeof buf,"%.0f%%",100*pct);
+            g.text(buf,x,y,64,white);
+            break;
+        }
+        const float left = x-w/2, cx=x+w/2-37;
+        const float center = flag(p,"goal") ? y-19 : y;
+        fmt(node.value, integer(p,"decimals"));
+        g.text(*str(p,"label") ? buf : digits,left+(w-86)/2,center-14,w-86,white,68,LV_TEXT_ALIGN_LEFT);
+        g.text(*str(p,"label") ? str(p,"label") : unit,left+(w-90)/2,center+29,w-90,grey,22,LV_TEXT_ALIGN_LEFT);
+        g.arc(cx,center,32,-pi/2,1.5f*pi,2,track);
+        g.arc(cx,center,32,-pi/2,2*pi*ratio-pi/2,2,accent);
+        std::snprintf(buf,sizeof buf,"%.0f%%",100*pct);
+        g.text(buf,cx,center,61,accent);
+        if (flag(p,"goal")) {
+            const float bottom = y+80;
+            g.line(left,y+52,x+w/2,y+52,.65f,track);
+            formatNumber(digits,sizeof digits,hi,integer(p,"decimals"),false);
+            std::snprintf(buf,sizeof buf,"Meta %s",digits);
+            g.text(buf,x-w/4,bottom,w/2,grey,22,LV_TEXT_ALIGN_LEFT);
+            formatNumber(digits,sizeof digits,hi-val,integer(p,"decimals"),false);
+            std::snprintf(buf,sizeof buf,"Faltan %s",digits);
+            g.text(buf,x+w/4,bottom,w/2,accent,22,LV_TEXT_ALIGN_RIGHT);
+        }
+        break;
+    }
     case Gauge: {
-        bool full = node.type == Progress;
-        const float start = full ? -pi / 2 : .78f * pi, span = full ? 2 * pi : 1.44f * pi,
-                    cy = y + (full ? 0 : 12);
-        const float radius = std::min(full ? 81.f : 92.f, w * .45f);
-        g.arc(x, cy, radius, start, start + span, 7, track);
-        g.arc(x, cy, radius, start, start + span * ratio, 7, accent);
-        if (!full)
-            for (int i = 0; i <= 20; i++) {
-                float a = start + span * i / 20;
-                g.dot(x + (radius - 16) * std::cos(a), cy + (radius - 16) * std::sin(a), i % 5 ? 1 : 2,
-                      i < ratio * 20 ? accent : grey);
-            }
+        const float start = .78f*pi, span = 1.44f*pi, cy=y+12;
+        const float radius=std::min(92.f,w*.45f);
+        g.arc(x,cy,radius,start,start+span,2,track);
+        g.arc(x,cy,radius,start,start+span*ratio,2,accent);
+        for (int i=0;i<=20;i+=5) {
+            float a=start+span*i/20;
+            g.dot(x+(radius-14)*std::cos(a),cy+(radius-14)*std::sin(a),1.5f,grey);
+        }
         float a = start + span * ratio;
         g.dot(x + radius * std::cos(a), cy + radius * std::sin(a), 4, white);
         fmt(node.value, integer(p, "decimals"));
@@ -688,7 +746,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     case Counter: {
         for (int sign : {-1, 1}) {
             float cx = x + sign * std::min(w * .37f, 101.f);
-            g.dot(cx, y, 25, track);
+            g.dot(cx, y, 20, track);
             g.line(cx - 9, y, cx + 9, y, 1.7f, accent);
             if (sign > 0)
                 g.line(cx, y - 9, cx, y + 9, 1.7f, accent);
@@ -706,16 +764,23 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         }
         int sec = int(std::ceil(node.value));
         std::snprintf(buf, sizeof buf, "%02d:%02d", sec / 60, sec % 60);
-        label(buf, y - 23, white, 68);
-        g.pill(x, y + 31, 125, 40, mix(0, accent, .18f));
-        label(!sec ? "Reiniciar" : node.running ? "Pausa" : "Iniciar", y + 31, accent);
+        const float left=x-w/2, right=x+w/2, end=left+w*node.value/num(p,"seconds");
+        g.text(buf,x,y-32,w,white,68,LV_TEXT_ALIGN_LEFT);
+        g.line(left,y+14,right,y+14,2,track);
+        g.line(left,y+14,end,y+14,2,accent);
+        g.dot(end,y+14,4,accent);
+        const int total=integer(p,"seconds");
+        std::snprintf(buf,sizeof buf,"de %d %s",total%60 ? total : total/60,total%60 ? "s" : "min");
+        g.text(sec ? buf : "Reiniciar",x-25,y+57,w-50,grey,22,LV_TEXT_ALIGN_LEFT);
+        g.dot(right-21,y+57,20,track);
+        g.icon(node.running ? "pause" : "play",right-21,y+57,21,white);
         break;
     }
     case Toggle: {
         g.text(str(p, "label"), x - 42, y, w - 98, white, 22, LV_TEXT_ALIGN_LEFT);
         float cx = x + w / 2 - 40;
-        g.pill(cx, y, 66, 37, val ? accent : track);
-        g.dot(cx + (val ? 14 : -14), y, 14, val ? 0x081624 : white);
+        g.pill(cx, y, 50, 28, val ? accent : track);
+        g.dot(cx + (val ? 11 : -11), y, 11, val ? 0x081624 : white);
         break;
     }
     case Slider: {
@@ -723,9 +788,9 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         g.text(str(p, "label"), x - 38, y - 18, w - 103, white, 22, LV_TEXT_ALIGN_LEFT);
         fmt(node.value, integer(p, "decimals"));
         g.text(buf, x + w / 2 - 51, y - 18, 76, accent, 22, LV_TEXT_ALIGN_RIGHT);
-        g.line(x - span / 2, y + 16, x + span / 2, y + 16, 4, track);
-        g.line(x - span / 2, y + 16, at, y + 16, 4, accent);
-        g.dot(at, y + 16, 10, white);
+        g.line(x - span / 2, y + 16, x + span / 2, y + 16, 2, track);
+        g.line(x - span / 2, y + 16, at, y + 16, 2, accent);
+        g.dot(at, y + 16, 6, white);
         break;
     }
     case Sparkline:
@@ -757,7 +822,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
                         int col = int((left + u) * k);
                         for (int row = int(lerp(py(i - 1), py(i), u / dx) * k); row < (y + h * .5f) * k;
                              row++)
-                            g.r.pixel(col, row, g.ink(mix(0, c, .16f)));
+                            g.r.pixel(col, row, g.ink(mix(surface, c, .16f)));
                     }
                 g.line(left, py(i - 1), left + dx, py(i), 1.6f, c);
             }
@@ -771,8 +836,8 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             auto &labels = get(p, "labels");
             for (int i = 0; i < len; i++) {
                 const float cx = x + (i - (len - 1) * .5f) * dx, bar = v(i) * scale * g.progress;
-                const float size = std::min(14.f, dx * .29f);
-                g.line(cx, base, cx, base - bar, size, v(i) == high ? accent : mix(0, accent, .46f));
+                const float size = std::min(7.f, dx * .21f);
+                g.line(cx, base, cx, base - bar, size, v(i) == high ? accent : mix(surface, accent, .46f));
                 if (i < count(labels) && labels[unsigned(i)].IsString())
                     g.text(labels[unsigned(i)].GetString(), cx, y + h / 2 - 5, dx, grey);
             }
@@ -782,15 +847,15 @@ void View::Impl::paint(Painter &g, int id, Box b) {
                 float mag = std::abs(v(i)) / std::max(.001f, std::max(std::abs(high), std::abs(low)));
                 float dy =
                     2 + mag * 44 * (node.running ? .74f + .26f * std::sin(g.now * .009f + i * .46f) : .7f);
-                g.line(cx, y - dy, cx, y + dy, std::min(2.4f, span / (len * 3)),
-                       mix(purple, cyan, float(i) / len));
+                g.line(cx, y - dy, cx, y + dy, std::min(1.65f, span / (len * 3)),
+                       mix(cyan, mint, float(i) / len));
             }
         } else {
             float start = -pi / 2;
             for (int i = 0; i < len; i++) {
                 float end = start + 2 * pi * (v(i) / sum) * g.progress;
                 float space = std::min(.14f, (end - start) * .18f);
-                g.arc(x, y, 70, start + space, end - space, 8, palette[i]);
+                g.arc(x, y, 70, start + space, end - space, 4, palette[i]);
                 start = end;
             }
             g.text(str(p, "label"), x, y, 110, white, 34);
@@ -831,15 +896,15 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             float cy = y + (i - (n - 1) * .5f) * 58;
             bool done = list && (int(val) & (1 << i));
             Color c = done ? mint : list ? grey : palette[i];
-            g.dot(left, cy, list ? 12 : 6, c);
+            g.dot(left, cy, list ? 10 : 4, c);
             if (list && !done)
-                g.dot(left, cy, 10, 0);
+                g.dot(left, cy, 8.5f, surface);
             if (done) {
                 g.line(left - 5, cy, left - 1, cy + 4, 1.6f, 0x0d2527);
                 g.line(left - 1, cy + 4, left + 6, cy - 4, 1.6f, 0x0d2527);
             }
             if (!list)
-                g.text(str(a, "time"), left + 46, cy, 64, c);
+                g.text(str(a, "time"), left + 46, cy, 64, cyan);
             float start = left + (list ? 26 : 85);
             g.text(a.IsString() ? a.GetString() : str(a, "title"), (start + x + w / 2) * .5f, cy,
                    x + w / 2 - start - 4, done ? grey : white, 22, LV_TEXT_ALIGN_LEFT);
@@ -894,7 +959,8 @@ void View::measure(float &width, float &height) const {
         case Row: case List: case Checklist: case Timeline: case Panel:
         case Buttons: case Slider: case Toggle: case Bars: case Ring:
             width=354; break;
-        case Timer: case Progress: case Gauge: case QR: case Donut:
+        case Timer: case Progress: width=std::max(width,330.f); break;
+        case Gauge: case QR: case Donut:
             width=std::max(width,292.f); break;
         case Text: case Sparkline: case Wave: case Number: case Carousel:
             width=std::max(width,326.f); break;
@@ -914,7 +980,7 @@ void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
     Painter g{r, canvas, opacity, t, now};
     // The open panel stands alone: texts under it would peek out at its sides.
     if (r.layout && !open_) {
-        const float width=std::min(304.f,r.layout->width-50);
+        const float width=std::min(304.f,r.layout->width-68);
         v.paint(g, 0, {202, 221 + 6 * (1-t), width, v.nodes[0].height});
     } else if (!open_)
         // Centered, but never under the head: a tall view moves down into the free space.

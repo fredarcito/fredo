@@ -5,8 +5,7 @@
       "type": "center",
       "children": [
         "a0",
-        "a1",
-        "a2"
+        "a1"
       ],
       "props": {}
     },
@@ -19,16 +18,11 @@
     "a1": {
       "type": "progressRing",
       "props": {
-        "value": 74,
-        "unit": "%",
-        "label": "de tu meta",
-        "tone": "good"
-      }
-    },
-    "a2": {
-      "type": "label",
-      "props": {
-        "text": "7.400 de 10.000 pasos"
+        "value": 7400,
+        "label": "pasos",
+        "tone": "good",
+        "max": 10000,
+        "goal": true
       }
     }
   }

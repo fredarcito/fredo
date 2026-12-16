@@ -1,0 +1,41 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "props": {},
+      "children": [
+        "city",
+        "temp",
+        "sky",
+        "range"
+      ]
+    },
+    "city": {
+      "type": "title",
+      "props": {
+        "text": "Cúcuta"
+      }
+    },
+    "temp": {
+      "type": "number",
+      "props": {
+        "value": 28,
+        "unit": "°",
+        "sky": "sun"
+      }
+    },
+    "sky": {
+      "type": "tag",
+      "props": {
+        "text": "Despejado"
+      }
+    },
+    "range": {
+      "type": "text",
+      "props": {
+        "text": "Máx. 33° · Mín. 22°"
+      }
+    }
+  }
+}

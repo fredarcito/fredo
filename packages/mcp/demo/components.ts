@@ -16,7 +16,7 @@ await client.connect(new StdioClientTransport({
 try {
   let shown = 0;
   for (const file of (await readdir(gallery)).sort()) {
-    if (!/^(01|0[3-9]|1[0-4])-.*\.json$/.test(file)) continue;
+    if (!file.endsWith('.json')) continue;
     const view = JSON.parse(await readFile(new URL(file, gallery), 'utf8'));
     const types = Object.values(view.elements as Record<string, { type: string }>).map(el => el.type);
     if (filter && !types.includes(filter)) continue;

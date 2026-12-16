@@ -283,9 +283,15 @@ static void test(bool capture, bool review) {
             check(live.value("a2") == 5, "counter");
         }
         if (page == 4) {
-            tap(232, 300);
+            const double initial = live.value("a2");
+            check(initial <= 1110 && initial > 1108, "timer restored");
+            tap(350, 345);
             step(1100);
-            check(live.value("a2") < 1500, "timer");
+            const double paused = live.value("a2");
+            check(initial - paused < .1, "timer paused");
+            tap(350, 345);
+            step(1100);
+            check(live.value("a2") < paused - 1, "timer resumed");
         }
         if (page == 5) {
             tap(335, 185);

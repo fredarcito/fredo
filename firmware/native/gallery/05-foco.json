@@ -4,19 +4,10 @@
     "root": {
       "type": "center",
       "children": [
-        "a0",
         "a1",
-        "a2",
-        "a3"
+        "a2"
       ],
       "props": {}
-    },
-    "a0": {
-      "type": "icon",
-      "props": {
-        "name": "timer",
-        "tone": "info"
-      }
     },
     "a1": {
       "type": "title",
@@ -28,13 +19,9 @@
       "type": "timer",
       "props": {
         "seconds": 1500,
-        "tone": "good"
-      }
-    },
-    "a3": {
-      "type": "label",
-      "props": {
-        "text": "Sesión 1 de 4"
+        "remaining": 1110,
+        "running": true,
+        "tone": "info"
       }
     }
   }

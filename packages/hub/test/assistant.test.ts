@@ -49,7 +49,10 @@ it('uses the sole logged-in agent and current weather observations', async () =>
     .mockResolvedValueOnce(Response.json({current:{temperature_2m:31.5,relative_humidity_2m:47,weather_code:1,time:'2026-12-15T09:15'}})));
   const result = await app.request('/question', post({question:'clima de Cúcuta'}));
   expect(ask).toHaveBeenCalledWith('claude','clima de Cúcuta');
-  expect(await result.text()).toContain('31.5');
+  const response = await result.text();
+  expect(response).toContain('31.5');
+  expect(response).toContain('"sky":"sun"');
+  expect(response).toContain('Humedad 47 %');
 });
 it('rejects browsers, invalid choices and empty prompts', async () => {
   const app = assistant(home, ready);

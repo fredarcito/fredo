@@ -6,7 +6,7 @@ definitions validate live views and saved modules. Controls keep their state
 while the view is open. Changing a toggle or a slider does not change system settings.
 
 With the local hub and the native pet running, use `npm run demo:components`
-to play 13 native gallery examples through `fredo_view`. Pass a component name
+to play 19 native gallery examples through `fredo_view`. Pass a component name
 to leave one view open, e.g. `npm run demo:components -- slider`.
 
 - Meters and controls include `progressRing`, `gauge`, `counter`, `timer`, `toggle` and `slider`.

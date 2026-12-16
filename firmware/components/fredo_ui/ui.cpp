@@ -701,6 +701,12 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
                 c = blue <= 0 ? tinted[glow] : mix(tinted[glow], c, blue);
             if (relief < 1)
                 c = mix(body, c, relief);
+#ifdef FREDO_FLOATING
+            if (r.layout && morph > 0) {
+                const Color matte = d < 35 ? surfaceEdge : mix(0x112a3a, surface, sat(v / float(145 * unit)));
+                c = mix(c, matte, morph);
+            }
+#endif
             if (d < 44 && !r.layout)
                 r.pixel(x, y, c, smooth(.5f + (d - 32) * coverageScale));
             else
@@ -754,7 +760,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         const float gx=lerp(85.5f*sx,frame->width/2-39,m);
         const float gy=lerp(-107.5f*sy,-frame->height/2-11*sy+22,m);
         const float shine=lerp(scale,.46f,m);
-        drawGlint(r,{cx+gx*cs-gy*sn,cy+gx*sn+gy*cs},shine,shine,cs,sn,mix(prev.glint,e.glint,progress),face.glint);
+        drawGlint(r,{cx+gx*cs-gy*sn,cy+gx*sn+gy*cs},shine,shine,cs,sn,mix(prev.glint,e.glint,progress),face.glint*(1-m));
         s=lerp(scale*(1+.012f*breath),.235f,m);
         cy=lerp(cy,frame->eyesY,m);
     }
@@ -1135,10 +1141,11 @@ void Ui::draw(bool staticContent) {
 #endif
     constexpr int band = 72;
     const bool top = screen_ == Screen::App;
+    const auto backdrop = pack(!r.layout && top && view_ ? mix(0, surface, smooth(orbit_)) : 0);
     if (!staticContent)
-        std::fill_n(buffer_, pixels, 0);
+        std::fill_n(buffer_, pixels, backdrop);
     else if (top)
-        std::fill_n(buffer_, size * band, 0);
+        std::fill_n(buffer_, size * band, backdrop);
     else
         for (int y = 0; y < size; y++)
             std::fill_n(buffer_ + y * size, band, 0);

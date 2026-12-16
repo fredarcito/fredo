@@ -180,7 +180,7 @@ describe('native component limits', () => {
   it.each([
     ['gauge', { value: 101 }], ['progressRing', { value: 5, min: 5, max: 5 }],
     ['slider', { value: 1, step: 0 }], ['counter', { value: -1 }],
-    ['timer', { seconds: 86401 }], ['toggle', { label: 'Audio', value: 1 }],
+    ['timer', { seconds: 60, remaining: 61 }], ['timer', { seconds: 86401 }], ['toggle', { label: 'Audio', value: 1 }],
     ['calendar', { year: 2025, month: 2, day: 29 }],
     ['donutChart', { values: [0, 1] }], ['barChart', { values: [1, 2], labels: ['A'] }],
     ['timeline', { items: [] }], ['waveform', { values: Array(121).fill(1) }],

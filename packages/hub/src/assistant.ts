@@ -102,14 +102,19 @@ async function weather(city: string, country: string) {
   if (!place) return card(title('Clima'), text('No encontré esa ciudad.'));
   const data = await get('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({
     latitude: String(place.latitude), longitude: String(place.longitude), timezone:'auto',
-    current:'temperature_2m,relative_humidity_2m,weather_code',
+    current:'temperature_2m,relative_humidity_2m,weather_code,is_day',
+    daily:'temperature_2m_max,temperature_2m_min', forecast_days:'1',
   }));
   const {temperature_2m: value, relative_humidity_2m: humidity, weather_code: code, time} = data.current;
   if (![value,humidity,code].every(Number.isFinite)) throw Error('weather');
   const sky = ['Despejado','Casi despejado','Algo nublado','Nublado'][code] ??
     (code < 50 ? 'Niebla' : code >= 95 ? 'Tormenta' : code >= 71 && code <= 77 || code >= 85 ? 'Nieve' : 'Lluvia');
-  return card(title(place.name), {type:'number', props:{value, unit:'°C'}},
-    {type:'tag', props:{text:sky, tone:'info'}}, text('Humedad ' + humidity + ' %'),
+  const high = data.daily?.temperature_2m_max?.[0], low = data.daily?.temperature_2m_min?.[0];
+  const scene = code <= 1 ? (data.current.is_day === 0 ? 'moon' : 'sun') : code >= 50 && sky !== 'Nieve' ? 'rain' : 'cloud';
+  return card(title(place.name), {type:'number', props:{value, unit:'°C', sky:scene}},
+    {type:'tag', props:{text:sky, tone:'info'}}, text(Number.isFinite(high) && Number.isFinite(low)
+      ? 'Máx. ' + Math.round(high) + '° · Mín. ' + Math.round(low) + '° · ' + humidity + ' % HR'
+      : 'Humedad ' + humidity + ' %'),
     text('Open-Meteo · ' + time.slice(11,16)));
 }
 
