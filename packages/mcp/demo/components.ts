@@ -14,6 +14,25 @@ await client.connect(new StdioClientTransport({
   env: process.env as Record<string, string>,
 }));
 try {
+  if (filter === '--question') {
+    const question = process.argv.slice(3).join(' ').trim();
+    if (!question) throw Error('Supply a question');
+    const url = 'http://127.0.0.1:' + (process.env.FREDO_PORT || '7777') + '/assistant/question';
+    const res = await fetch(url, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({question}),
+      signal:AbortSignal.timeout(305000),
+    });
+    if (!res.ok) throw Error('Assistant HTTP ' + res.status);
+    const {view} = await res.json();
+    const result = await client.callTool({name:'fredo_view', arguments:{view}});
+    if (result.isError) throw Error(JSON.stringify(result.content));
+    console.log(Object.values(view.elements as Record<string,{type:string}>).map(el => el.type).join(', '));
+  } else await galleryDemo();
+} finally {
+  await client.close();
+}
+
+async function galleryDemo() {
   let shown = 0;
   for (const file of (await readdir(gallery)).sort()) {
     if (!file.endsWith('.json')) continue;
@@ -26,6 +45,4 @@ try {
     console.log(file, types.join(', '));
   }
   if (!shown) throw Error('No matching gallery view for ' + filter);
-} finally {
-  await client.close();
 }

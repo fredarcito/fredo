@@ -180,3 +180,57 @@ it('closes Claude Code after the idle time and does not start it again on its ow
   expect(starts).toHaveLength(1);
   await expect(readFile(join(home, 'claude-session.json'), 'utf8')).rejects.toThrow();
 });
+
+it('renders a scrollable collection, localizes controls per turn and preserves source details', async () => {
+  const rows = Array.from({length:7}, (_, i) => ({title:'project', trailing:'#'+i, detail:'Fix original '+i}));
+  const ask = vi.fn()
+    .mockResolvedValueOnce({text:JSON.stringify({lang:'es', reply:'Tenés siete resultados', title:'PRs abiertos', rows, text:'Siete resultados'})})
+    .mockResolvedValueOnce({text:JSON.stringify({lang:'en', title:'Open PRs', rows, text:'Seven results'})});
+  const app = assistant(home, async a => a === 'claude' ? 'ready' : 'missing', ask);
+  for (const [prompt,button,back] of [['Mis PRs','Responder','Tocá para volver'], ['My PRs','Reply','Tap to return']]) {
+    const result = await (await app.request('/question', post({question:prompt}))).json();
+    const nodes = result.view.elements;
+    expect(nodes.results.props.scrollable).toBe(true);
+    expect(nodes.results.children).toHaveLength(7);
+    expect(nodes.r6.props).toMatchObject({detail:'Fix original 6',backLabel:back});
+    expect(nodes.reply.props.items[0].label).toBe(button);
+    expect(result.fallback.view.elements.n1.type).toBe('text');
+  }
+});
+
+it('accepts catalog views for either agent and rejects invalid or reserved nodes', async () => {
+  const timer = {root:'t',elements:{t:{type:'timer',props:{seconds:90,field:true}}}};
+  const ask = vi.fn()
+    .mockResolvedValueOnce({text:JSON.stringify({lang:'en',viewJson:JSON.stringify(timer),text:'90 seconds'})})
+    .mockResolvedValueOnce({text:JSON.stringify({lang:'en',view:{root:'x',elements:{x:{type:'oops'}}},text:'Fallback'})})
+    .mockResolvedValueOnce({text:JSON.stringify({lang:'en',view:{root:'reply',elements:{reply:timer.elements.t}},text:'Reserved'})})
+    .mockResolvedValueOnce({text:'{"rows":['});
+  const app = assistant(home, async a => a === 'codex' ? 'ready' : 'missing', ask);
+  const next = async () => (await (await app.request('/question', post({question:'Show a timer'}))).json()).view.elements;
+  expect((await next()).t.props).toEqual({seconds:90,ofLabel:'of',restartLabel:'Restart'});
+  expect((await next()).n1.props.text).toBe('Fallback');
+  expect((await next()).n1.props.text).toBe('Reserved');
+  expect((await next()).n1.props.text).toBe('Could not display the answer.');
+});
+
+it('prefers Claude structured_output over its text summary', async () => {
+  const child = fakeChild();
+  const answer = {lang:'en',text:'One result',rows:[{title:'Task'}]};
+  child.stdin.on('data', () => child.stdout.write(JSON.stringify({
+    type:'result', result:'summary', structured_output:answer,
+  })+'\n'));
+  const session = new ClaudeSession(home, claudeArgs, {answerMs:1000,start:()=>child as never});
+  try {
+    expect(JSON.parse((await session.ask('Show tasks')).text)).toEqual(answer);
+  } finally { session.stop(); }
+});
+
+it('renders a compact English component with a real reply label', async () => {
+  const app = assistant(home, async a => a === 'claude' ? 'ready' : 'missing', async () => ({
+    text:JSON.stringify({lang:'en',text:'Timer',reply:'Your timer is ready',
+      viewJson:JSON.stringify({type:'timer',props:{seconds:1500,running:false}})}),
+  }));
+  const {view} = await (await app.request('/question',post({question:'Show me a timer'}))).json();
+  expect(view.elements.main.props.restartLabel).toBe('Restart');
+  expect(view.elements.reply.props.items[0].label).toBe('Reply');
+});

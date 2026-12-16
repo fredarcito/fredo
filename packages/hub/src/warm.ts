@@ -118,10 +118,11 @@ export class ClaudeSession {
     while ((end = this.buffer.indexOf('\n')) >= 0) {
       const line = this.buffer.slice(0, end);
       this.buffer = this.buffer.slice(end + 1);
-      let message: { type?: unknown; session_id?: unknown; result?: unknown; is_error?: unknown };
+      let message: { type?: unknown; session_id?: unknown; result?: unknown; structured_output?: unknown; is_error?: unknown };
       try { message = JSON.parse(line); } catch { continue; }
       if (message.type !== 'result') continue;
-      const ok = message.is_error !== true && typeof message.result === 'string';
+      const result = message.structured_output ? JSON.stringify(message.structured_output) : message.result;
+      const ok = message.is_error !== true && typeof result === 'string';
       // Only a conversation that answered is saved: Claude Code writes it then.
       if (ok && typeof message.session_id === 'string') {
         this.resuming = undefined;
@@ -135,7 +136,7 @@ export class ClaudeSession {
       this.waiting = undefined;
       clearTimeout(timer);
       if (!ok) reject(new Error(`claude: ${this.lastError || String(message.result ?? 'error')}`));
-      else resolve({ text: message.result as string, ...(this.session && { session: this.session }) });
+      else resolve({ text: result as string, ...(this.session && { session: this.session }) });
     }
   }
 

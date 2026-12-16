@@ -10,6 +10,8 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MESSAGES } from '@fredo/protocol';
+import { answerRule, answerSchema, decode, generated, language, reply, REPLY_KEY } from './answers.ts';
+export { REPLY_KEY };
 import { Hono } from 'hono';
 import { fredoHome } from './modules.ts';
 import { type Answer, ClaudeSession, cleanEnv } from './warm.ts';
@@ -48,17 +50,9 @@ async function detect(agent: Agent): Promise<State> {
   }
 }
 
-const weatherRule = `Para el clima actual de una ciudad devolvé únicamente CLIMA|ciudad|código ISO de país de dos letras.
-El hub consultará los datos actuales. Nunca inventes datos en vivo. Si falta la ciudad, pedila.`;
-// Added to Claude Code's own prompt: the answer is read on Fredo's round screen.
-const fredoRule = `Esta pregunta llega desde Fredo, el robot de escritorio, y la respuesta se lee en su pantalla redonda.
-Contestá en español, en texto plano sin markdown, breve y al grano: primero la respuesta, después el detalle.
-${weatherRule}`;
-const codexRule = `Sos Fredo. Contestá en español en texto plano, máximo 110 caracteres. No ejecutes acciones.
-${weatherRule}`;
-
 export const claudeArgs = ['-p','--input-format','stream-json','--output-format','stream-json','--verbose',
-  '--append-system-prompt',fredoRule];
+  '--append-system-prompt',answerRule + '\nUse StructuredOutput. Encode the view in viewJson.',
+  '--json-schema',answerSchema];
 
 type Ask = (agent: Agent, question: string) => Promise<Answer>;
 
@@ -68,7 +62,7 @@ async function codex(question: string): Promise<Answer> {
   try {
     const args = ['exec','--ephemeral','--skip-git-repo-check','--ignore-user-config','--ignore-rules',
       '--sandbox','read-only','-c','features.shell_tool=false','-'];
-    return { text: await run(agent, args, cwd, codexRule + '\n\nPregunta: ' + question) };
+    return { text: await run(agent, args, cwd, answerRule + '\nNo tools are available. Do not claim access to private data.\nQuestion: ' + question) };
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -80,9 +74,6 @@ const ANSWER_LINES = 8;
 const text = (value: string, expand = false) =>
   ({ type: 'text', props: expand ? { text: value, expand, lines: ANSWER_LINES } : { text: value } });
 const title = (value: string) => ({ type: 'title', props: { text: value } });
-/** Key of the answer card's "Responder" button, for the host to open its composer. */
-export const REPLY_KEY = 'reply';
-const replyButton = { key: REPLY_KEY, type: 'buttons', props: { items: [{ label: 'Responder', tone: 'info' }] } };
 function card(...nodes: {key?: string; type: string; props: object}[]) {
   const entries = nodes.map(({key, ...node}, i) => [key ?? 'n' + i, { ...node, children: [] }] as const);
   const root = { type: 'center', props: {}, children: entries.map(([key]) => key) };
@@ -90,16 +81,17 @@ function card(...nodes: {key?: string; type: string; props: object}[]) {
   return { type: 'view', view: MESSAGES.view.parse({ source: 'Fredo', view }).view };
 }
 
-async function weather(city: string, country: string) {
+async function weather(city: string, country: string, lang: string, labels: string[]) {
+  const en = lang === 'en', pt = lang === 'pt';
   const get = async (url: string) => {
     const res = await fetch(url, {signal: AbortSignal.timeout(8000)});
     if (!res.ok) throw Error('weather');
     return res.json();
   };
   const geo = await get('https://geocoding-api.open-meteo.com/v1/search?' +
-    new URLSearchParams({ name: city, countryCode: country, count: '1', language: 'es' }));
+    new URLSearchParams({ name: city, countryCode: country, count: '1', language: lang }));
   const place = geo.results?.[0];
-  if (!place) return card(title('Clima'), text('No encontré esa ciudad.'));
+  if (!place) return card(title(en ? 'Weather' : 'Clima'), text(en ? 'City not found.' : pt ? 'Cidade não encontrada.' : 'No encontré esa ciudad.'));
   const data = await get('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({
     latitude: String(place.latitude), longitude: String(place.longitude), timezone:'auto',
     current:'temperature_2m,relative_humidity_2m,weather_code,is_day',
@@ -107,14 +99,18 @@ async function weather(city: string, country: string) {
   }));
   const {temperature_2m: value, relative_humidity_2m: humidity, weather_code: code, time} = data.current;
   if (![value,humidity,code].every(Number.isFinite)) throw Error('weather');
-  const sky = ['Despejado','Casi despejado','Algo nublado','Nublado'][code] ??
-    (code < 50 ? 'Niebla' : code >= 95 ? 'Tormenta' : code >= 71 && code <= 77 || code >= 85 ? 'Nieve' : 'Lluvia');
+  const conditions = labels.length && labels.every(Boolean) ? labels : en
+    ? ['Clear','Mostly clear','Partly cloudy','Cloudy','Fog','Storm','Snow','Rain']
+    : pt ? ['Limpo','Quase limpo','Poucas nuvens','Nublado','Neblina','Tempestade','Neve','Chuva']
+    : ['Despejado','Casi despejado','Algo nublado','Nublado','Niebla','Tormenta','Nieve','Lluvia'];
+  const index = code <= 3 ? code : code < 50 ? 4 : code >= 95 ? 5 : (code >= 71 && code <= 77 || code >= 85) ? 6 : 7;
+  const sky = conditions[index];
   const high = data.daily?.temperature_2m_max?.[0], low = data.daily?.temperature_2m_min?.[0];
-  const scene = code <= 1 ? (data.current.is_day === 0 ? 'moon' : 'sun') : code >= 50 && sky !== 'Nieve' ? 'rain' : 'cloud';
+  const scene = code <= 1 ? (data.current.is_day === 0 ? 'moon' : 'sun') : (index === 5 || index === 7) ? 'rain' : 'cloud';
   return card(title(place.name), {type:'number', props:{value, unit:'°C', sky:scene}},
     {type:'tag', props:{text:sky, tone:'info'}}, text(Number.isFinite(high) && Number.isFinite(low)
-      ? 'Máx. ' + Math.round(high) + '° · Mín. ' + Math.round(low) + '° · ' + humidity + ' % HR'
-      : 'Humedad ' + humidity + ' %'),
+      ? (en ? 'High ' : 'Máx. ') + Math.round(high) + (en ? '° · Low ' : '° · Mín. ') + Math.round(low) + '° · ' + humidity + ' %'
+      : (en ? 'Humidity ' : pt ? 'Umidade ' : 'Humedad ') + humidity + ' %'),
     text('Open-Meteo · ' + time.slice(11,16)));
 }
 
@@ -124,7 +120,9 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask) {
   let busy = false;
   // Without a given ask (tests), Claude is the one warm session of this hub.
   const session = given ? undefined : new ClaudeSession(home, claudeArgs, { answerMs: ANSWER_MS });
-  const ask: Ask = given ?? ((agent, question) => agent === 'claude' ? session!.ask(question) : codex(question));
+  const turn = '[Fredo UI: use StructuredOutput in the language of this question. For lists use rows and a short localized heading in title. Preserve the original source title verbatim in detail. For a timer, chart, calendar or other visual result ALWAYS set viewJson to a JSON string of one catalog component {"type":"...","props":{...}} or a full {root,elements} view.]';
+  const ask: Ask = given ?? ((agent, question) => agent === 'claude'
+    ? session!.ask(question + '\n' + turn) : codex(question));
   let pending: Promise<{claude: State; codex: State}> | undefined;
   async function agents() {
     pending ??= Promise.all([probe('claude'), probe('codex')])
@@ -156,28 +154,38 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask) {
     const question: unknown = body?.question;
     if (typeof question !== 'string' || !question.trim() || question.length > 1000)
       return c.json({error:'invalid'},400);
-    if (busy) return c.json(card(title('Fredo'), text('Hay una pregunta en curso.')));
+    const fallback = language(question);
+    const local = (es: string, en: string, pt: string) => fallback === 'en' ? en : fallback === 'pt' ? pt : es;
+    if (busy) return c.json(card(title('Fredo'), text(local('Hay una pregunta en curso.', 'One question is in progress.', 'Há uma pergunta em andamento.'))));
     busy = true;
     try {
       const state = await agents();
       const agent = state.selected;
-      if (!agent) return c.json(card(title('Elegí un agente'), text('Clic derecho · Configuración · IA')));
-      if (state[agent] !== 'ready') return c.json(card(title(names[agent]), text('Revisá tu sesión o cambiá de agente.')));
+      if (!agent) return c.json(card(title(local('Elegí un agente','Choose an agent','Escolha um agente')), text(local('Clic derecho · Configuración · IA','Right click · Settings · AI','Clique direito · Configuração · IA'))));
+      if (state[agent] !== 'ready') return c.json(card(title(names[agent]), text(local('Revisá tu sesión o cambiá de agente.', 'Sign in or switch agents.', 'Entre ou mude de agente.'))));
       const result = await ask(agent, question.trim());
       const answer = result.text.trim();
       const match = /^CLIMA\|([^|\n]{1,60})\|([A-Z]{2})$/iu.exec(answer);
-      if (match) {
-        try { return c.json(await weather(match[1]!.trim(), match[2]!.toUpperCase())); }
-        catch { return c.json(card(title('Clima'), text('No pude consultar Open-Meteo.'))); }
-      }
       if (!answer) throw Error('empty');
-      // The whole answer in one text: the card shows its start, "Ver más" opens the rest.
-      const full = answer.replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n');
+      const a = decode(answer, fallback);
+      const city = match?.[1]?.trim() || a.city;
+      const country = match?.[2]?.toUpperCase() || a.country;
+      if (city && /^[A-Z]{2}$/.test(country)) {
+        try { return c.json(await weather(city, country, a.lang, a.conditions)); }
+        catch { return c.json(card(title('Open-Meteo'), text(local('Clima no disponible.', 'Weather unavailable.', 'Clima indisponível.')))); }
+      }
+      const view = generated(a, agent === 'claude');
+      const full = (a.text || local('No pude mostrar la respuesta.', 'Could not display the answer.', 'Não consegui mostrar a resposta.'))
+        .replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n');
       const body = text(full.length > 2000 ? full.slice(0,1999) + '…' : full, true);
-      return c.json(agent === 'claude' ? card(title(names[agent]), body, replyButton) : card(title(names[agent]), body));
+      if (a.lang !== 'es') Object.assign(body.props, {moreLabel:a.more,backLabel:a.back});
+      const replyButton = {key:REPLY_KEY, ...reply(a.label)};
+      const plain = agent === 'claude' ? card(title(names[agent]), body, replyButton) : card(title(names[agent]), body);
+      // The native renderer is authoritative for layout height and font metrics.
+      return c.json(view ? {type:'view',view,fallback:plain} : plain);
     } catch (e) {
       console.error('assistant:', (e as Error).message);
-      return c.json(card(title('Fredo'), text('El agente no respondió. Revisá tu sesión.')));
+      return c.json(card(title('Fredo'), text(local('El agente no respondió. Revisá tu sesión.', 'Agent unavailable. Check your login.', 'O agente não respondeu. Verifique a sessão.'))));
     } finally { busy = false; }
   });
   return app;

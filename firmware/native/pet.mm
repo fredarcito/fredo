@@ -235,10 +235,15 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
         if (self->ui->showingView() && !bot->reading()) return;
         const uint32_t now = uint32_t((CACurrentMediaTime()-self->epoch)*1000);
         if ([result[@"type"] isEqual:@"view"]) {
-            NSData *json = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
-            if (bot->handle(std::string((const char *)json.bytes,json.length),now)) {
-                NSLog(@"Fredo received assistant card");
-                return;
+            // Try the plain answer if the generated layout exceeds the screen budget.
+            for (NSDictionary *candidate in @[result, result[@"fallback"] ?: @{}]) {
+                if (![candidate[@"type"] isEqual:@"view"]) continue;
+                NSDictionary *message = @{@"type":@"view", @"view":candidate[@"view"]};
+                NSData *json = [NSJSONSerialization dataWithJSONObject:message options:0 error:nil];
+                if (bot->handle(std::string((const char *)json.bytes,json.length),now)) {
+                    NSLog(@"Fredo received assistant card");
+                    return;
+                }
             }
         }
         bot->handle(R"({"type":"view","view":{"root":"x","elements":{"x":{"type":"text","props":{"text":"No pude conectar con el hub."}}}}})",now);

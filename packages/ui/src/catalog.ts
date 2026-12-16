@@ -71,7 +71,7 @@ export const PROPS = {
   title: z.object({ text: line(60) }),
   label: z.object({ text: line(40) }),
   text: z.object({
-    text: line(2000),
+    text: line(2000), moreLabel: line(16).optional(), backLabel: line(40).optional(),
     expand: z.boolean().optional().describe('When true, a cut text ends in "… Ver más" and tapping it opens the full text.'),
     lines: z.number().int().min(1).max(8).optional().describe('Most lines before it is cut. Default 2.'),
   }),
@@ -112,6 +112,7 @@ export const PROPS = {
   monogram: z.object({ text: z.string().min(1).max(2), size: size.optional() }),
   row: z.object({
     title: line(40),
+    backLabel: line(40).optional(),
     detail: line(500).optional().describe("Full text shown on tapping the row."),
     subtitle: line(60).optional().describe('One line under the title.'),
     icon: iconName.optional().describe('Lucide icon on the left.'),
@@ -125,10 +126,11 @@ export const PROPS = {
     icon: iconName.optional(),
     items: z.array(line(48)).min(1).max(3).describe('Bullets, one line each.'),
   }),
-  progressRing: meter.safeExtend({ goal: z.boolean().optional() }),
+  progressRing: meter.safeExtend({ goal: z.boolean().optional(), goalLabel: line(16).optional(), leftLabel: line(16).optional() }),
   gauge: meter,
   counter: z.object(adjustable).refine(inRange, rangeError),
   timer: z.object({
+    ofLabel: line(12).optional(), restartLabel: line(16).optional(),
     seconds: z.int().min(1).max(86400), remaining: z.int().min(0).optional(),
     running: z.boolean().optional(), tone: tone.optional(),
   }).refine(p => (p.remaining ?? p.seconds) <= p.seconds, 'Remaining time cannot exceed the duration.'),
@@ -139,6 +141,7 @@ export const PROPS = {
   }).refine(p => !p.labels || p.labels.length === p.values.length, 'Supply one label per bar or omit labels.'),
   donutChart: z.object({ values: z.array(sample.positive()).min(1).max(6), label: line(24).optional() }),
   calendar: z.object({
+    monthLabel: line(32).optional(), weekdays: z.array(line(8)).length(7).optional(),
     year: z.int().min(1900).max(9999), month: z.int().min(1).max(12),
     day: z.int().min(1).max(31).optional(), tone: tone.optional(),
   }).refine(p => !p.day || p.day <= new Date(Date.UTC(p.year, p.month, 0)).getUTCDate(), 'Invalid day for this month.'),

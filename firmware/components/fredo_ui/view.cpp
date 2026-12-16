@@ -617,7 +617,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             // "expand": a cut text ends with "… Ver más" and opens the full text when tapped.
             node.cut = g.text(str(p, "text"), x, y, w, node.type == Title ? white : grey,
                               node.type == Title ? 34 : 22, alignment, node.type == Text ? textLines(p) : 1, false,
-                              flag(p, "expand") ? "Ver más" : nullptr) &&
+                              flag(p, "expand") ? str(p, "moreLabel", "Ver más") : nullptr) &&
                        flag(p, "expand");
         break;
     case Number: {
@@ -722,7 +722,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             g.text(right, end - tw / 2, y, tw, c, 22, LV_TEXT_ALIGN_RIGHT);
         float span = end - tw - start - 4;
         node.cut = g.text(str(p, "title"), start + span / 2, y - (*sub ? 11 : 0), span, flag(p,"dim") ? grey : white, 22,
-                          LV_TEXT_ALIGN_LEFT, 1, false, flag(p, "expand") ? "Ver más" : nullptr) &&
+                          LV_TEXT_ALIGN_LEFT, 1, false, flag(p, "expand") ? str(p, "moreLabel", "Ver más") : nullptr) &&
                    flag(p, "expand");
         if (*sub)
             g.text(sub, start + span / 2, y + 12, span, grey, 22, LV_TEXT_ALIGN_LEFT);
@@ -765,10 +765,10 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             const float bottom = y+80;
             g.line(left,y+52,x+w/2,y+52,.65f,track);
             formatNumber(digits,sizeof digits,hi,integer(p,"decimals"),false);
-            std::snprintf(buf,sizeof buf,"Meta %s",digits);
+            std::snprintf(buf,sizeof buf,"%s %s",str(p,"goalLabel","Meta"),digits);
             g.text(buf,x-w/4,bottom,w/2,grey,22,LV_TEXT_ALIGN_LEFT);
             formatNumber(digits,sizeof digits,hi-val,integer(p,"decimals"),false);
-            std::snprintf(buf,sizeof buf,"Faltan %s",digits);
+            std::snprintf(buf,sizeof buf,"%s %s",str(p,"leftLabel","Faltan"),digits);
             g.text(buf,x+w/4,bottom,w/2,accent,22,LV_TEXT_ALIGN_RIGHT);
         }
         break;
@@ -816,8 +816,8 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         g.line(left,y+14,end,y+14,2,accent);
         g.dot(end,y+14,4,accent);
         const int total=integer(p,"seconds");
-        std::snprintf(buf,sizeof buf,"de %d %s",total%60 ? total : total/60,total%60 ? "s" : "min");
-        g.text(sec ? buf : "Reiniciar",x-25,y+57,w-50,grey,22,LV_TEXT_ALIGN_LEFT);
+        std::snprintf(buf,sizeof buf,"%s %d %s",str(p,"ofLabel","de"),total%60 ? total : total/60,total%60 ? "s" : "min");
+        g.text(sec ? buf : str(p,"restartLabel","Reiniciar"),x-25,y+57,w-50,grey,22,LV_TEXT_ALIGN_LEFT);
         g.dot(right-21,y+57,20,track);
         g.icon(node.running ? "pause" : "play",right-21,y+57,21,white);
         break;
@@ -913,12 +913,14 @@ void View::Impl::paint(Painter &g, int id, Box b) {
                                                  "Mayo",       "Junio",   "Julio",     "Agosto",
                                                  "Septiembre", "Octubre", "Noviembre", "Diciembre"};
         const int m = integer(p, "month"), year = integer(p, "year"), first = firstDay(year, m);
-        std::snprintf(buf, sizeof buf, "%s %d", months[m - 1], year);
+        std::snprintf(buf, sizeof buf, "%s %d", str(p, "monthLabel", months[m - 1]), year);
         label(buf, y - 97, white, 34);
         float dx = std::min(37.f, w / 7);
         for (int i = 0; i < 7; i++) {
             char t[] = {"LMXJVSD"[i], 0};
-            g.text(t, x + (i - 3) * dx, y - 62, dx, grey);
+            const auto &days = get(p, "weekdays");
+            const char *day = count(days) == 7 && days[i].IsString() ? days[i].GetString() : t;
+            g.text(day, x + (i - 3) * dx, y - 62, dx, grey);
         }
         for (int i = 0; i < monthDays(year, m); i++) {
             int j = i + first;
@@ -1103,6 +1105,10 @@ void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
     lv_point_t body, tip;
     lv_text_get_size(&body, full_.c_str(), &fredo22, 0, lineSpace, width, LV_TEXT_FLAG_NONE);
     const char *back = "Tocá para volver";
+    for (int i = 0; i < impl->used; ++i) {
+        const char *label = str(*impl->nodes[i].props, "backLabel");
+        if (*label) { back = label; break; }
+    }
     lv_text_get_size(&tip, back, &fredo22, 0, 0, width, LV_TEXT_FLAG_NONE);
     const float total = body.y + hintGap * k + tip.y;
     maxScroll_ = std::max(0.f, (total - (innerBottom - innerTop)) / k);
