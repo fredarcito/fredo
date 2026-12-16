@@ -193,17 +193,15 @@ static void test(bool capture, bool review) {
     step(68);
     shot("clock");
     check(ui.screen() == Screen::App && ui.selected() == 4, "clock tap");
-    // Both cheeks extend below the center, with shoulders reaching along the glass.
-    auto lowerEdge = [](int offset) {
-        for (int y = 71; y >= 0; --y)
-            if (panel[y * size + size / 2 + offset])
-                return y;
-        return -1;
+    // The higher right lobe, lower left lobe and notch must fit inside the glass.
+    auto firstLit = [](int offset) {
+        for (int y = 0; y < 72; ++y)
+            if (panel[y * size + size / 2 + offset]) return y;
+        return 72;
     };
-    for (int side : {-1, 1}) {
-        check(lowerEdge(side * 21) >= lowerEdge(0) + 2, "upper rim cheek");
-        check(lowerEdge(side * 100) > 23, "upper rim shoulder");
-    }
+    check(firstLit(35) < firstLit(-33) && firstLit(-33) < firstLit(0), "asymmetric crown");
+    check(firstLit(0) + 6 < firstLit(90) && firstLit(90) < 42, "head joins shoulders");
+    check(hasGlint(size / 2 + 42, 11), "crown reflection");
     for (int i = 1; i <= Ui::appCount(); i++) {
         ui.action(Action::Next);
         step(480);
@@ -563,6 +561,16 @@ static void testPet(bool capture) {
     ui.pointerUp(int(106 * fredo::k), int(100 * fredo::k));
     check(ui.screen() == Screen::App, "pet menu hit");
     settle("app");
+    for (int i = 0; i < 4; ++i)
+        ui.action(Action::Next);
+    settle("clock");
+    check(ui.selected() == 4, "pet clock selected");
+    auto covered = [&](float dx, float dy) {
+        return mask[int((frame.top() + dy)*fredo::k)*size + int((frame.x + dx)*fredo::k)] > 127;
+    };
+    check(covered(37, 7) && !covered(-35, 7) && covered(-35, 12) && !covered(0, 12),
+          "pet crown has two distinct lobes");
+    check(covered(0, 22) && !covered(105, 22) && covered(105, 31), "pet shoulder coverage");
     send(R"({"type":"focus","seconds":1500,"label":"Concentración"})");
     settle("timer");
     const float timer = frame.width;
