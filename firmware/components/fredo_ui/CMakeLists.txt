@@ -1,6 +1,6 @@
 set(gen "${CMAKE_CURRENT_BINARY_DIR}/assets")
 set(base "${CMAKE_CURRENT_LIST_DIR}/../../..")
-set(fonts "${gen}/fredo14.c" "${gen}/fredo22.c" "${gen}/fredo34.c" "${gen}/fredo48.c" "${gen}/fredo68.c")
+set(fonts "${gen}/fredo14.c" "${gen}/fredo22.c" "${gen}/fredo34.c" "${gen}/fredo48.c" "${gen}/fredo68.c" "${gen}/fredo86.c")
 set(sources ui.cpp view.cpp robot.cpp "${gen}/assets.hpp" ${fonts})
 if(ESP_PLATFORM)
   idf_component_register(SRCS ${sources} INCLUDE_DIRS "." "../../motion" REQUIRES lvgl__lvgl)

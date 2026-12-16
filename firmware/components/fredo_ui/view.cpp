@@ -45,8 +45,8 @@ int textLines(const Json &p) {
 int count(const Json &a) {
     return a.IsArray() ? int(a.Size()) : 0;
 }
-constexpr Color white = paper, grey = 0x96c9e6, cyan = 0x90c8ec, mint = 0x73e3cd, coral = 0xffa29a,
-                purple = 0xb7b0db, gold = 0xffce87, track = 0x294251;
+constexpr Color white = paper, grey = 0x96c9e6, cyan = popAqua, mint = 0x58e5b4, coral = popCoral,
+                purple = 0xb7b0db, gold = popGold, track = 0x294251;
 constexpr Color palette[] = {cyan, mint, 0x678fb0, purple, gold, coral};
 Color tone(const Json &p, Color fallback = cyan) {
     auto t = str(p, "tone");
@@ -257,6 +257,35 @@ struct Painter {
         r.line(x, y, a, b, width, ink(c));
     }
 };
+// Shared by generated number tiles and the launcher's offline example.
+void skyNumber(Painter &g, float x, float y, float w, const char *sky, const char *value, bool landscape) {
+    const float sunX = x + w/2 - 40;
+    if (eq(sky,"sun")) {
+        g.r.circle(sunX, y, 42, popGold, g.alpha);
+    } else if (eq(sky,"moon")) {
+        g.icon("moon",sunX,y,56,grey);
+    } else {
+        g.icon(eq(sky,"rain") ? "cloud-rain" : "cloud",sunX,y,56,grey);
+    }
+    // Keep the landscape inside the right side of the weather tile.
+    // Cover the base of the sun, leaving the condition and range readable.
+    if (landscape && w > 220) {
+        const float left = x + 14, right = x + w/2;
+        const float bottom = (y + 60) * k;
+        for (int i = std::max(0, int(left*k)); i < std::min(float(Ui::size), right*k); ++i) {
+            const float u = sat((i/k - left) / (right - left));
+            const float back = (y + 60 - 44*smooth((u-.22f)*1.8f) + 14*smooth((u-.8f)*5)) * k;
+            const float front = (y + 60 - 36*smooth(u*4) + 36*smooth((u-.25f)/.75f)) * k;
+            const float top = std::min(back,front);
+            for (int j = std::max(0,int(top)); j < std::min(float(Ui::size),bottom); ++j) {
+                const Color hill = mix(0x00afa7, popCoral, j+.5f-front);
+                g.r.pixel(i,j,hill,g.alpha*sat(j+.5f-top)*sat(bottom-j));
+            }
+        }
+    }
+    g.text(value,x-42,y,w-84,white,68,LV_TEXT_ALIGN_LEFT);
+}
+
 // Group quantities from four digits (7.400). Calendar years use their own formatter.
 void formatNumber(char *out, size_t size, double v, int decimals, bool trim) {
     char raw[48];
@@ -281,6 +310,15 @@ void formatNumber(char *out, size_t size, double v, int decimals, bool trim) {
     std::snprintf(out, size, "%s", r.c_str());
 }
 } // namespace
+void drawWeatherSample(Raster &r, lv_obj_t *canvas, float x, float opacity, const char *city, const char *value) {
+    Painter g{r, canvas, opacity, 1, 0};
+    const float w = r.layout ? 266 : 288;
+    g.text(city, x, 127, w, paper, 34, LV_TEXT_ALIGN_LEFT);
+    skyNumber(g, x, 184, w, "sun", value, true);
+    g.text("Despejado", x, 241, w, popAqua, 22, LV_TEXT_ALIGN_LEFT);
+    g.text("Máx. 33° · Mín. 22°", x, 278, w, paper, 22, LV_TEXT_ALIGN_LEFT);
+}
+
 struct View::Impl {
     rapidjson::MemoryPoolAllocator<> pool{4096};
     rapidjson::Document doc{&pool};
@@ -289,7 +327,7 @@ struct View::Impl {
     float pressX = 0, pressY = 0;
     uint8_t qr[2][qrBytes]{};
     uint32_t start = 0, last = 0;
-    bool dirty = true;
+    bool dirty = true, skyVisible = false;
     Node *list = nullptr;
     float target = 0, limit = 0, lastY = 0, velocity = 0;
     uint32_t moved = 0;
@@ -360,8 +398,10 @@ struct View::Impl {
             return -1;
         if (type == Row && !*str(p, "title"))
             return -1;
-        if (type == Number)
+        if (type == Number) {
             node.height = eq(str(p, "size"), "sm") ? 36 : eq(str(p, "size"), "md") ? 51 : 70;
+            skyVisible |= node.height >= 60 && *str(p, "sky");
+        }
         if (type == Icon || type == Monogram)
             node.height = eq(str(p, "size"), "sm") ? 28 : eq(str(p, "size"), "lg") ? 62 : 44;
         // A short text fits one line, unless it breaks its own line (the mailbox's pages).
@@ -455,6 +495,9 @@ struct View::Impl {
 };
 View::~View() {
     delete impl;
+}
+bool View::hasSky() const {
+    return impl && !open_ && impl->skyVisible;
 }
 bool View::load(const char *json, uint32_t now) {
     if (!json || strlen(json) > 8192)
@@ -615,7 +658,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             g.text(line, x, y, w, grey, 22, alignment, node.type == Text ? textLines(p) : 1, true);
         } else
             // "expand": a cut text ends with "… Ver más" and opens the full text when tapped.
-            node.cut = g.text(str(p, "text"), x, y, w, node.type == Title ? white : grey,
+            node.cut = g.text(str(p, "text"), x, y, w, node.type == Title || skyVisible ? white : grey,
                               node.type == Title ? 34 : 22, alignment, node.type == Text ? textLines(p) : 1, false,
                               flag(p, "expand") ? str(p, "moreLabel", "Ver más") : nullptr) &&
                        flag(p, "expand");
@@ -624,31 +667,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         fmt(node.value, integer(p, "decimals", 6), !get(p, "decimals").IsNumber());
         const char *sky = str(p, "sky");
         if (*sky && w >= 190 && h >= 60) {
-            const float sunX = x + w/2 - 40;
-            if (eq(sky,"sun")) {
-                g.r.circle(sunX, y, 38, 0xffbc08, g.alpha);
-            } else if (eq(sky,"moon")) {
-                g.icon("moon",sunX,y,56,grey);
-            } else {
-                g.icon(eq(sky,"rain") ? "cloud-rain" : "cloud",sunX,y,56,grey);
-            }
-            // Keep the landscape inside the right side of the weather tile.
-            // Cover the base of the sun, leaving the condition and range readable.
-            if (std::abs(x-202) < 1 && w > 220) {
-                const float left = x + 14, right = x + w/2;
-                const float bottom = (y + 60) * k;
-                for (int i = int(left*k); i < right*k; ++i) {
-                    const float u = sat((i/k - left) / (right - left));
-                    const float back = (y + 60 - 44*smooth((u-.22f)*1.8f) + 14*smooth((u-.8f)*5)) * k;
-                    const float front = (y + 60 - 36*smooth(u*4) + 36*smooth((u-.25f)/.75f)) * k;
-                    const float top = std::min(back,front);
-                    for (int j = std::max(0,int(top)); j < std::min(float(Ui::size),bottom); ++j) {
-                        const Color hill = mix(0x427cc4, 0x056b7e, j+.5f-front);
-                        g.r.pixel(i,j,hill,g.alpha*sat(j+.5f-top)*sat(bottom-j));
-                    }
-                }
-            }
-            g.text(buf,x-42,y,w-84,white,68,LV_TEXT_ALIGN_LEFT);
+            skyNumber(g, x, y, w, sky, buf, std::abs(x-202) < 1);
         } else label(buf, y, white, h < 40 ? 34 : h < 60 ? 48 : 68);
         break;
     }

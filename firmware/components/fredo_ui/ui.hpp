@@ -103,7 +103,12 @@ class Ui {
     float thinkingBlink() const;
     void drawGears(Raster &r) const;
     float gearsIn() const;
-    bool keyboardFocus_ = false;
+    bool showingSky() const;
+    int menuFocus() const;
+    void revealSelection();
+    int lastFocus_ = -1;
+    uint32_t focusChanged_ = 0;
+    uint32_t accent_ = 0, previousAccent_ = 0, accentChanged_ = 0;
     bool settled_ = false;
 };
 } // namespace fredo

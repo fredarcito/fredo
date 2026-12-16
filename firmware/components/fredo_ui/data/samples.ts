@@ -1,6 +1,6 @@
 export const samples = [
   ['music', 'Música', 'Luz de verano', '02:14 / 03:48'],
-  ['cloud-rain', 'Clima', '18 °C', 'Lluvia ligera'],
+  ['cloud-rain', 'Clima', '28°', 'Cúcuta'],
   ['message-circle', 'Mensajes', '¿Vamos al parque?', 'Sofi · hace 2 min'],
   ['calendar-days', 'Agenda', 'Diseño', 'Hoy · 15:30'],
   ['clock', 'Reloj', '12:45', 'Montevideo'],

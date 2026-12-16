@@ -7,7 +7,8 @@
 
 namespace fredo {
 using Color = uint32_t;
-constexpr Color inkBlack = 0x040506, paper = 0xfff3dd, gel = 0x002b40, shadowBlue = 0x458aff;
+constexpr Color inkBlack = 0x040506, paper = 0xfff3dd, gel = 0x002632, gelEdge = 0x116875;
+constexpr Color popAqua = 0x12e6d9, popGold = 0xffcb35, popCoral = 0xff6264, iconDisc = 0x103a44;
 constexpr Color surface = 0x0d2030, surfaceEdge = 0x285067;
 constexpr float pi = 3.14159265f, k = Ui::size / 404.f;
 struct Point {

@@ -5,6 +5,7 @@
 
 namespace fredo {
 struct Raster;
+void drawWeatherSample(Raster &r, lv_obj_t *canvas, float x, float opacity, const char *city, const char *value);
 const uint8_t *iconMask(const char *name);
 
 // A single live view. Parse on replacement only; update controls without rebuilding JSON.
@@ -22,6 +23,7 @@ class View {
 #ifdef FREDO_FLOATING
     void measure(float &width, float &height) const;
 #endif
+    bool hasSky() const;
     bool redraw(uint32_t now) const;
     void draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity);
     bool touch(Touch event, float x, float y, uint32_t now);

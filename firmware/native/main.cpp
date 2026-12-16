@@ -163,7 +163,7 @@ static void test(bool capture, bool review) {
             }
         return false;
     };
-    check(hasGlint(308, 77) && hasGlint(356, 110), "turquoise arc and detached dot");
+    check(hasGlint(308, 77) && !hasGlint(356, 110), "single turquoise reflection");
     ui.pointerDown(230, 340);
     ui.pointerMove(230, 200);
     for (int i = 1; i <= 5; ++i) {
@@ -184,14 +184,28 @@ static void test(bool capture, bool review) {
     const auto before = flushedPixels;
     step(34);
     check(flushedPixels - before == size * 72, "only refresh the animated menu edge");
-    ui.pointerDown(231, 185);
-    ui.pointerUp(231, 185);
+    ui.pointerDown(247, 233);
+    ui.pointerUp(247, 233);
     for (int i = 1; i <= 8; ++i) {
         step(34);
         shot("orbit-" + std::to_string(i));
     }
-    step(68);
-    shot("clock");
+    auto eyeArea = [](int side) {
+        int light = 0;
+        for (int y = 0; y < 65; ++y)
+            for (int x = 0; x < 29; ++x)
+                light += panel[y * size + size/2 + side*x] == fredo::pack(fredo::paper);
+        return light;
+    };
+    for (int i = 0; i < 54; ++i) {
+        step(17);
+        if (capture) shot("wink-" + std::to_string(100+i));
+        if (i == 18) {
+            shot("clock");
+            check(eyeArea(-1) > 60 && eyeArea(1) < 45, "clock winks with one eye");
+        }
+    }
+    check(eyeArea(1) > 60, "clock opens its eye again");
     check(ui.screen() == Screen::App && ui.selected() == 4, "clock tap");
     // Both cheeks extend below the center, with shoulders reaching along the glass.
     auto lowerEdge = [](int offset) {
@@ -226,8 +240,8 @@ static void test(bool capture, bool review) {
     step(800);
     check(ui.screen() == Screen::Menu, "drag must not launch");
     shot("scroll");
-    ui.pointerDown(288, 374);
-    ui.pointerUp(288, 374);
+    ui.pointerDown(302, 328);
+    ui.pointerUp(302, 328);
     check(ui.selected() == 19 && ui.screen() == Screen::App, "last app reachable");
     ui.action(Action::Back);
     step(620);
@@ -271,6 +285,7 @@ static void test(bool capture, bool review) {
     for (int page = 0; page < int(std::size(gallery)); ++page) {
         showPage(page);
         step(560);
+        check(live.hasSky() == (page == 18), "only the weather scene directs the gaze to the sky");
         shot("gallery-" + std::to_string(101 + page));
         check(std::count_if(panel + size * 80, panel + size * 397, [](auto c) { return c != 0; }) > 400,
               "view content");
@@ -557,11 +572,14 @@ static void testPet(bool capture) {
         fclose(f);
     };
     auto settle = [&](const char *name) {
-        for (int i = 0; i < 47; ++i) {
+        const bool clock = !strcmp(name, "clock");
+        for (int i = 0; i < (clock ? 71 : 47); ++i) {
             robot.update(ticks);
             auto start = Clock::now();
             if (render(ticks + 17))
                 draws.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+            if (capture && clock)
+                snapshot((std::string(name) + "-frame-" + std::to_string(100 + i)).c_str());
             if (capture && i < 25 && !strcmp(name, "gallery-101"))
                 snapshot(("opening-" + std::to_string(100 + i)).c_str());
             check(frame.width <= 360 && frame.height <= 420, "pet bounds");

@@ -11,7 +11,7 @@ import moves from '../../../packages/face/spec/moves.json' with { type: 'json' }
 import { iconNode } from '../../../packages/ui/src/icons.ts';
 import { samples } from './data/samples.ts';
 import { rimCubics } from './data/rim-path.ts';
-import { appColors } from './data/app-colors.ts';
+import { appAccent } from './data/app-colors.ts';
 
 const out = process.argv[2];
 const retina = process.argv.includes('--retina');
@@ -82,12 +82,12 @@ const stars = face.layers.stars.polygons.map((poly, i) => {
   return '{' + poly.map(([a,b])=>'{'+[(a-x-w/2)/40,(b-y-h/2)/40].map(v=>v.toFixed(4)+'f')+'}') + '}';
 });
 lines.push('constexpr Point stars[2][10] = {'+stars+'};');
-// Sample the original quadratic glint and detached dot once on the build host.
+// Sample the original quadratic glint once on the build host.
 // Store distance in sixteenths of a design unit; no runtime blur or extra canvas.
 const glint = [];
 for (let y = 47; y < 115; y++) {
   for (let x = 250; x < 326; x++) {
-    let d2 = (x-308)**2 + (y-Math.max(95, Math.min(y, 96)))**2;
+    let d2 = Infinity;
     for (let i = 0; i <= 96; i++) {
       const t = i/96, u = 1-t;
       const dx = x - (267*u*u + 2*292*u*t + 303*t*t);
@@ -107,19 +107,19 @@ for (const name of names) {
   const tone = palettes.tones[palettes.expressions[name]];
   const colors = tone ? [tone.top,tone.core,tone.base,tone.rim] : [...head.fill.stops.map(s => s.color), '#265567'];
   const eyes = e.eyes.map(({x,y,w,h},i)=>'{'+[x+w/2,y+h/2,w/2,h/2,e.pupils.big[i]?26:25].join(',')+'}');
-  lines.push('{'+[str(name),'{'+eyes+'}',...colors.map(hex),hex(tone?.light ?? "#65ffe1"),name==='neutral'?'nullptr':'&clip<'+name+'>',moves[name]?.at(-1)[0]??0]+'},');
+  lines.push('{'+[str(name),'{'+eyes+'}',...colors.map(hex),tone ? hex(tone.light) : 'popAqua',name==='neutral'?'nullptr':'&clip<'+name+'>',moves[name]?.at(-1)[0]??0]+'},');
 }
 lines.push('};');
 function iconMask(icon) {
   const node = iconNode(icon);
   if (!node) throw Error(icon);
-  const solid = ['moon','heart','bell','message-circle'].includes(icon);
+  const solid = ['moon','bell'].includes(icon);
   const parts = node.map(([tag, attrs])=>{
     const fill = solid || (icon==='music' && tag==='circle') ? 'white' : 'none';
     return '<'+tag+' '+Object.entries(attrs).map(([key,value])=>key+'="'+value+'"').join(' ')+' fill="'+fill+'"/>';
   });
-  if (icon==='message-circle') for (const x of [8,12,16]) parts.push('<circle cx="'+x+'" cy="12" r="1.2" stroke="none" fill="black"/>');
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="'+iconRender+'" height="'+iconRender+'" stroke="white" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'+parts.join('')+'</svg>';
+  if (icon==='message-circle') for (const x of [8,12,16]) parts.push('<circle cx="'+x+'" cy="12" r="1.25" stroke="none" fill="white"/>');
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="'+iconRender+'" height="'+iconRender+'" stroke="white" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">'+parts.join('')+'</svg>';
   const rgba = new Resvg(svg,{background:'black'}).render().pixels;
   // The same vector paths for the device's and the pet's masks.
   const mask = [];
@@ -133,17 +133,9 @@ function iconMask(icon) {
   }
   return mask.join(',');
 }
-// Pastels carry the black glyphs. Keep the original accents for app headings.
-const menuColors = {
-  music: '#bba4fa', 'cloud-rain': '#83caff', 'message-circle': '#9befc3',
-  'calendar-days': '#ff9b88', clock: '#ffe385', mail: '#83caff',
-  moon: '#a5b4ff', settings: '#fff3dd', heart: '#ffb1ce',
-};
 lines.push('constexpr App apps[] = {');
 for (const [index,[icon,name,title,detail]] of samples.entries()) {
-  const [,fg] = appColors(icon,index);
-  const bg = menuColors[icon] ?? fg;
-  lines.push('{'+[str(icon),str(name.toUpperCase()),str(title),str(detail),hex(bg),hex(fg),'{'+iconMask(icon)+'}']+'},');
+  lines.push('{'+[str(icon),str(name.toUpperCase()),str(title),str(detail),appAccent(icon,index),'{'+iconMask(icon)+'}']+'},');
 }
 lines.push('};','constexpr struct { const char *name; uint8_t mask[Ui::iconSize * Ui::iconSize]; } viewIcons[] = {');
 for (const icon of ['cloud','calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','droplet','check','trending-up','trending-down','minus']) {
@@ -151,10 +143,10 @@ for (const icon of ['cloud','calendar','video','utensils','pen-tool','sparkles',
 }
 lines.push('};','}');
 // 14: only the mailbox badge's count on the small head (digits and '+').
-for (const size of [14,22,34,48,68]) {
-  const weight = size === 14 ? '700Bold' : '500Medium';
+for (const size of [14,22,34,48,68,86]) {
+  const weight = size === 14 || size >= 68 ? '700Bold' : '500Medium';
   const font = root+'node_modules/@expo-google-fonts/space-grotesk/'+weight+'/SpaceGrotesk_'+weight+'.ttf';
   execFileSync(root+'node_modules/.bin/lv_font_conv',['--font',font,'--size',String(Math.round((size === 34 ? 27 : size) * displaySize / face.canvas.targetSize)),'--bpp',retina ? '8' : '4','--no-compress',
-    '--format','lvgl','--lv-include','lvgl.h','-r',size===14?'0x2b,0x30-0x39':size===68?'0x20-0x7e,0xb0':'0x20-0x7e,0xa1-0xff,0x2026','-o',out+'/fredo'+size+'.c']);
+    '--format','lvgl','--lv-include','lvgl.h','-r',size===86?'0x30-0x39':size===14?'0x2b,0x30-0x39':size===68?'0x20-0x7e,0xb0':'0x20-0x7e,0xa1-0xff,0x2026','-o',out+'/fredo'+size+'.c']);
 }
 writeFileSync(out+'/assets.hpp',lines.join('\n'));
