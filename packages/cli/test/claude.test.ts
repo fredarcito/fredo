@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { addHooks, fredoHooks, hasHooks, mcpArgs, removeHooks, type Run } from '../src/claude.ts';
-import { setup, status, uninstall } from '../src/commands.ts';
+import { configureCodex, setup, status, uninstall } from '../src/commands.ts';
 
 const ROOT = '/opt/fredo';
 const theirs = {
@@ -133,4 +133,19 @@ describe('findPet', () => {
     expect(findPet(root, 'darwin', installed)).toBe(join(root, 'node_modules/@usefredo/pet-darwin/bin/fredo_pet'));
     expect(findPet(root, 'linux', installed)).toBeUndefined();
   });
+});
+
+it('registers Codex once and removes only Fredo hooks', async () => {
+  const file = join(await mkdtemp(join(tmpdir(), 'fredo-codex-')), 'hooks.json');
+  await writeFile(file, JSON.stringify(theirs));
+  await configureCodex(ROOT, true, file);
+  await configureCodex(ROOT, true, file);
+  const { hooks } = JSON.parse(await readFile(file, 'utf8'));
+  expect(hooks.Stop).toHaveLength(2);
+  expect(hooks.PermissionRequest).toHaveLength(1);
+  expect(hooks.PermissionRequest[0].hooks[0].command).toContain('permission-request.ts" --codex');
+  expect(hooks.UserPromptSubmit[0].hooks[0].command).toContain('notify.ts" --codex');
+  expect(hooks.Notification).toBeUndefined();
+  await configureCodex(ROOT, false, file);
+  expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(theirs);
 });

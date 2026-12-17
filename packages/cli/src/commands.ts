@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  addHooks, addMcp, hasHooks, hasMcp, readSettings, removeHooks, removeMcp, runClaude, updateSettings, type Run,
+  addHooks, addMcp, codexHooks, hasHooks, hasMcp, readSettings, removeHooks, removeMcp, runClaude, updateSettings, type Run,
 } from './claude.ts';
 
 export interface Env {
@@ -22,6 +22,15 @@ export interface Env {
 const userSettings = (env: Env) => env.settings ?? join(homedir(), '.claude', 'settings.json');
 /** The repo's own hooks, kept for working on Fredo before the fredo command existed. */
 const repoSettings = (env: Env) => join(env.root, '.claude', 'settings.local.json');
+
+const codexFile = () => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'hooks.json');
+
+export async function configureCodex(root: string, install: boolean, file = codexFile()): Promise<void> {
+  await updateSettings(file, install ? s => addHooks(s, root, codexHooks) : removeHooks);
+  console.log(install
+    ? `Hooks de Fredo registrados en ${file}. Revisalos y autorizalos en /hooks de Codex.`
+    : `Hooks de Fredo retirados de ${file}.`);
+}
 
 export async function setup(env: Env): Promise<void> {
   const log = env.log ?? console.log;
@@ -57,6 +66,10 @@ export async function status(env: Env & { url?: string }): Promise<Report> {
   if (report.hub) log(`${mark(report.robots > 0)} ${report.robots > 0 ? `${report.robots} robot(s) conectado(s)` : 'Ningún robot conectado'}`);
   log(`${mark(report.mcp)} MCP en Claude Code${report.mcp ? '' : ' (configurá con: fredo setup)'}`);
   log(`${mark(report.hooks)} Hooks en Claude Code${report.hooks ? '' : ' (configurá con: fredo setup)'}`);
+  if (!env.settings) {
+    const registered = hasHooks(await readSettings(codexFile()));
+    log(`${mark(registered)} Hooks de Codex ${registered ? 'registrados (verificá la confianza en /hooks)' : '(fredo setup --codex)'}`);
+  }
   return report;
 }
 

@@ -14,6 +14,7 @@
     "packages/cli"
   ],
   "scripts": {
+    "demo:agents": "node packages/hooks/demo/agents.mjs",
     "demo:components": "node --experimental-strip-types --no-warnings packages/mcp/demo/components.ts",
     "demo:apps": "node --experimental-strip-types --no-warnings packages/mcp/demo/apps.ts",
     "demo:status": "node --experimental-strip-types --no-warnings packages/sdk/demo/status.ts",

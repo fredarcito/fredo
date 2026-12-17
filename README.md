@@ -112,6 +112,14 @@ The hub only listens on 127.0.0.1 and has no authentication yet. Message shapes:
 `packages/protocol` (`schema/protocol.json`). Behavior rules: `CLAUDE.md`,
 "Comportamiento del contrato". Open the robot with `?hub=ws://…/ws` to use another hub.
 
+## Use Claude Code and Codex together
+
+Run `fredo setup` for Claude Code and `fredo setup --codex` for Codex.
+Review the three Fredo entries in the Codex CLI with `/hooks` before starting
+new sessions. See the [CLI guide](packages/cli/README.md#connect-codex-optional).
+With the hub and robot running, `npm run demo:agents` replays two completion
+cards and two permission requests. The demo only prints the decisions locally.
+
 ## Approve Claude Code permissions on Fredo
 
 The `PermissionRequest` hook (`packages/hooks`) puts the question at the top of

@@ -3,7 +3,7 @@
 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findPet, openPet, setup, start, status, uninstall } from './commands.ts';
+import { configureCodex, findPet, openPet, setup, start, status, uninstall } from './commands.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const [cmd = 'start', ...rest] = process.argv.slice(2);
@@ -16,7 +16,8 @@ const HELP = `Uso: fredo [comando]
   fredo pet            Abre la mascota de Mac.
   fredo setup          Conecta Claude Code a Fredo en todos tus proyectos:
                        el MCP y los hooks (permisos, "terminé", "te necesito").
-  fredo uninstall      Quita lo que agregó setup.
+  fredo setup --codex  Registra solo los hooks de Codex. Revisalos en /hooks.
+  fredo uninstall      Desconecta Claude Code. Con --codex desconecta solo Codex.
   fredo status         Hub, robot y Claude Code: qué está andando.
 `;
 
@@ -31,8 +32,8 @@ try {
       else { console.error('La mascota es solo para macOS y no está instalada.'); process.exitCode = 1; }
       break;
     }
-    case 'setup': await setup({ root }); break;
-    case 'uninstall': await uninstall({ root }); break;
+    case 'setup': await (rest.includes('--codex') ? configureCodex(root, true) : setup({ root })); break;
+    case 'uninstall': await (rest.includes('--codex') ? configureCodex(root, false) : uninstall({ root })); break;
     case 'status': await status({ root }); break;
     case 'help': case '--help': case '-h': console.log(HELP); break;
     default: console.error(`Comando desconocido: ${cmd}\n\n${HELP}`); process.exitCode = 1;

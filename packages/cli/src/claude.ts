@@ -13,7 +13,7 @@ interface Group { matcher?: string; hooks: Hook[] }
 type Hooks = Record<string, Group[]>;
 
 /** A hook command is Fredo's when it runs one of these files. */
-const OURS = /packages[\\/]hooks[\\/]src[\\/](permission-request|ask-user-question|withdraw|notify)\.(?:ts|js)"?\s*$/;
+const OURS = /packages[\\/]hooks[\\/]src[\\/](permission-request|ask-user-question|withdraw|notify)\.(?:ts|js)"?(?: --codex)?\s*$/;
 
 // Installed builds mirror the checkout layout. Keep the TypeScript flags
 // exclusively for development via npm link.
@@ -63,10 +63,23 @@ export function removeHooks(settings: Json): Json {
 }
 
 /** The settings with Fredo's hooks, replacing any earlier copy of them. */
-export function addHooks(settings: Json, root: string): Json {
+export function codexHooks(root: string): Hooks {
+  const hook = (file: string, timeout: number): Hook => ({
+    type: 'command', command: command(root, file) + ' --codex', timeout,
+  });
+  // Codex waits for PermissionRequest before offering its own native prompt.
+  // Run the short start/stop hooks in order, even for very short turns.
+  return {
+    PermissionRequest: [{ hooks: [hook('permission-request', 70)] }],
+    UserPromptSubmit: [{ hooks: [hook('notify', 5)] }],
+    Stop: [{ hooks: [hook('notify', 5)] }],
+  };
+}
+
+export function addHooks(settings: Json, root: string, build = fredoHooks): Json {
   const clean = removeHooks(settings);
   const hooks: Hooks = { ...((clean.hooks as Hooks | undefined) ?? {}) };
-  for (const [event, groups] of Object.entries(fredoHooks(root))) hooks[event] = [...(hooks[event] ?? []), ...groups];
+  for (const [event, groups] of Object.entries(build(root))) hooks[event] = [...(hooks[event] ?? []), ...groups];
   return { ...clean, hooks };
 }
 

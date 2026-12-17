@@ -38,6 +38,22 @@ registers Fredo's MCP server and adds Fredo's hooks to
 `~/.claude/settings.json`, leaving your other settings alone. Then start a new
 Claude Code session, so it picks up the change.
 
+### Connect Codex (optional)
+
+Run `fredo setup --codex` for Codex alone or in addition to Claude Code.
+In the Codex CLI, open `/hooks`, review and trust Fredo's
+`UserPromptSubmit`, `Stop` and `PermissionRequest` entries, then start a new session.
+This requires a Codex version with [permission hooks](https://developers.openai.com/codex/hooks/).
+Fredo merges entries into `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`).
+It leaves your existing desktop notification command alone.
+`fredo status` checks registration. Codex manages trust separately.
+
+Both agents share the mailbox. Each permission prompt identifies its agent.
+Codex waits up to 60 seconds for an answer on Fredo before falling back to
+its native approval flow. If Fredo is offline the hook returns no decision.
+Both agents show completion cards for turns lasting at least 30 seconds.
+Run `fredo uninstall --codex` to disconnect Codex only.
+
 ### 3. Start Fredo (every time you use it)
 
 ```sh
