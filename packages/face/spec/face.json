@@ -33,7 +33,7 @@
     "squash": { "scale": [1.16,0.78], "ms": 120 },
     "beat": { "holdMs": 700 },
     "react": { "holdMs": 1400 },
-    "idle": { "everyMs": [30000, 90000], "moves": { "yawn": 3, "curious": 3, "suspicious": 2, "content": 2, "shy": 2, "sneeze": 1 }, "back": "neutral", "sleepAfterMs": 300000 },
+    "idle": { "everyMs": [30000, 90000], "microEveryMs": [10000, 18000], "moves": { "yawn": 3, "curious": 3, "suspicious": 2, "content": 2, "shy": 2, "sneeze": 1 }, "back": "neutral", "sleepAfterMs": 300000 },
     "attention": {
       "provisional": true,
       "hops": 2, "hopPx": 14, "hopMs": 240,

@@ -64,6 +64,27 @@ static void check(bool ok, const char *what) {
         std::exit(1);
     }
 }
+// Capture the actual idle schedule, skipping only the quiet gaps between gestures.
+template<class Snapshot>
+static void testMicro(Snapshot snapshot) {
+    const uint32_t start = ticks;
+    unsigned seen = 0;
+    while (ticks - start < Ui::sleepAfterMs() && seen != 7) {
+        render(ticks + 68);
+        const auto kind = ui.microGesture();
+        if (kind == Ui::Micro::None) continue;
+        const unsigned bit = 1u << (unsigned(kind) - 1);
+        for (int frame = 0; frame < 34; ++frame) {
+            check(!ui.asleep() && !ui.expression(), "micro gesture leaves neutral intact");
+            if (!(seen & bit))
+                snapshot(("micro-" + std::to_string(int(kind)) + "-" + std::to_string(100+frame)).c_str());
+            render(ticks + 34);
+        }
+        check(ui.microGesture() == Ui::Micro::None, "micro gesture settles");
+        seen |= bit;
+    }
+    check(seen == 7, "glance, brow and tilt during idle");
+}
 #ifndef FREDO_FLOATING
 // Composite the desktop bezel separately so a partial flush never blends
 // the previous frame's edge into the next one. The RGB565 panel stays intact.
@@ -408,6 +429,9 @@ static void test(bool capture, bool review, bool motion) {
     ui.action(Action::Back);
     step(520);
     check(!ui.showingView() && ui.screen() == Screen::Menu, "gallery exit");
+    ui.action(Action::Back);
+    step(600);
+    testMicro(shot);
     std::printf("PASS %zu gallery pages and interactive controls\n", std::size(gallery));
     std::sort(draws.begin(), draws.end());
     std::printf("PASS %d apps, %d motion clips, %zu frames, %d LVGL flushes\n"
@@ -752,6 +776,7 @@ static void testPet(bool capture) {
     send(R"({"type":"inbox","items":[]})");
     settle("read");
     check(corner() == 0, "badge gone from the window shape");
+    testMicro(snapshot);
     if (capture) {
         for (int i = 0; i < int(std::size(gallery)); ++i) {
             send(std::string(R"({"type":"view","view":)") + gallery[i] + "}");

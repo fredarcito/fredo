@@ -58,6 +58,8 @@ class Ui {
     static bool idleMove(int mood);
     static int idleBack();
     static uint32_t sleepAfterMs();
+    enum class Micro { None, Glance, Brow, Tilt };
+    Micro microGesture() const { return micro_; }
     bool asleep() const { return sleeping_; }
     static int appCount();
     static int expressionCount();
@@ -87,6 +89,7 @@ class Ui {
         float bend = -.28f, emblem = 0, gx = 0, gy = 0;
         float mouthW = 0, mouthH = 0;
         float scale = 1, cx = 202, cy = 188; // the head's center and scale, for the gears
+        float browLift = 0;
         float glint = 1;                      // the head's glint gives way to the gears
         bool badge = false;                   // the pet's mailbox badge is outside the head
     };
@@ -102,6 +105,10 @@ class Ui {
     uint32_t activity_ = 0; // the last touch, pointer move or message: falls asleep after sleepAfterMs
     int lastIdle_ = -1;
     bool resting_ = false;
+    Micro micro_ = Micro::None;
+    uint32_t microSince_ = 0, microWait_ = 0;
+    unsigned microIndex_ = 0;
+    void applyMicro(bool quiet, float dt);
     uint32_t random();
     void restAgain();
     Pose pose_{}, initial_{};

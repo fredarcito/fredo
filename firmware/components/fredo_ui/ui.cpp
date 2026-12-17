@@ -151,6 +151,42 @@ void Ui::restAgain() {
     seed_ ^= now_ * 2654435761u;
     idleWait_ = idleMotion.minMs + random() % (idleMotion.maxMs - idleMotion.minMs + 1);
 }
+// Animate small offsets on the neutral pose without starting an expression or
+// changing the independent sleep and full idle motion timers.
+void Ui::applyMicro(bool quiet, float dt) {
+    constexpr uint32_t duration = 940;
+    float strength = 0;
+    if (!quiet) {
+        microWait_ = 0;
+        micro_ = Micro::None;
+    } else if (!microWait_) {
+        microSince_ = now_;
+        microWait_ = idleMotion.microMin + random() % (idleMotion.microMax - idleMotion.microMin + 1);
+    } else if (now_ - microSince_ >= microWait_) {
+        const auto ms = now_ - microSince_ - microWait_;
+        if (ms >= duration || (micro_ == Micro::None && idleWait_ - (now_ - idle_) < duration + 500)) {
+            microWait_ = 0;
+            micro_ = Micro::None;
+        } else {
+            if (micro_ == Micro::None) {
+                constexpr Micro gestures[] = {Micro::Glance, Micro::Brow, Micro::Tilt};
+                micro_ = gestures[microIndex_++ % 3];
+            }
+            const float t = float(ms);
+            strength = smooth(t / 260) * (1 - smooth((t - 440) / 500));
+        }
+    }
+    const float lift = micro_ == Micro::Brow ? 5 * strength : 0;
+    features_.browLift = lerp(features_.browLift, lift, sat(dt / 95));
+    if (micro_ == Micro::Glance) {
+        aimX_ -= .55f * strength;
+        aimY_ -= .33f * strength;
+    } else if (micro_ == Micro::Tilt) {
+        pose_.degrees -= .85f * strength;
+        pose_.y -= 1.25f * strength;
+    }
+}
+
 bool Ui::express(const char *name) {
     for (int i = 0; i < moods; i++)
         if (!strcmp(name, expressions[i].name)) {
@@ -476,7 +512,7 @@ bool Ui::update(uint32_t now) {
     const bool settling = previous_ != mood_ && now - started_ < 260;
     bool active = settling || (view_ && view_->scrolling()) || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
                   orbit_ != (screen_ == Screen::App ? 1 : 0) || std::abs(target_ - offset_) > .05f ||
-                  down_ || now - scrolled_ < 800 || now - paged_ < 1000 || mood_ || attending_ || thinking_ ||
+                  down_ || now - scrolled_ < 800 || now - paged_ < 1000 || micro_ != Micro::None || mood_ || attending_ || thinking_ ||
                   std::abs(gazeX_ - aimX_) + std::abs(gazeY_ - aimY_) > .02f;
     if (!dirty_ && elapsed < (active && !sleeping_ ? 16u : 33u))
         return false;
@@ -576,6 +612,8 @@ bool Ui::update(uint32_t now) {
         pose_ = {initial_.x * remaining, initial_.y * remaining, initial_.degrees * remaining,
                  initial_.stretch * remaining};
     }
+    applyMicro(calm && !mood_ && !sleeping_ && !attending_ && !down_ && !morph_ &&
+                   now - pointerAt_ > 650 && now - idle_ < idleWait_, dt);
     applyAttention(now);
     // Carry the color through interrupted clips instead of switching it on and off.
     const auto feeling = Mood(mood_);
@@ -1126,7 +1164,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         const float side = i ? 1.f : -1.f;
         switch (mood) {
         case Mood::neutral:
-            return {31 + 16*lift - 3*closed, 4 - 6*lift, 4 + 5*lift, 20 + 3*lift, 1};
+            return {31 + 16*lift - 3*closed + (i ? face.browLift : 0), 4 - 6*lift, 4 + 5*lift, 20 + 3*lift, 1};
         case Mood::smug: {
             const float cock = pulse(60, 250, 410, 590) + .75f*pulse(520, 670, 770, 1000);
             if (i) return {48 + 9*cock, -4, 10, 22, 1};

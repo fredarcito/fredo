@@ -104,10 +104,13 @@ lines.push('enum class Mood { '+names.join(',')+' };');
 // Life at rest (motion.idle): a random wait in everyMs, then a weighted move.
 {
   const idle = face.motion.idle, picks = Object.entries(idle.moves);
+  const [microMin, microMax] = idle.microEveryMs;
+  if (!(microMin > 0 && microMax >= microMin && microMax < idle.everyMs[0]))
+    throw new Error('motion.idle: invalid microEveryMs');
   for (const [name] of picks) if (!moves[name]) throw new Error('motion.idle: unknown move '+name);
   if (!names.includes(idle.back)) throw new Error('motion.idle: unknown back '+idle.back);
-  lines.push('constexpr struct { uint32_t minMs, maxMs; int count; Mood moves['+picks.length+']; int weights['+picks.length+']; Mood back; uint32_t sleepAfterMs; } idleMotion = {'+
-    [idle.everyMs[0], idle.everyMs[1], picks.length, '{'+picks.map(([n])=>'Mood::'+n)+'}', '{'+picks.map(([,w])=>w)+'}', 'Mood::'+idle.back, idle.sleepAfterMs]+'};');
+  lines.push('constexpr struct { uint32_t minMs, maxMs, microMin, microMax; int count; Mood moves['+picks.length+']; int weights['+picks.length+']; Mood back; uint32_t sleepAfterMs; } idleMotion = {'+
+    [idle.everyMs[0], idle.everyMs[1], microMin, microMax, picks.length, '{'+picks.map(([n])=>'Mood::'+n)+'}', '{'+picks.map(([,w])=>w)+'}', 'Mood::'+idle.back, idle.sleepAfterMs]+'};');
 }
 lines.push('constexpr Expression expressions[] = {');
 for (const name of names) {
