@@ -154,6 +154,8 @@ void Ui::restAgain() {
 bool Ui::express(const char *name) {
     for (int i = 0; i < moods; i++)
         if (!strcmp(name, expressions[i].name)) {
+            // Explicit reactions count as activity. Autonomous clips call play directly.
+            activity_ = now_;
             play(i);
             return true;
         }
@@ -161,7 +163,9 @@ bool Ui::express(const char *name) {
 }
 void Ui::attend() {
     activity_ = now_;
-    if (sleeping_)
+    // Mail interrupts the whole sleep sequence, including the first heavy lids.
+    const auto mood = Mood(mood_);
+    if (mood == Mood::sleepy || mood == Mood::yawn || mood == Mood::doze)
         play(0);
     if (looking_) {
         aimX_ = lookBackX_;

@@ -647,6 +647,27 @@ static void testPet(bool capture) {
     ui.pointerMove(int(138 * fredo::k), size/2);
     render(ticks + 100);
     check(ui.asleep(), "hovering does not wake it");
+    send(R"({"type":"face","emotion":"happy"})");
+    render(ticks + 300);
+    check(!ui.asleep() && !strcmp(Ui::expressionName(ui.expression()), "happy"), "remote reaction wakes Fredo");
+    render(ticks + 1500);
+    render(ticks + 2000);
+    check(ui.expression() == 0, "remote reaction restarts the quiet period");
+    for (const char *stage : {"sleepy", "yawn", "doze"}) {
+        render(ticks + Ui::sleepAfterMs() + 1);
+        for (int i = 0; i < 2 && strcmp(Ui::expressionName(ui.expression()), stage); ++i)
+            render(ticks + Ui::duration(ui.expression()) + 17);
+        check(!strcmp(Ui::expressionName(ui.expression()), stage), "reached sleep stage");
+        send(R"({"type":"inbox","items":[{"id":"wake","kind":"show","title":"Hola","source":"test"}]})");
+        render(ticks + 100);
+        check(!ui.asleep() && ui.expression() == 0, "mail interrupts every sleep stage");
+        render(ticks + Ui::sleepAfterMs() + 1);
+        check(!ui.asleep() && ui.expression() == 0, "unread mail keeps Fredo awake");
+        send(R"({"type":"inbox","items":[]})");
+    }
+    render(ticks + Ui::sleepAfterMs() + 1);
+    for (int i = 0; i < 3; ++i) render(ticks + Ui::duration(ui.expression()) + 17);
+    check(ui.asleep(), "can sleep again after clearing mail");
     ui.pointerDown(size/2, size/2);
     ui.pointerUp(size/2, size/2);
     render(ticks + 17);
