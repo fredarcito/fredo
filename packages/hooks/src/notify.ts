@@ -28,17 +28,18 @@ function minTurnMs(): number {
   return process.env.FREDO_NOTIFY_MIN_MS !== undefined && Number.isFinite(v) && v >= 0 ? v : MIN_TURN_MS;
 }
 
-function cardFor(input: NotifyInput): MessageInput<'show'> | null {
+function cardFor(input: NotifyInput, codex: boolean): MessageInput<'show'> | null {
   const locale = detectLocale();
+  const session = codex ? sourceFor(input, true) : input.session_id;
   switch (input.hook_event_name) {
     case 'UserPromptSubmit':
-      markTurnStart(input.session_id);
+      markTurnStart(session);
       return null;
     case 'Stop': {
       if (input.stop_hook_active) return null; // Claude keeps going
-      const started = takeTurnStart(input.session_id);
+      const started = takeTurnStart(session);
       if (started === null || Date.now() - started < minTurnMs()) return null;
-      return describeStop(input, locale);
+      return describeStop(input, locale, codex);
     }
     case 'Notification':
       return describeNotification(input, locale);
@@ -50,10 +51,11 @@ function cardFor(input: NotifyInput): MessageInput<'show'> | null {
 async function main(): Promise<void> {
   const input = JSON.parse(await readStdin()) as NotifyInput;
   const status = statusFor(input);
-  const card = cardFor(input);
+  const codex = process.argv.includes('--codex');
+  const card = cardFor(input, codex);
   if (!status && !card) return;
   const fredo = createFredo({ ...(process.env.FREDO_URL && { url: process.env.FREDO_URL }) });
-  const source = sourceFor({ hook_event_name: '', tool_name: '', ...input });
+  const source = sourceFor(input, codex);
   // The status first (it works with no robot), then the card; one failing does not stop the other.
   if (status) await fredo.status({ state: status, source }).catch(() => undefined);
   if (card) await fredo.show({ ...card, source });

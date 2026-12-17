@@ -53,8 +53,8 @@ afterEach(async () => {
   rmSync(stateDir, { recursive: true, force: true });
 });
 
-function notify(input: unknown, env: Record<string, string> = {}, raw = false) {
-  const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', NOTIFY], {
+function notify(input: unknown, env: Record<string, string> = {}, raw = false, ...args: string[]) {
+  const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', NOTIFY, ...args], {
     env: { ...process.env, FREDO_URL: hub.url, FREDO_LANG: 'es', FREDO_STATE_DIR: stateDir, FREDO_NOTIFY_MIN_MS: '0', ...env },
   });
   let stdout = '';
@@ -134,4 +134,16 @@ describe('fredo-notify (process)', () => {
     expect(await notify(notification('elicitation_dialog'), { FREDO_URL: url })).toEqual({ code: 0, stdout: '' });
     hub = await startHub({ port: 0 }); // for afterEach
   });
+});
+
+it('keeps concurrent completion cards separate by agent', async () => {
+  robot = await connectFakeRobot(hub);
+  const both = (input: unknown) => Promise.all([notify(input), notify(input, {}, false, '--codex')]);
+  await both(prompt);
+  await both(stop());
+  const cards = await robot.waitInbox(items => items.length === 2);
+  expect(cards).toEqual(expect.arrayContaining([
+    expect.objectContaining({ title: 'Claude terminó', source: 'claude-code:sess-1' }),
+    expect.objectContaining({ title: 'Codex terminó', source: 'codex:sess-1' }),
+  ]));
 });

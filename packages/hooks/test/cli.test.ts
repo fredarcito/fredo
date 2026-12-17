@@ -38,8 +38,8 @@ afterEach(async () => {
   rmSync(stateDir, { recursive: true, force: true });
 });
 
-function run(script: string, env: Record<string, string>, input: unknown) {
-  const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', script], {
+function run(script: string, env: Record<string, string>, input: unknown, ...args: string[]) {
+  const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', script, ...args], {
     env: { ...process.env, FREDO_URL: hub.url, FREDO_LANG: 'es', FREDO_STATE_DIR: stateDir, ...env },
   });
   let stdout = '';
@@ -183,4 +183,26 @@ describe('fredo-withdraw (answered in the terminal)', () => {
     robot.answer(again.id, false);
     expect(JSON.parse((await second.done).stdout).hookSpecificOutput.decision.behavior).toBe('deny');
   });
+});
+
+it('routes simultaneous Claude and Codex decisions independently, even for identical input', async () => {
+  robot = await connectFakeRobot(hub);
+  const claude = runHook();
+  const codex = run(HOOK, {}, INPUT, '--codex');
+  const items = await robot.waitInbox(list => list.length === 2);
+  const first = items.find(i => i.source === 'claude-code:sess-1')!;
+  const second = items.find(i => i.source === 'codex:sess-1')!;
+  expect(second).toMatchObject({ kind: 'ask', label: 'CODEX', detail: 'rm -rf node_modules\n/repo' });
+  expect(first.id).not.toBe(second.id);
+  robot.answer(second.id, false);
+  robot.answer(first.id, true);
+  expect(JSON.parse((await codex.done).stdout).hookSpecificOutput.decision.behavior).toBe('deny');
+  expect(JSON.parse((await claude.done).stdout).hookSpecificOutput.decision.behavior).toBe('allow');
+});
+
+it('returns no Codex decision on timeout or when offline', async () => {
+  const request = () => run(HOOK, { FREDO_ASK_TIMEOUT_MS: '60' }, INPUT, '--codex').done;
+  expect(await request()).toEqual({ code: 0, stdout: '' });
+  robot = await connectFakeRobot(hub);
+  expect(await request()).toEqual({ code: 0, stdout: '' });
 });

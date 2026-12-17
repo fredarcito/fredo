@@ -52,9 +52,9 @@ function subtitle(cwd: string | undefined, text: string | undefined): string | u
 }
 
 /** The card for a finished turn. */
-export function describeStop(input: NotifyInput, locale: Locale): MessageInput<'show'> {
+export function describeStop(input: NotifyInput, locale: Locale, codex = false): MessageInput<'show'> {
   const sub = subtitle(input.cwd, input.last_assistant_message);
-  return { title: TITLES[locale].done, ...(sub && { subtitle: sub }) };
+  return { title: codex ? TITLES[locale].done.replace('Claude', 'Codex') : TITLES[locale].done, ...(sub && { subtitle: sub }) };
 }
 
 /** The card for a notification, or null if Fredo ignores that type. */

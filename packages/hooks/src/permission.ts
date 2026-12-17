@@ -75,7 +75,7 @@ function relative(path: string, cwd: string | undefined): string {
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
 
 /** The ask Fredo shows for a permission request. */
-export function describePermission(input: PermissionRequestInput, locale: Locale): MessageInput<'ask'> {
+export function describePermission(input: PermissionRequestInput, locale: Locale, codex = false): MessageInput<'ask'> {
   const t = TITLES[locale];
   const ti = input.tool_input ?? {};
   let title: string;
@@ -83,6 +83,12 @@ export function describePermission(input: PermissionRequestInput, locale: Locale
   if (input.tool_name === 'Bash') {
     title = t.run;
     detail = str(ti.command);
+  } else if (codex && input.tool_name === 'apply_patch') {
+    title = t.edit;
+    detail = str(ti.command);
+  } else if (codex) {
+    title = t.use(input.tool_name);
+    detail = JSON.stringify(ti);
   } else if (EDIT_TOOLS.has(input.tool_name)) {
     title = t.edit;
     const path = str(ti.file_path) ?? str(ti.notebook_path);
@@ -95,7 +101,8 @@ export function describePermission(input: PermissionRequestInput, locale: Locale
     detail = Object.values(ti).map(str).find(v => v !== undefined && v.trim() !== '');
   }
   // Full text: the face fits it on screen (title 1 line, detail 2 lines with "…").
-  return { label: LABEL, title, ...(detail && { detail }) };
+  if (codex && input.cwd) detail = [detail, input.cwd].filter(Boolean).join('\n');
+  return { label: codex ? 'CODEX' : LABEL, title, ...(detail && { detail }) };
 }
 
 const ASKS = { en: 'Claude asks you', es: 'Claude te pregunta' } as const;
@@ -135,8 +142,8 @@ export function decisionFor(result: Pick<AskResult, 'approved'>): PermissionDeci
 }
 
 /** `source` for the ask: one queue per Claude Code session. */
-export function sourceFor(input: PermissionRequestInput): string {
-  return `claude-code:${input.session_id ?? 'unknown'}`.slice(0, 64);
+export function sourceFor(input: { session_id?: string }, codex = false): string {
+  return `${codex ? 'codex' : 'claude-code'}:${input.session_id ?? 'unknown'}`.slice(0, 64);
 }
 
 /** JSON with sorted keys, so the same input always gives the same text. */
