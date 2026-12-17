@@ -25,13 +25,19 @@ export class LiveModules {
   private timer: NodeJS.Timeout | undefined;
   private queue: Promise<void> = Promise.resolve();
 
-  constructor(
-    private readonly store: ModuleStore,
-    /** Called after any view changed: the hub sends the dial again. */
-    private readonly changed: () => void,
-    private readonly build: BuildView = buildView,
-    private readonly everyMs = LIVE_EVERY_MS,
-  ) {}
+  private readonly store: ModuleStore;
+  /** Called after any view changed: the hub sends the dial again. */
+  private readonly changed: () => void;
+  private readonly build: BuildView;
+  private readonly everyMs: number;
+
+  // No parameter properties: Node runs this file with type stripping only.
+  constructor(store: ModuleStore, changed: () => void, build: BuildView = buildView, everyMs = LIVE_EVERY_MS) {
+    this.store = store;
+    this.changed = changed;
+    this.build = build;
+    this.everyMs = everyMs;
+  }
 
   start(): void {
     void this.refresh();
