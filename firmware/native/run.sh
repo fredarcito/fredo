@@ -33,4 +33,8 @@ case "${1:-}" in
   *) target=fredo ;;
 esac
 cmake --build build --target "$target" -j 8
+if [ "$target" = fredo_pet ]; then
+  export FREDO_NODE="$(command -v node)"
+  export FREDO_CLI="$PWD/../../packages/cli/src/main.ts"
+fi
 exec "build/$target" "$@"

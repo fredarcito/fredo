@@ -27,7 +27,16 @@ npm install -g usefredo
 This adds the `fredo` command to your terminal. On a Mac, npm also installs
 the pet (`@usefredo/pet-darwin`).
 
-### 2. Connect Claude Code (once)
+### First launch on Mac
+
+Run `fredo`. The pet detects Claude Code and Codex. Select the agents you want
+and click **Conectar** to register their integrations. An unchecked agent keeps
+its current settings. **Después** skips setup. To reopen the card, right-click
+Fredo and choose **Configuración → Conectar agentes…**.
+Codex requires a separate trust review in `/hooks`. Click **Revisar** on Fredo
+to check again. Start a fresh agent session after setup.
+
+### Connect Claude Code from the terminal (optional)
 
 ```sh
 fredo setup

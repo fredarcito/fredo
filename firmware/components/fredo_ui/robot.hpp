@@ -15,6 +15,8 @@ class Robot {
     bool handle(const std::string &json, uint32_t now);
     void update(uint32_t now);
     void mailbox();
+    // Local setup controls live in their own view, separate from incoming messages.
+    static bool onboarding(View &view, const std::string &claude, const std::string &codex, bool result);
     size_t unread() const { return inbox.size(); }
     size_t saved() const { return modules.size(); }
     const std::string &screenType() const { return mode; }

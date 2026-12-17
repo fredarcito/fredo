@@ -36,7 +36,7 @@ function run(agent: Agent, args: string[], cwd: string, input?: string) {
   });
 }
 
-async function detect(agent: Agent): Promise<State> {
+export async function detect(agent: Agent): Promise<State> {
   try {
     const result = await run(agent, agent === 'claude' ? ['auth','status','--json'] : ['login','status'], tmpdir());
     if (agent === 'claude') {

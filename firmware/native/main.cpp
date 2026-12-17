@@ -779,6 +779,25 @@ static void testPet(bool capture) {
     settle("read");
     check(corner() == 0, "badge gone from the window shape");
     testMicro(snapshot);
+    fredo::View welcome;
+    check(fredo::Robot::onboarding(welcome, "ready", "ready", false), "onboarding");
+    ui.showView(welcome);
+    settle("welcome");
+    check(welcome.value("claude") && welcome.value("codex"), "both agents selected");
+    auto touch = [&](int x, int y) {
+        ui.pointerDown(int(x * fredo::k), int(y * fredo::k));
+        ui.pointerUp(int(x * fredo::k), int(y * fredo::k));
+    };
+    touch(305, 269);
+    check(welcome.value("claude") && !welcome.value("codex"), "independent agent switches");
+    touch(268, 325);
+    check(welcome.value("connect") == 1, "connect button hit");
+    check(fredo::Robot::onboarding(welcome, "configured", "review", true), "Codex review");
+    ui.showView(welcome);
+    settle("review");
+    check(fredo::Robot::onboarding(welcome, "missing", "missing", false), "no agents");
+    check(!welcome.value("claude") && !welcome.value("codex"), "no hidden selections");
+    send(R"({"type":"clear"})");
     if (capture) {
         for (int i = 0; i < int(std::size(gallery)); ++i) {
             send(std::string(R"({"type":"view","view":)") + gallery[i] + "}");

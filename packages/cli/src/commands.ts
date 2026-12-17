@@ -2,7 +2,7 @@
 // can point them at a temporary folder.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,9 +25,9 @@ const repoSettings = (env: Env) => join(env.root, '.claude', 'settings.local.jso
 
 const codexFile = () => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'hooks.json');
 
-export async function configureCodex(root: string, install: boolean, file = codexFile()): Promise<void> {
+export async function configureCodex(root: string, install: boolean, file = codexFile(), log = console.log): Promise<void> {
   await updateSettings(file, install ? s => addHooks(s, root, codexHooks) : removeHooks);
-  console.log(install
+  log(install
     ? `Hooks de Fredo registrados en ${file}. Revisalos y autorizalos en /hooks de Codex.`
     : `Hooks de Fredo retirados de ${file}.`);
 }
@@ -99,7 +99,10 @@ export function findPet(root: string, platform = process.platform,
 
 /** Opens the pet on its own: it outlives this command and reconnects to the hub. */
 export function openPet(path: string): number | undefined {
-  const pet = spawn(path, [], { stdio: 'ignore', detached: true });
+  const pet = spawn(path, [], {
+    stdio: 'ignore', detached: true,
+    env: { ...process.env, FREDO_NODE: process.execPath, FREDO_CLI: realpathSync(process.argv[1]!) },
+  });
   pet.on('error', () => console.error(`No pude abrir la mascota (${path}).`));
   pet.unref();
   return pet.pid;

@@ -99,7 +99,8 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     CGFloat scale;
     NSDictionary *agents;
     NSTextField *field;
-    fredo::View composer;
+    fredo::View composer, welcome;
+    BOOL configuring, reviewCodex, connected;
     BOOL waiting;
     BOOL replying; // the composer continues the last answer ("Responder")
     NSUInteger generation;
@@ -159,6 +160,82 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
         [self.window setFrameOrigin:point];
 }
 
+// Only a tap in this private View may launch setup. A remote view with the
+// same button keys has no access to this callback.
+- (void)onboard:(NSArray<NSString *> *)selection {
+    if (configuring || field || waiting || robot->reading()) return;
+    NSDictionary *env = NSProcessInfo.processInfo.environment;
+    NSString *cli = env[@"FREDO_CLI"], *node = env[@"FREDO_NODE"];
+    if (!cli || !node) return;
+    configuring = YES;
+    const BOOL applying = selection.count > 0;
+    if (applying) {
+        welcome.load(R"({"root":"x","elements":{"x":{"type":"label","props":{"text":"Conectando…"}}}})",0);
+        ui->showView(welcome);
+    }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        NSTask *task = [NSTask new];
+        task.executableURL = [NSURL fileURLWithPath:node];
+        NSMutableArray *args = [NSMutableArray array];
+        if ([cli.pathExtension isEqual:@"ts"]) [args addObjectsFromArray:@[@"--experimental-strip-types",@"--no-warnings"]];
+        [args addObjectsFromArray:@[cli,@"onboard"]];
+        [args addObjectsFromArray:selection];
+        task.arguments = args;
+        NSPipe *pipe = [NSPipe pipe];
+        task.standardOutput = pipe;
+        NSDictionary *output = nil;
+        if ([task launchAndReturnError:nil]) {
+            NSData *data = [pipe.fileHandleForReading readDataToEndOfFile];
+            [task waitUntilExit];
+            if (!task.terminationStatus && data.length)
+                output = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->configuring = NO;
+            if (self->field || self->waiting) return;
+            // A permission may temporarily cover setup. Update the underlying
+            // view without taking the mailbox away from the user.
+            bool covered = self->robot->reading();
+            if (applying ? (!covered && !self->ui->showingView(self->welcome))
+                         : (covered || self->ui->screen()!=fredo::Ui::Screen::Face)) return;
+            NSString *claude = output[@"claude"] ?: @"failed";
+            NSString *codex = output[@"codex"] ?: @"failed";
+            if (!applying && output) self->agents = output;
+            if (applying) [self reloadAgents];
+            if (!fredo::Robot::onboarding(self->welcome,claude.UTF8String,codex.UTF8String,applying)) return;
+            if (!covered) self->ui->showView(self->welcome);
+            BOOL ok = applying && ![claude isEqual:@"failed"] && ![codex isEqual:@"failed"];
+            self->reviewCodex = ok && [codex isEqual:@"review"];
+            self->connected = ok && !self->reviewCodex;
+            if (ok)
+                [self->preferences setBool:YES forKey:@"Onboarded"];
+        });
+    });
+}
+- (void)connectAgents {
+    if (robot->reading() || waiting || field || configuring) return;
+    if (ui->screen()!=fredo::Ui::Screen::Face) robot->handle(R"({"type":"clear"})",0);
+    [self onboard:@[]];
+}
+- (void)welcomeAction:(BOOL)connect index:(int)index {
+    if (!ui->showingView(welcome) || configuring) return;
+    if (!index) {
+        [preferences setBool:YES forKey:@"Onboarded"];
+        robot->handle(R"({"type":"clear"})",0);
+        if (connected) ui->express("happy");
+        return;
+    }
+    if (!connect) {
+        if (reviewCodex) [self onboard:@[@"--codex",@"--check"]];
+        else [self connectAgents];
+        return;
+    }
+    NSMutableArray *args = [NSMutableArray array];
+    if (welcome.value("claude")) [args addObject:@"--claude"];
+    if (welcome.value("codex")) [args addObject:@"--codex"];
+    if (!args.count) { NSBeep(); return; }
+    [self onboard:args];
+}
 - (void)refreshAgents:(NSDictionary *)change {
     requestAssistant(@"agents", change, ^(NSDictionary *result) {
         self->agents = result;
@@ -342,7 +419,7 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
         else
             [self performSelector:@selector(tapFace) withObject:nil afterDelay:NSEvent.doubleClickInterval];
     } else if (shape.head(p.x / fredo::k, p.y / fredo::k)) {
-        if (ui->showingView(composer)) { [self back]; return; }
+        if (ui->showingView(composer) || ui->showingView(welcome)) { [self back]; return; }
         ui->pointerDown(p.x, p.y);
         ui->pointerUp(p.x, p.y);
     }
@@ -351,6 +428,10 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     ui->scroll(-event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 36));
 }
 - (void)back {
+    if (ui->showingView(welcome)) {
+        robot->handle(R"({"type":"clear"})",0);
+        return;
+    }
     if (waiting && !ui->showingView()) { // Esc while it thinks: forget the answer
         ++generation;
         waiting = NO;
@@ -407,6 +488,7 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     for (NSInteger value : opacities)
         choice(opacityMenu, [NSString stringWithFormat:@"%ld %%", (long)value],
                @selector(setRestOpacity:), value, opacity);
+    [settings addItemWithTitle:@"Conectar agentes…" action:@selector(connectAgents) keyEquivalent:@""].target = self;
     NSMenu *ia = group(@"Inteligencia artificial");
     for (NSString *key in @[@"claude", @"codex"]) {
         NSString *name = [key isEqual:@"claude"] ? @"Claude Code" : @"Codex";
@@ -522,6 +604,13 @@ int runPet(fredo::Ui &ui, const fredo::Ui::Pixel *rgb, bool (*render)(uint32_t))
             FredoPetView *view = (__bridge FredoPetView *)context;
             dispatch_async(dispatch_get_main_queue(), ^{ [view replyFredo]; });
         };
+        surface->welcome.context = (__bridge void *)surface;
+        surface->welcome.onChange = [](const char *key, int index, double, void *ctx) {
+            const BOOL connect = !strcmp(key, "connect");
+            if (!connect && strcmp(key, "finish")) return;
+            FredoPetView *view = (__bridge FredoPetView *)ctx;
+            dispatch_async(dispatch_get_main_queue(), ^{ [view welcomeAction:connect index:index]; });
+        };
         surface->renderFrame = render;
         surface->rgb = rgb;
         surface->epoch = CACurrentMediaTime();
@@ -540,8 +629,10 @@ int runPet(fredo::Ui &ui, const fredo::Ui::Pixel *rgb, bool (*render)(uint32_t))
         surface->anchor = NSMakePoint(NSMaxX(area) - inset, NSMinY(area) + inset);
         [surface tick];
         [panel orderFrontRegardless];
-        [surface reloadAgents];
         NSArray *args = NSProcessInfo.processInfo.arguments;
+        if (![surface->preferences boolForKey:@"Onboarded"] && ![args containsObject:@"--question"])
+            [surface onboard:@[]];
+        else [surface reloadAgents];
         if (args.count == 3 && [args[1] isEqual:@"--question"]) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                 [surface askFredo];

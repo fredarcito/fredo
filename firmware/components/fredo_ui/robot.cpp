@@ -85,6 +85,42 @@ struct Page {
 };
 }
 
+bool Robot::onboarding(View &view, const S &claude, const S &codex, bool result) {
+    Page p;
+    const bool failed = claude=="failed" || codex=="failed";
+    const bool review = codex=="review";
+    const bool found = claude=="ready" || codex=="ready" || claude=="login" || codex=="login";
+    if (!result && found) {
+        p.text("intro","title","Hola, soy Fredo");
+        p.text("hint","label","Avisos y permisos");
+        auto toggle = [&](const S &key, const S &name, const S &state) {
+            if (state=="ready" || state=="login")
+                p.add(key,"toggle",R"("value":true,"label":)" + quote(name + (state=="login" ? " · Login" : "")));
+        };
+        toggle("claude","Claude Code",claude);
+        toggle("codex","Codex",codex);
+        p.add("connect","buttons",R"("items":[{"label":"Después"},{"label":"Conectar","tone":"good"}])");
+    } else {
+        p.text("intro","title",!result ? "Sin agentes" : failed ? "Revisemos" : review ? "Un paso más" : "¡Listo!");
+        if (!result) {
+            p.text("hint","text","No detecté Claude Code ni Codex.");
+        } else {
+            auto status = [&](const S &key,const S &name,const S &state) {
+                if (state!="skipped")
+                    p.text(key,"label",name + (state=="configured" ? " · Listo" : state=="review" ? " · Pendiente" : " · Error"));
+            };
+            status("claude","Claude",claude);
+            status("codex","Codex",codex);
+            if (review) p.text("hint","text","Abrí /hooks en Codex y autorizá a Fredo.");
+            else if (!failed) p.text("hint","text","Iniciá una sesión nueva.");
+        }
+        p.add("finish","buttons",!result || failed || review ?
+            R"("items":[{"label":"Cerrar"},{"label":"Revisar","tone":"good"}])" :
+            R"("items":[{"label":"Listo","tone":"good"}])");
+    }
+    return view.load(p.build().c_str(),0);
+}
+
 Robot::Robot(Ui &owner, Sender fn) : ui(owner), send(fn) {
     ui.robot_ = this;
     mail.context = this;
