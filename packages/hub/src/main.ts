@@ -15,7 +15,7 @@ const host = process.env.FREDO_HOST ?? DEFAULT_HOST;
 const modules = new FileModuleStore();
 const inboxFile = join(fredoHome(), 'inbox.json');
 const robotDir = fileURLToPath(new URL('../../virtual/dist/', import.meta.url));
-const hub = await startHub({ port, host, modules, inboxFile, ...(existsSync(robotDir) && { robotDir }) });
+const hub = await startHub({ port, host, modules, inboxFile, live: true, ...(existsSync(robotDir) && { robotDir }) });
 console.log(`Fredo hub listening on ${hub.url} (robots: ws://${host}:${hub.port}/ws, modules: ${modules.dir}, mailbox: ${inboxFile})`);
 
 const stop = () => void hub.close().then(() => process.exit(0));

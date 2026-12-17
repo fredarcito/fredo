@@ -132,8 +132,29 @@ const moduleId = z
   .regex(/^[a-z0-9][a-z0-9-]{0,47}$/, 'lowercase letters, digits and dashes, up to 48')
   .describe('Saving with an existing id replaces that module.');
 
-export const ModuleInput = z
+/**
+ * EXPERIMENTAL. Where a module's data comes from. The hub rebuilds its view at
+ * start and every 15 minutes; the robot only ever receives views.
+ */
+export const ModuleSource = z
   .object({
+    weather: z
+      .object({
+        city: z.string().min(1).max(60).optional().describe('Default: located by the hub\'s IP address.'),
+        country: z
+          .string()
+          .regex(/^[A-Z]{2}$/, 'ISO 3166-1 alpha-2 code, e.g. "UY"')
+          .optional()
+          .describe('ISO country code that narrows the city, e.g. "UY".'),
+      })
+      .strict()
+      .describe('Current weather from Open-Meteo: temperature, sky, high and low, humidity.'),
+  })
+  .strict()
+  .describe('EXPERIMENTAL. Live data: the hub rebuilds the view every 15 minutes.');
+export type ModuleSource = z.output<typeof ModuleSource>;
+
+const moduleFields = {
     id: moduleId.optional().describe('Default: made from the name ("Bitcoin price" → "bitcoin-price").'),
     name: z.string().min(1).max(24).describe('Shown under the app in the dial.'),
     icon: z
@@ -143,14 +164,20 @@ export const ModuleInput = z
       .describe('Lucide icon name for the dial, e.g. "bitcoin".'),
     monogram: z.string().min(1).max(2).optional().describe('One or two letters, used when there is no icon.'),
     mood,
-    view: ViewSpec,
-  })
+    source: ModuleSource.optional(),
+};
+
+export const ModuleInput = z
+  .object({ ...moduleFields, view: ViewSpec.optional().describe('Required unless there is a source.') })
+  .refine(m => m.view !== undefined || m.source !== undefined, { message: 'A module needs a view or a source.', path: ['view'] })
   .describe('EXPERIMENTAL. A saved view: an app in the dial.');
 export type ModuleInput = z.output<typeof ModuleInput>;
 /** What a caller sends to save a module. */
 export type ModuleInputBody = z.input<typeof ModuleInput>;
 
-export const Module = ModuleInput.extend({
+export const Module = z.object({
+  ...moduleFields,
+  view: ViewSpec,
   id: moduleId,
   createdAt: z.string(),
   updatedAt: z.string(),

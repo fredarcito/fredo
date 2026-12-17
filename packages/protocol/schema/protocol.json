@@ -819,6 +819,34 @@
                       "angry"
                     ]
                   },
+                  "source": {
+                    "type": "object",
+                    "properties": {
+                      "weather": {
+                        "type": "object",
+                        "properties": {
+                          "city": {
+                            "description": "Default: located by the hub's IP address.",
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 60
+                          },
+                          "country": {
+                            "description": "ISO country code that narrows the city, e.g. \"UY\".",
+                            "type": "string",
+                            "pattern": "^[A-Z]{2}$"
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "Current weather from Open-Meteo: temperature, sky, high and low, humidity."
+                      }
+                    },
+                    "required": [
+                      "weather"
+                    ],
+                    "additionalProperties": false,
+                    "description": "EXPERIMENTAL. Live data: the hub rebuilds the view every 15 minutes."
+                  },
                   "view": {
                     "type": "object",
                     "properties": {
@@ -1174,7 +1202,36 @@
             "angry"
           ]
         },
+        "source": {
+          "type": "object",
+          "properties": {
+            "weather": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "description": "Default: located by the hub's IP address.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "country": {
+                  "description": "ISO country code that narrows the city, e.g. \"UY\".",
+                  "type": "string",
+                  "pattern": "^[A-Z]{2}$"
+                }
+              },
+              "additionalProperties": false,
+              "description": "Current weather from Open-Meteo: temperature, sky, high and low, humidity."
+            }
+          },
+          "required": [
+            "weather"
+          ],
+          "additionalProperties": false,
+          "description": "EXPERIMENTAL. Live data: the hub rebuilds the view every 15 minutes."
+        },
         "view": {
+          "description": "Required unless there is a source.",
           "type": "object",
           "properties": {
             "root": {
@@ -1216,13 +1273,11 @@
           "required": [
             "root",
             "elements"
-          ],
-          "description": "A Fredo view (see the fredo://catalog resource or fredo_view's description)."
+          ]
         }
       },
       "required": [
-        "name",
-        "view"
+        "name"
       ],
       "description": "EXPERIMENTAL. A saved view: an app in the dial."
     },
@@ -1266,6 +1321,34 @@
             "sleepy",
             "angry"
           ]
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "weather": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "description": "Default: located by the hub's IP address.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "country": {
+                  "description": "ISO country code that narrows the city, e.g. \"UY\".",
+                  "type": "string",
+                  "pattern": "^[A-Z]{2}$"
+                }
+              },
+              "additionalProperties": false,
+              "description": "Current weather from Open-Meteo: temperature, sky, high and low, humidity."
+            }
+          },
+          "required": [
+            "weather"
+          ],
+          "additionalProperties": false,
+          "description": "EXPERIMENTAL. Live data: the hub rebuilds the view every 15 minutes."
         },
         "view": {
           "type": "object",
@@ -1375,6 +1458,34 @@
                   "sleepy",
                   "angry"
                 ]
+              },
+              "source": {
+                "type": "object",
+                "properties": {
+                  "weather": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "description": "Default: located by the hub's IP address.",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      "country": {
+                        "description": "ISO country code that narrows the city, e.g. \"UY\".",
+                        "type": "string",
+                        "pattern": "^[A-Z]{2}$"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "Current weather from Open-Meteo: temperature, sky, high and low, humidity."
+                  }
+                },
+                "required": [
+                  "weather"
+                ],
+                "additionalProperties": false,
+                "description": "EXPERIMENTAL. Live data: the hub rebuilds the view every 15 minutes."
               },
               "view": {
                 "type": "object",

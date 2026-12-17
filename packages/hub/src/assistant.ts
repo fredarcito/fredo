@@ -14,6 +14,7 @@ import { answerRule, answerSchema, decode, generated, language, reply, REPLY_KEY
 export { REPLY_KEY };
 import { Hono } from 'hono';
 import { fredoHome } from './modules.ts';
+import { forecast, geocode, notFound } from './weather.ts';
 import { type Answer, ClaudeSession, cleanEnv } from './warm.ts';
 
 type Agent = 'claude' | 'codex';
@@ -82,36 +83,8 @@ function card(...nodes: {key?: string; type: string; props: object}[]) {
 }
 
 async function weather(city: string, country: string, lang: string, labels: string[]) {
-  const en = lang === 'en', pt = lang === 'pt';
-  const get = async (url: string) => {
-    const res = await fetch(url, {signal: AbortSignal.timeout(8000)});
-    if (!res.ok) throw Error('weather');
-    return res.json();
-  };
-  const geo = await get('https://geocoding-api.open-meteo.com/v1/search?' +
-    new URLSearchParams({ name: city, countryCode: country, count: '1', language: lang }));
-  const place = geo.results?.[0];
-  if (!place) return card(title(en ? 'Weather' : 'Clima'), text(en ? 'City not found.' : pt ? 'Cidade não encontrada.' : 'No encontré esa ciudad.'));
-  const data = await get('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({
-    latitude: String(place.latitude), longitude: String(place.longitude), timezone:'auto',
-    current:'temperature_2m,relative_humidity_2m,weather_code,is_day',
-    daily:'temperature_2m_max,temperature_2m_min', forecast_days:'1',
-  }));
-  const {temperature_2m: value, relative_humidity_2m: humidity, weather_code: code, time} = data.current;
-  if (![value,humidity,code].every(Number.isFinite)) throw Error('weather');
-  const conditions = labels.length && labels.every(Boolean) ? labels : en
-    ? ['Clear','Mostly clear','Partly cloudy','Cloudy','Fog','Storm','Snow','Rain']
-    : pt ? ['Limpo','Quase limpo','Poucas nuvens','Nublado','Neblina','Tempestade','Neve','Chuva']
-    : ['Despejado','Casi despejado','Algo nublado','Nublado','Niebla','Tormenta','Nieve','Lluvia'];
-  const index = code <= 3 ? code : code < 50 ? 4 : code >= 95 ? 5 : (code >= 71 && code <= 77 || code >= 85) ? 6 : 7;
-  const sky = conditions[index];
-  const high = data.daily?.temperature_2m_max?.[0], low = data.daily?.temperature_2m_min?.[0];
-  const scene = code <= 1 ? (data.current.is_day === 0 ? 'moon' : 'sun') : (index === 5 || index === 7) ? 'rain' : 'cloud';
-  return card(title(place.name), {type:'number', props:{value, unit:'°C', sky:scene}},
-    {type:'tag', props:{text:sky, tone:'info'}}, text(Number.isFinite(high) && Number.isFinite(low)
-      ? (en ? 'High ' : 'Máx. ') + Math.round(high) + (en ? '° · Low ' : '° · Mín. ') + Math.round(low) + '° · ' + humidity + ' %'
-      : (en ? 'Humidity ' : pt ? 'Umidade ' : 'Humedad ') + humidity + ' %'),
-    text('Open-Meteo · ' + time.slice(11,16)));
+  const place = await geocode(city, country, lang);
+  return card(...(place ? await forecast(place, lang, labels) : notFound(lang)));
 }
 
 export function assistant(home = fredoHome(), probe = detect, given?: Ask) {

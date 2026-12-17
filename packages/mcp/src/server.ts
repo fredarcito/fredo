@@ -3,7 +3,7 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { AskResult, MESSAGES, type Delivery } from '@fredo/protocol';
+import { AskResult, MESSAGES, ModuleSource, type Delivery } from '@fredo/protocol';
 import { FredoError, createFredo, type Fredo } from '@fredo/sdk';
 import { ViewShape, catalogPrompt, viewJsonSchema } from '@fredo/ui';
 import { z } from 'zod';
@@ -206,14 +206,15 @@ export function createFredoMcpServer(options: FredoMcpOptions = {}): McpServer {
     {
       title: 'Save a view as an app on Fredo (experimental)',
       description:
-        "Save a view as a module: an app in Fredo's dial (swipe up from the face). The data stays fixed as saved. Saving again with the same id (by default made from the name) replaces it. Give a Lucide icon name (lucide.dev/icons, e.g. \"bitcoin\") or a 1–2 letter monogram. Same view format as fredo_view.",
+        "Save a view as a module: an app in Fredo's dial (swipe up from the face). The data stays fixed as saved, unless you give a source: then the hub fills and refreshes the view itself every 15 minutes (for the weather, source {\"weather\":{}} uses the user's location; add city and country for another place) and no view is needed. Saving again with the same id (by default made from the name) replaces it. Give a Lucide icon name (lucide.dev/icons, e.g. \"bitcoin\") or a 1–2 letter monogram. Same view format as fredo_view.",
       inputSchema: {
         name: z.string().min(1).max(24).describe('Shown under the app in the dial.'),
         icon: z.string().optional().describe('Lucide icon name in kebab-case, e.g. "cloud-rain".'),
         monogram: z.string().min(1).max(2).optional().describe('One or two letters, used when there is no icon.'),
         mood: MESSAGES.view.shape.mood,
         id: z.string().optional().describe('Default: made from the name. Same id replaces.'),
-        view: ViewShape,
+        source: ModuleSource.optional(),
+        view: ViewShape.optional().describe('Required unless there is a source.'),
       },
     },
     async args => {

@@ -4,7 +4,10 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { Module, moduleIdFrom, type ModuleInput as ModuleInputData } from '@fredo/protocol';
+import { Module, moduleIdFrom, type ModuleInput } from '@fredo/protocol';
+
+/** What the store saves: the hub fills the view of a module given only a source. */
+export type ModuleInputData = ModuleInput & { view: Module['view'] };
 
 export interface ModuleStore {
   /** Every module, oldest first (the dial's order). */

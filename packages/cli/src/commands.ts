@@ -134,6 +134,7 @@ export async function start(env: Env & { simulator?: boolean; browser?: boolean 
       host: process.env.FREDO_HOST ?? DEFAULT_HOST,
       modules: new FileModuleStore(),
       inboxFile: join(fredoHome(), 'inbox.json'),
+      live: true,
     });
     close = () => hub.close();
     log(`Hub de Fredo en ${hub.url}`);

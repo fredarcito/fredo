@@ -11,6 +11,7 @@ import { Hono, type Context } from 'hono';
 import { assistant } from './assistant.ts';
 import { Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './dispatcher.ts';
 import { ConflictError, Inbox } from './inbox.ts';
+import { buildView, LiveModules, pendingView, type BuildView } from './live.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
 import { StatusBoard } from './status.ts';
 
@@ -37,6 +38,11 @@ export interface HubOptions {
   statusTimeoutMs?: number;
   /** Where the mailbox's cards and "always first" marks are kept. Default: in memory. */
   inboxFile?: string;
+  /**
+   * Live modules (EXPERIMENTAL): rebuild the view of every module with a source
+   * at start and every 15 minutes (true: from Open-Meteo). Default: off.
+   */
+  live?: boolean | BuildView;
 }
 
 export interface RobotInfo {
@@ -83,8 +89,11 @@ export function createApp(
   inbox: Inbox = new Inbox(items => dispatcher.sync(inboxCommand(items))),
   robotDir?: string,
   localAssistant = false,
+  liveBuild?: BuildView,
 ) {
   const app = new Hono();
+  const live = liveBuild &&
+    new LiveModules(modules, () => void modulesCommand().then(cmd => dispatcher.sync(cmd)), liveBuild);
   const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
   const robots = new Map<RobotLink, RobotInfo>();
   const sockets = new Set<{ close(code?: number, reason?: string): void }>();
@@ -186,8 +195,11 @@ export function createApp(
   app.post('/modules', async c => {
     const parsed = ModuleInput.safeParse(await readJson(c));
     if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
-    const module = await modules.save(parsed.data);
+    const { view, ...input } = parsed.data;
+    const module = await modules.save({ ...input, view: view ?? pendingView(input.name) });
     dispatcher.sync(await modulesCommand());
+    // A live module gets its real view right away, then every 15 minutes.
+    if (module.source) void live?.refresh(module.id);
     return c.json(module, 201);
   });
 
@@ -280,7 +292,7 @@ export function createApp(
     sockets.clear();
   };
 
-  return { app, injectWebSocket, closeSockets };
+  return { app, injectWebSocket, closeSockets, live };
 }
 
 let inboxSeq = 0;
@@ -305,7 +317,10 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
     ...(opts.inboxFile !== undefined && { file: opts.inboxFile }),
   });
   const host = opts.host ?? DEFAULT_HOST;
-  const { app, injectWebSocket, closeSockets } = createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST);
+  const liveBuild = opts.live === true ? buildView : opts.live || undefined;
+  const { app, injectWebSocket, closeSockets, live } =
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST, liveBuild);
+  live?.start();
   return new Promise(resolve => {
     let server: ServerType;
     server = serve({ fetch: app.fetch, port: opts.port ?? DEFAULT_PORT, hostname: host }, info => {
@@ -321,6 +336,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
           new Promise<void>(done => {
             inbox.close();
             status.close();
+            live?.close();
             closeSockets();
             if ('closeAllConnections' in server) server.closeAllConnections();
             server.close(() => done());
