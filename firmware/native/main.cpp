@@ -645,15 +645,17 @@ static void testPet(bool capture) {
                 if (panel[y*size + size/2 + side*x] == fredo::pack(fredo::paper)) return y;
         return size;
     };
-    check(browTop(1) + 9 < browTop(-1), "idle glance lifts the right brow");
+    auto browGap = [&] { return browTop(-1) - browTop(1); };
+    const int restingGap = browGap();
+    check(restingGap > 0 && restingGap <= 9, "gentle brow asymmetry at rest");
     ui.pointerMove(int(138 * fredo::k), size/2);
     for (int i = 0; i < 72; ++i) {
         render(ticks + 17);
         if (capture && i % 2 == 0)
             snapshot(("glance-" + std::to_string(100 + i)).c_str());
-        if (i == 24) check(browTop(-1) + 9 < browTop(1), "brows follow the pointer");
+        if (i == 24) check(browGap() <= restingGap - 3, "brows follow the pointer");
     }
-    check(browTop(1) + 9 < browTop(-1), "resting glance returns");
+    check(std::abs(browGap() - restingGap) <= 2, "relaxed brows return");
     // Life at rest (motion.idle): calm before everyMs[0], one move by everyMs[1], then back.
     const uint32_t rested = ticks;
     while (ticks - rested < Ui::idleMinMs() - 2000) {

@@ -504,7 +504,7 @@ bool Ui::update(uint32_t now) {
     applyThinking();
     // Ease back to a sidelong glance after the pointer leaves the face.
     if (screen_ == Screen::Face && !thinking_ && !looking_ && now - pointerAt_ > 650) {
-        aimX_ = mood_ ? 0.f : 1.f;
+        aimX_ = mood_ ? 0.f : .43f;
         aimY_ = 0;
     }
     const auto elapsed = now - last_;
@@ -1120,10 +1120,10 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     const float amount = std::abs(face.emblem);
     const float unfold = smooth((amount - .43f) / .57f);
     float lookX = gazeX * 14, lookY = gazeY * 16;
-    // As the gaze crosses the face, transfer the raised brow to the leading eye.
+    // Keep a slight downward bias while the face is at rest.
     if (mood == Mood::neutral) {
         lookX += 2 * gazeX * relief;
-        lookY += 4 * relief;
+        lookY += 2 * relief;
     }
     if (mood == Mood::smug) {
         lookX = lerp(lookX, 13, pulse(0, 260, 950, 1300));
@@ -1164,7 +1164,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         const float side = i ? 1.f : -1.f;
         switch (mood) {
         case Mood::neutral:
-            return {31 + 16*lift - 3*closed + (i ? face.browLift : 0), 4 - 6*lift, 4 + 5*lift, 20 + 3*lift, 1};
+            return {39 + 3*lift - 3*closed + (i ? face.browLift : 0), -side, 6 + lift, 21, 1};
         case Mood::smug: {
             const float cock = pulse(60, 250, 410, 590) + .75f*pulse(520, 670, 770, 1000);
             if (i) return {48 + 9*cock, -4, 10, 22, 1};
@@ -1229,8 +1229,8 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         float lid = 0, slope = 0;
         const float lift = mood == Mood::smug ? float(i) : smooth(.5f + side * face.gx / 28);
         if (mood == Mood::neutral) {
-            lid = lerp(.265f, .085f, lift) * relief;
-            slope = lerp(.12f, -.075f, lift) * relief;
+            lid = lerp(.12f, .06f, lift) * relief;
+            slope = lerp(.025f, -.025f, lift) * relief;
         } else if (mood == Mood::angry) {
             lid = .38f;
             slope = -.32f * side;
