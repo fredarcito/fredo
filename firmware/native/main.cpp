@@ -213,8 +213,8 @@ static void test(bool capture, bool review, bool motion) {
     const auto before = flushedPixels;
     step(34);
     check(flushedPixels - before == size * 72, "only refresh the animated menu edge");
-    ui.pointerDown(247, 233);
-    ui.pointerUp(247, 233);
+    ui.pointerDown(247, 186);
+    ui.pointerUp(247, 186);
     for (int i = 1; i <= 8; ++i) {
         step(34);
         shot("orbit-" + std::to_string(i));
@@ -235,7 +235,7 @@ static void test(bool capture, bool review, bool motion) {
         }
     }
     check(eyeArea(1) > 60, "clock opens its eye again");
-    check(ui.screen() == Screen::App && ui.selected() == 4, "clock tap");
+    check(ui.screen() == Screen::App && ui.selected() == 1, "clock tap");
     // Both cheeks extend below the center, with shoulders reaching along the glass.
     auto lowerEdge = [](int offset) {
         for (int y = 71; y >= 0; --y)
@@ -250,7 +250,7 @@ static void test(bool capture, bool review, bool motion) {
     for (int i = 1; i <= Ui::appCount(); i++) {
         ui.action(Action::Next);
         step(480);
-        check(ui.selected() == (4 + i) % Ui::appCount(), "app navigation");
+        check(ui.selected() == (1 + i) % Ui::appCount(), "app navigation");
         shot("app-" + std::to_string(ui.selected()));
     }
     ui.pointerDown(200, 100);
@@ -269,9 +269,66 @@ static void test(bool capture, bool review, bool motion) {
     step(800);
     check(ui.screen() == Screen::Menu, "drag must not launch");
     shot("scroll");
-    ui.pointerDown(302, 328);
-    ui.pointerUp(302, 328);
-    check(ui.selected() == 19 && ui.screen() == Screen::App, "last app reachable");
+    ui.pointerDown(358, 186);
+    ui.pointerUp(358, 186);
+    check(ui.selected() == 2 && ui.screen() == Screen::App, "timer reachable");
+    auto tap = [&](int x, int y) {
+        ui.pointerDown(int(x*fredo::k),int(y*fredo::k));
+        ui.pointerUp(int(x*fredo::k),int(y*fredo::k));
+        step(68);
+    };
+    step(600);
+    tap(136,300);
+    check(ui.timerRemaining()==240000,"subtract one minute");
+    tap(268,300);
+    check(ui.timerRemaining()==300000,"add one minute");
+    tap(323,242);
+    step(1200);
+    tap(323,266);
+    const auto paused = ui.timerRemaining();
+    step(500);
+    check(paused<300000 && paused>298000 && ui.timerRemaining()==paused,"timer pauses");
+    tap(116,343);
+    check(ui.timerRemaining()==300000,"reset timer");
+    tap(323,242);
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    render(ticks+300100);
+    check(ui.screen()==Screen::App && ui.selected()==2 && !ui.timerRemaining(),"timer finishes in background");
+    step(600);
+    shot("finished");
+    ui.action(Action::Next);
+    step(600);
+    tap(202,211);
+    check(ui.restOpacity==60,"round opacity control");
+    tap(320,268);
+    check(ui.eyesOnly,"round eyes toggle");
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    step(1100);
+    shot("eyes");
+    check(panel[100*size+size/2]==0,"no body above eyes");
+    const auto brightest = [&] {
+        int peak = 0;
+        for (auto pixel : panel) peak = std::max(peak,int(fredo::unpack(pixel)>>16));
+        return peak;
+    };
+    check(brightest()>100 && brightest()<190,"round opacity dims eyes");
+    ui.restOpacity = 100;
+    ui.eyesOnly = false;
+    ui.action(Action::Menu);
+    step(600);
+    tap(262,243);
+    step(600);
+    check(ui.selected()==4 && ui.timerRemaining(true)==1500000,"Pomodoro starts at 25 minutes");
+    tap(315,271);
+    render(ticks+1500001);
+    step(500);
+    check(ui.timerRemaining(true)==300000 && !ui.timerRemaining(),"short break waits independently");
+    for (int i=0; i<6; ++i) tap(265,330);
+    check(ui.timerRemaining(true)==900000,"long break after four blocks");
+    tap(136,330);
+    check(ui.timerRemaining(true)==1500000,"reset Pomodoro");
     ui.action(Action::Back);
     step(620);
     ui.action(Action::Back);
@@ -705,17 +762,32 @@ static void testPet(bool capture) {
     check(frame.reveal == 1 && ui.screen() == Screen::Menu, "pet menu");
     ui.scroll(2000);
     settle("menu-end");
-    check(ui.selected() == 16, "three visible rows reach the final pair of apps");
+    check(ui.selected() == 0, "short menu stays centered");
     ui.scroll(-2000);
     settle("menu-start");
-    ui.pointerDown(int(106 * fredo::k), int(128 * fredo::k));
-    ui.pointerUp(int(106 * fredo::k), int(128 * fredo::k));
+    ui.pointerDown(int(106 * fredo::k), int(172 * fredo::k));
+    ui.pointerUp(int(106 * fredo::k), int(172 * fredo::k));
     check(ui.screen() == Screen::App, "pet menu hit");
     settle("app");
-    for (int i = 0; i < 4; ++i)
-        ui.action(Action::Next);
+    auto monthInk = [&] {
+        int ink = 0;
+        for (int y=134; y<194; ++y)
+            for (int x=80; x<size-80; ++x)
+                ink += panel[y*size+x]==fredo::pack(fredo::paper);
+        return ink;
+    };
+    const int thisMonth = monthInk();
+    ui.pointerDown(int(298*fredo::k), int(330*fredo::k));
+    ui.pointerUp(int(298*fredo::k), int(330*fredo::k));
+    settle("next-month");
+    check(monthInk()!=thisMonth, "calendar advances");
+    ui.pointerDown(int(202*fredo::k), int(330*fredo::k));
+    ui.pointerUp(int(202*fredo::k), int(330*fredo::k));
+    settle("today");
+    check(monthInk()==thisMonth, "calendar returns to today");
+    ui.action(Action::Next);
     settle("clock");
-    check(ui.selected() == 4, "pet clock selected");
+    check(ui.selected() == 1, "pet clock selected");
     check(std::abs(frame.eyesY - frame.top() - 36) < .1f, "pet eye clearance");
     auto covered = [&](float dx, float dy) {
         return mask[int((frame.top() + dy)*fredo::k)*size + int((frame.x + dx)*fredo::k)] > 127;
@@ -723,6 +795,12 @@ static void testPet(bool capture) {
     check(covered(37, 7) && !covered(-35, 7) && covered(-35, 12) && !covered(0, 12),
           "pet crown has two distinct lobes");
     check(covered(0, 22) && !covered(105, 22) && covered(105, 31), "pet shoulder coverage");
+    ui.action(Action::Next);
+    settle("countdown");
+    ui.action(Action::Next);
+    settle("settings");
+    ui.action(Action::Next);
+    settle("pomodoro");
     send(R"({"type":"focus","seconds":1500,"label":"Concentración"})");
     settle("timer");
     const float timer = frame.width;
@@ -798,6 +876,30 @@ static void testPet(bool capture) {
     check(fredo::Robot::onboarding(welcome, "missing", "missing", false), "no agents");
     check(!welcome.value("claude") && !welcome.value("codex"), "no hidden selections");
     send(R"({"type":"clear"})");
+    ui.action(Action::Menu);
+    settle("short-menu");
+    touch(154,254);
+    settle("preferences");
+    check(ui.selected()==3, "settings icon");
+    touch(202,215);
+    check(ui.restOpacity==60, "Mac opacity slider");
+    touch(330,215);
+    check(ui.restOpacity==100, "restore opacity");
+    touch(305,273);
+    check(ui.eyesOnly, "pet eyes toggle");
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    for (int i=0;i<70;++i) render(ticks+17);
+    check(mask[Ui::pixels/2+size/2]==0 && std::count(mask.begin(),mask.end(),255)>500,"transparent pet with visible eyes");
+    snapshot("eyes");
+    ui.eyesOnly = false;
+    send(R"({"type":"modules","modules":[{"id":"mine","name":"Mi app","icon":"music","view":{"root":"x","elements":{"x":{"type":"title","props":{"text":"Prueba"}}}}}]})");
+    ui.action(Action::Menu);
+    settle("saved-menu");
+    touch(106,172);
+    check(robot.screenType()=="module" && ui.showingView(),"user app remains accessible");
+    send(R"({"type":"modules","modules":[]})");
+    send(R"({"type":"clear"})");
     if (capture) {
         for (int i = 0; i < int(std::size(gallery)); ++i) {
             send(std::string(R"({"type":"view","view":)") + gallery[i] + "}");
@@ -844,6 +946,22 @@ int main(int argc, char **argv) {
         renderer = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
     check(renderer, "renderer");
     SDL_RenderSetLogicalSize(renderer, windowSize, windowSize);
+    // The simulator keeps its own preferences, independent of the desktop pet.
+    std::string prefs;
+    if (char *folder = SDL_GetPrefPath("usefredo","round")) {
+        prefs = std::string(folder)+"appearance.txt";
+        SDL_free(folder);
+        if (auto *file = std::fopen(prefs.c_str(),"r")) {
+            int opacity, eyes;
+            if (std::fscanf(file,"%d %d",&opacity,&eyes)==2) {
+                ui.restOpacity = std::clamp(opacity,20,100);
+                ui.eyesOnly = eyes!=0;
+            }
+            std::fclose(file);
+        }
+    }
+    int savedOpacity = ui.restOpacity;
+    bool savedEyes = ui.eyesOnly;
     auto texture =
         SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, size, size);
     check(texture, "RGB565 texture");
@@ -973,6 +1091,15 @@ int main(int argc, char **argv) {
                 SDL_RestoreWindow(win);
                 SDL_RaiseWindow(win);
                 if (snapshot) snapshotAt=ticks+1100;
+            }
+        }
+        if (!prefs.empty() && (quit || ui.screen()!=Screen::App) &&
+            (savedOpacity!=ui.restOpacity || savedEyes!=ui.eyesOnly)) {
+            if (auto *file = std::fopen(prefs.c_str(),"w")) {
+                std::fprintf(file,"%d %d",ui.restOpacity,int(ui.eyesOnly));
+                std::fclose(file);
+                savedOpacity = ui.restOpacity;
+                savedEyes = ui.eyesOnly;
             }
         }
         robot.update(ticks);

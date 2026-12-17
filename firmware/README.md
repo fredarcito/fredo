@@ -132,7 +132,7 @@ the host. The extended component types are currently native only.
 
 Edit the character, gestures, transitions and app rendering in
 `components/fredo_ui`. Keep SDL and desktop input translation in `native/main.cpp`.
-The asset generator reads the face specs, motion, app samples, palettes and
+The asset generator reads the face specs, motion, app icons, palettes and
 Lucide shapes at build time. Node and SVG processing stay on the build machine.
 Do not edit generated files in the build tree. The lighting generator bakes
 a signed distance field and color tables from the head outline (50,577 bytes
@@ -162,8 +162,12 @@ alongside normal LVGL timer handling. Forward calibrated touch coordinates to
 `pointerDown`, `pointerMove` and `pointerUp`. Verify stack, PSRAM bandwidth,
 frame times, power and panel flush times on hardware.
 
-The 20 sample apps use demo data. Hub messages, audio, sensors and OTA still
-need integration. See [firmware reuse](../docs/firmware-reuse.md).
+The shared menu includes Calendar, Clock, Timer, Settings and Pomodoro.
+Saved modules appear before them. Clock and Calendar use the host's local time.
+The board must initialize system time and the time zone, and persist the
+appearance settings via the host callback. Both desktop hosts remember opacity
+and eyes-only mode independently. Countdown state lasts for the process lifetime.
+Audio, sensors and OTA still need board integration. See [firmware reuse](../docs/firmware-reuse.md).
 
 ## Body motion
 

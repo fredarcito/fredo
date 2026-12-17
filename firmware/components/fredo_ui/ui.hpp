@@ -2,6 +2,8 @@
 #include <lvgl.h>
 #include <cstdint>
 #include "motion.hpp"
+#include "view.hpp"
+#include <ctime>
 
 namespace fredo {
 struct Adaptive;
@@ -62,6 +64,11 @@ class Ui {
     Micro microGesture() const { return micro_; }
     bool asleep() const { return sleeping_; }
     static int appCount();
+    uint32_t timerRemaining(bool pomodoro = false) const { return pomodoro ? pomodoro_.remaining : timer_.remaining; }
+    bool eyesOnly = false;
+    int restSize = 140, restOpacity = 100;
+    View::Callback onSetting = nullptr;
+    void *settingContext = nullptr;
     static int expressionCount();
     static int duration(int i);
     static const char *expressionName(int i);
@@ -75,6 +82,24 @@ class Ui {
     int menuCount() const;
     float scrollLimit() const;
     View *view_ = nullptr;
+    View local_;
+    enum Builtin { Calendar, Clock, Timer, Settings, Pomodoro };
+    int builtin() const { return selected_ - (menuCount() - appCount()); }
+    void refreshLocal();
+    void localChange(const char *key, int index, double value);
+    void nextPhase(bool reset);
+    void tickLocal(uint32_t now);
+    std::tm date_{};
+    int month_ = 0;
+    uint32_t checkedAt_ = 0;
+    struct Countdown {
+        uint32_t duration, remaining = duration, deadline = 0;
+        bool running = false, alarm = false;
+    };
+    Countdown timer_{300000}, pomodoro_{1500000};
+    int phase_ = 0; // even phases focus, odd phases rest
+    bool refresh_ = false;
+    int appliedOpacity_ = 100;
     lv_obj_t *canvas_ = nullptr;
     Pixel *buffer_ = nullptr;
     Screen screen_ = Screen::Face;

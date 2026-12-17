@@ -45,8 +45,10 @@ inline Color unpack(uint16_t c) {
 // Scanline drawing in the shared canvas. No SDL or platform graphics calls.
 struct Raster {
     Ui::Pixel *data;
+    float bodyOpacity = 1;
 #ifdef FREDO_FLOATING
     Adaptive *layout = nullptr;
+    uint8_t *eyeMask = nullptr;
 #else
     static constexpr Adaptive *layout = nullptr;
 #endif
@@ -55,6 +57,17 @@ struct Raster {
         if (unsigned(x) >= N || unsigned(y) >= N || a <= 0)
             return;
         auto &dest = data[y * N + x];
+#ifdef FREDO_FLOATING
+        if (eyeMask) {
+            auto &coverage = eyeMask[y*N+x];
+            if (!coverage) {
+                coverage = uint8_t(255 * sat(a));
+                dest = pack(c);
+                return;
+            }
+            coverage += uint8_t((255-coverage) * sat(a));
+        }
+#endif
         dest = pack(a >= 1 ? c : mix(unpack(dest), c, a));
     }
     void circle(float x, float y, float r, Color c, float opacity = 1) {

@@ -14,7 +14,7 @@ constexpr CGFloat extent = 404 * unit, margin = 22 * unit;
 static uint8_t alpha[side * side];
 static fredo::Adaptive shape{alpha};
 
-static constexpr NSInteger sizes[] = {80, 100, 140, 180};
+static constexpr NSInteger sizes[] = {80, 100, 120, 140, 160, 180};
 static constexpr NSInteger opacities[] = {20, 30, 40, 50, 60, 70, 80, 90, 100};
 
 static NSPoint localPoint(NSPoint point, CGFloat scale) {
@@ -126,6 +126,9 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
         restSize = 140;
     if (std::find(std::begin(opacities), std::end(opacities), opacity) == std::end(opacities))
         opacity = 100;
+    ui->eyesOnly = [defaults boolForKey:@"EyesOnly"];
+    ui->restSize = restSize;
+    ui->restOpacity = opacity;
     animatedSize = {float(restSize)};
     animatedOpacity = {float(opacity)};
 }
@@ -360,6 +363,9 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
         const auto p = localPoint(self.window.mouseLocationOutsideOfEventStream, scale);
         BOOL inside =
             NSPointInRect(p, NSMakeRect(0, 0, side, side)) && alpha[int(p.y) * side + int(p.x)] > 24;
+        // Keep the eyes draggable while blinking and in the gap between pupils.
+        if (ui->eyesOnly && ui->screen()==fredo::Ui::Screen::Face &&
+            std::abs(p.x-side/2)<56*fredo::k && std::abs(p.y-side/2)<33*fredo::k) inside = YES;
         if (inside && ui->screen() == fredo::Ui::Screen::Face)
             ui->pointerMove(p.x, p.y);
         if (self.window.ignoresMouseEvents == inside)
@@ -458,11 +464,11 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     [NSApp terminate:nil];
 }
 - (void)setRestSize:(NSMenuItem *)item {
-    restSize = item.tag;
+    ui->restSize = restSize = item.tag;
     [preferences setInteger:restSize forKey:@"RestSize"];
 }
 - (void)setRestOpacity:(NSMenuItem *)item {
-    opacity = item.tag;
+    ui->restOpacity = opacity = item.tag;
     [preferences setInteger:opacity forKey:@"RestOpacity"];
 }
 - (NSMenu *)settingsMenu {
@@ -479,7 +485,7 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
         item.state = value == current ? NSControlStateValueOn : NSControlStateValueOff;
     };
     NSMenu *sizeMenu = group(@"Tamaño en reposo");
-    NSArray *names = @[@"Mini", @"Pequeño", @"Normal", @"Grande"];
+    NSArray *names = @[@"Mini", @"Pequeño", @"Medio", @"Normal", @"Grande", @"Extra"];
     int i = 0;
     for (NSInteger size : sizes)
         choice(sizeMenu, [NSString stringWithFormat:@"%@ · %ld pt", names[i++], lround(size * unit)],
@@ -489,7 +495,11 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
         choice(opacityMenu, [NSString stringWithFormat:@"%ld %%", (long)value],
                @selector(setRestOpacity:), value, opacity);
     [settings addItemWithTitle:@"Conectar agentes…" action:@selector(connectAgents) keyEquivalent:@""].target = self;
-    NSMenu *ia = group(@"Inteligencia artificial");
+    [settings addItemWithTitle:@"Inteligencia artificial" action:nullptr keyEquivalent:@""].submenu = [self agentMenu];
+    return settings;
+}
+- (NSMenu *)agentMenu {
+    NSMenu *ia = [[NSMenu alloc] initWithTitle:@"Inteligencia artificial"];
     for (NSString *key in @[@"claude", @"codex"]) {
         NSString *name = [key isEqual:@"claude"] ? @"Claude Code" : @"Codex";
         NSString *state = agents[key];
@@ -502,7 +512,7 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     }
     [ia addItem:NSMenuItem.separatorItem];
     [ia addItemWithTitle:@"Actualizar" action:@selector(reloadAgents) keyEquivalent:@""].target = self;
-    return settings;
+    return ia;
 }
 - (void)reloadAgents { [self refreshAgents:nil]; }
 - (void)rightMouseDown:(NSEvent *)event {
@@ -603,6 +613,24 @@ int runPet(fredo::Ui &ui, const fredo::Ui::Pixel *rgb, bool (*render)(uint32_t))
             if (std::string(key) != "reply") return;
             FredoPetView *view = (__bridge FredoPetView *)context;
             dispatch_async(dispatch_get_main_queue(), ^{ [view replyFredo]; });
+        };
+        ui.settingContext = (__bridge void *)surface;
+        ui.onSetting = [](const char *key, int index, double value, void *ctx) {
+            FredoPetView *view = (__bridge FredoPetView *)ctx;
+            if (!strcmp(key,"size")) {
+                view->ui->restSize = view->restSize = lround(value / unit);
+                [view->preferences setInteger:view->restSize forKey:@"RestSize"];
+            } else if (!strcmp(key,"opacity")) {
+                view->ui->restOpacity = view->opacity = lround(value);
+                [view->preferences setInteger:view->opacity forKey:@"RestOpacity"];
+            } else if (!strcmp(key,"eyes")) {
+                [view->preferences setBool:value!=0 forKey:@"EyesOnly"];
+            } else if (!strcmp(key,"settings")) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (!index) [view connectAgents];
+                    else [[view agentMenu] popUpMenuPositioningItem:nil atLocation:view.window.mouseLocationOutsideOfEventStream inView:view];
+                });
+            }
         };
         surface->welcome.context = (__bridge void *)surface;
         surface->welcome.onChange = [](const char *key, int index, double, void *ctx) {

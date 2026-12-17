@@ -38,6 +38,15 @@ and press Return. Review the Fredo entries for `PermissionRequest`,
 `UserPromptSubmit` and `Stop`. Trust each one. Click **Revisar** on Fredo
 to check again. Start a fresh agent session after setup.
 
+### Open the menu
+
+Double-click Fredo to open the menu. The calendar and clock use local time.
+The timer and Pomodoro keep counting while you use other apps in Fredo.
+Pomodoro alternates 25-minute focus blocks with 5-minute breaks and a
+15-minute break after four blocks. Press play to start each phase.
+Use the gear to change resting size, opacity, eyes-only mode, connections
+or the preferred assistant. Tap the eyes to return.
+
 ### Connect Claude Code from the terminal (optional)
 
 ```sh

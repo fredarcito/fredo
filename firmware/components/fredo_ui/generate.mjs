@@ -9,7 +9,7 @@ import face from '../../../packages/face/spec/face.json' with { type: 'json' };
 import palettes from '../../../packages/face/spec/palettes.json' with { type: 'json' };
 import moves from '../../../packages/face/spec/moves.json' with { type: 'json' };
 import { iconNode } from '../../../packages/ui/src/icons.ts';
-import { samples } from './data/samples.ts';
+import { moduleIcons } from './data/module-icons.ts';
 import { rimCubics } from './data/rim-path.ts';
 import { appAccent } from './data/app-colors.ts';
 
@@ -145,11 +145,12 @@ function iconMask(icon) {
   return mask.join(',');
 }
 lines.push('constexpr App apps[] = {');
-for (const [index,[icon,name,title,detail]] of samples.entries()) {
-  lines.push('{'+[str(icon),str(name.toUpperCase()),str(title),str(detail),appAccent(icon,index),'{'+iconMask(icon)+'}']+'},');
+const builtins = ['calendar-days', 'clock', 'timer', 'settings', 'target'];
+for (const [index, icon] of builtins.entries()) {
+  lines.push('{'+[str(icon),appAccent(icon,index),'{'+iconMask(icon)+'}']+'},');
 }
 lines.push('};','constexpr struct { const char *name; uint8_t mask[Ui::iconSize * Ui::iconSize]; } viewIcons[] = {');
-for (const icon of ['cloud','calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','droplet','check','trending-up','trending-down','minus']) {
+for (const icon of [...moduleIcons.filter(icon => !builtins.includes(icon)), 'cloud','calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','droplet','check','trending-up','trending-down','minus']) {
   lines.push('{'+str(icon)+',{'+iconMask(icon)+'}},');
 }
 lines.push('};','}');

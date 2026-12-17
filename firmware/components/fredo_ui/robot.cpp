@@ -85,6 +85,117 @@ struct Page {
 };
 }
 
+// One local view for the active tool. Rebuild it only on navigation or edits.
+void Ui::refreshLocal() {
+    refresh_ = false;
+    Page p;
+    if (builtin() == Calendar) {
+        const int current = (date_.tm_year+1900)*12 + date_.tm_mon;
+        const int shown = current + month_;
+        p.add("date","calendar","\"month\":" + std::to_string(shown%12+1) +
+              ",\"year\":" + std::to_string(shown/12) +
+              ",\"day\":" + std::to_string(month_ ? 1 : date_.tm_mday));
+        p.add("month","buttons",R"("items":[{"icon":"skip-back"},{"icon":"calendar"},{"icon":"skip-forward"}])");
+    } else if (builtin() == Timer || builtin() == Pomodoro) {
+        const bool focus = builtin()==Pomodoro;
+        const auto &timer = focus ? pomodoro_ : timer_;
+        if (focus) {
+            p.text("title","title",phase_%2 ? (phase_==7 ? "Pausa larga" : "Pausa") : "Pomodoro");
+            p.text("block","label","Bloque " + std::to_string(phase_/2+1) + " de 4");
+        } else p.text("title","title",timer.remaining ? "Temporizador" : "¡Tiempo!");
+        p.add("timer","timer","\"seconds\":" + std::to_string(timer.duration/1000) +
+              ",\"remaining\":" + std::to_string(timer.remaining / 1000.) +
+              ",\"running\":" + (timer.running ? "true" : "false"));
+        if (!focus && !timer.running)
+            p.add("adjust","buttons",R"("items":[{"label":"-1 min"},{"label":"+1 min"}])");
+        if (focus) p.add("cycle","buttons",R"("items":[{"label":"Reiniciar"},{"label":"Saltar"}])");
+        else p.add("reset","label",R"("text":"Reiniciar","press":true)");
+    } else if (builtin() == Settings) {
+#ifdef FREDO_FLOATING
+        p.add("size","slider",R"("label":"Tamaño · pt","min":60,"max":135,"step":15,"value":)" + std::to_string(restSize*3/4));
+#else
+        p.text("title","title","Configuración");
+#endif
+        p.add("opacity","slider",R"("label":"Opacidad · %","min":20,"max":100,"step":10,"value":)" + std::to_string(restOpacity));
+        p.add("eyes","toggle",S(R"("label":"Solo ojos","value":)") + (eyesOnly ? "true" : "false"));
+#ifdef FREDO_FLOATING
+        p.add("settings","buttons",R"("items":[{"label":"Agentes"},{"label":"IA favorita"}])");
+#endif
+    }
+    local_.load(p.build().c_str(),now_);
+    settled_ = false;
+    dirty_ = true;
+}
+
+void Ui::localChange(const char *key, int index, double value) {
+    const S name = key;
+    if (name=="month") {
+        const int current = (date_.tm_year+1900)*12 + date_.tm_mon;
+        month_ = index==1 ? 0 : std::clamp(month_+index-1,1900*12-current,9999*12+11-current);
+    } else if (name=="timer") {
+        auto &timer = builtin()==Timer ? timer_ : pomodoro_;
+        timer.running = !timer.running;
+        timer.remaining = uint32_t(std::round(value*1000));
+        timer.deadline = now_ + timer.remaining;
+    } else if (name=="adjust" || name=="reset") {
+        if (name=="adjust")
+            timer_.duration = std::clamp(int(timer_.duration) + (index ? 60000 : -60000),60000,99*60000);
+        timer_ = Countdown{timer_.duration};
+    } else if (name=="cycle") {
+        nextPhase(index==0);
+    } else {
+        if (builtin()!=Settings) return;
+        if (name=="opacity") restOpacity = int(value);
+        if (name=="eyes") eyesOnly = value!=0;
+        if (onSetting) onSetting(key,index,value,settingContext);
+        return;
+    }
+    // Finish dispatching the touch before replacing its layout.
+    refresh_ = true;
+}
+
+void Ui::nextPhase(bool reset) {
+    phase_ = reset ? 0 : (phase_+1)%8;
+    pomodoro_ = Countdown{(phase_==7 ? 15u : phase_%2 ? 5u : 25u)*60000};
+}
+
+void Ui::tickLocal(uint32_t now) {
+    for (auto app : {Timer, Pomodoro}) {
+        auto &timer = app==Timer ? timer_ : pomodoro_;
+        if (timer.running) {
+            timer.remaining = std::max(0, int(int32_t(timer.deadline - now)));
+            if (!timer.remaining) {
+                timer.running = false;
+                if (app==Pomodoro) nextPhase(false);
+                timer.alarm = true;
+                attend();
+            }
+        }
+        if (timer.alarm && screen_==Screen::Face && !down_) {
+            timer.alarm = false;
+            open(menuCount()-appCount()+app);
+            return;
+        }
+        if (timer.alarm && view_==&local_ && builtin()==app) {
+            timer.alarm = false;
+            refresh_ = true;
+        }
+    }
+    if (screen_!=Screen::App || (view_ && view_!=&local_)) return;
+    if ((builtin()==Clock || builtin()==Calendar) && now-checkedAt_>=1000) {
+        checkedAt_ = now;
+        const auto timestamp = std::time(nullptr);
+        std::tm local{};
+        if (localtime_r(&timestamp,&local)) {
+            const bool day = local.tm_year!=date_.tm_year || local.tm_yday!=date_.tm_yday;
+            if (day || local.tm_hour!=date_.tm_hour || local.tm_min!=date_.tm_min) settled_ = false;
+            if (day && builtin()==Calendar && !month_) refresh_ = true;
+            date_ = local;
+        }
+    }
+    if (refresh_ && view_==&local_ && !down_) refreshLocal();
+}
+
 bool Robot::onboarding(View &view, const S &claude, const S &codex, bool result) {
     Page p;
     const bool failed = claude=="failed" || codex=="failed";

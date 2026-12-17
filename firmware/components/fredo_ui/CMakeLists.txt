@@ -25,7 +25,7 @@ add_custom_command(OUTPUT "${gen}/assets.hpp" ${fonts}
     "${base}/packages/face/spec/face.json" "${base}/packages/face/spec/moves.json"
     "${base}/packages/face/spec/palettes.json" "${base}/packages/face/src/head.ts"
     data/rim-path.ts
-    data/samples.ts data/app-colors.ts
+    data/module-icons.ts data/app-colors.ts
     "${base}/packages/ui/src/icons.ts" "${base}/package-lock.json"
   VERBATIM)
 target_include_directories(${target} PRIVATE "${gen}" PUBLIC ../../motion)
