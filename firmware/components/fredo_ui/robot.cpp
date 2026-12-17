@@ -100,8 +100,14 @@ bool Robot::onboarding(View &view, const S &claude, const S &codex, bool result)
         toggle("claude","Claude Code",claude);
         toggle("codex","Codex",codex);
         p.add("connect","buttons",R"("items":[{"label":"Después"},{"label":"Conectar","tone":"good"}])");
+    } else if (review && !failed) {
+        p.text("intro","title","Activá Codex");
+        if (claude=="configured") p.text("claude","label","Claude Code listo");
+        const S steps = "1. En Terminal, ejecutá codex.\n2. Escribí /hooks y pulsá Enter.\n3. Autorizá los de Fredo\nPermissionRequest,\nUserPromptSubmit y Stop.";
+        p.add("steps","text","\"lines\":6,\"text\":" + quote(steps));
+        p.add("finish","buttons",R"("items":[{"label":"Cerrar"},{"label":"Revisar","tone":"good"}])");
     } else {
-        p.text("intro","title",!result ? "Sin agentes" : failed ? "Revisemos" : review ? "Un paso más" : "¡Listo!");
+        p.text("intro","title",!result ? "Sin agentes" : failed ? "Revisemos" : "¡Listo!");
         if (!result) {
             p.text("hint","text","No detecté Claude Code ni Codex.");
         } else {
@@ -111,7 +117,7 @@ bool Robot::onboarding(View &view, const S &claude, const S &codex, bool result)
             };
             status("claude","Claude",claude);
             status("codex","Codex",codex);
-            if (review) p.text("hint","text","Abrí /hooks en Codex y autorizá a Fredo.");
+            if (review) p.text("hint","text","En Terminal, ejecutá codex. Luego escribí /hooks.");
             else if (!failed) p.text("hint","text","Iniciá una sesión nueva.");
         }
         p.add("finish","buttons",!result || failed || review ?

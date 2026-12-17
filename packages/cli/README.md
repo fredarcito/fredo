@@ -33,7 +33,9 @@ Run `fredo`. The pet detects Claude Code and Codex. Select the agents you want
 and click **Conectar** to register their integrations. An unchecked agent keeps
 its current settings. **Después** skips setup. To reopen the card, right-click
 Fredo and choose **Configuración → Conectar agentes…**.
-Codex requires a separate trust review in `/hooks`. Click **Revisar** on Fredo
+For Codex, open Terminal and run `codex`. At the Codex prompt, type `/hooks`
+and press Return. Review the Fredo entries for `PermissionRequest`,
+`UserPromptSubmit` and `Stop`. Trust each one. Click **Revisar** on Fredo
 to check again. Start a fresh agent session after setup.
 
 ### Connect Claude Code from the terminal (optional)
