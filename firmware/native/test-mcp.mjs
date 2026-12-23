@@ -59,12 +59,12 @@ try {
   await input('tap 232 29');
   await expect(/^1 1 1 1/);
   await shot(2);
-  await input('tap 233 382');
+  await input('tap 233 357');
   await sleep(80);
   const inbox = async () => (await (await fetch(hub.url+'/inbox')).json()).items;
   assert.equal((await inbox())[0].priority,true);
   await input('step 600');
-  await input('tap 233 322');
+  await input('tap 233 272');
   await expect(/^0 1 0 1 view/);
   await tool('clear');
   await expect(/^0 1 0 0 -/);
@@ -81,9 +81,9 @@ try {
     const ask = tool('ask',{title:'¿Continuar?',detail:'Prueba local',timeoutMs:5000});
     await expect(/^1 1 1 1/);
     await shot(5);
-    await input('tap 233 293');
+    await input('tap 233 300');
     assert.equal((await inbox()).length,1);
-    await input(yes?'tap 310 322':'tap 155 322');
+    await input(yes?'tap 310 300':'tap 155 300');
     assert.equal((await ask).approved,yes);
     await expect(/^0 1 0 0/);
   }
