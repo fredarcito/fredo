@@ -12,10 +12,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-const RING_MS = 40_000;
+const RING_MS = 60_000;
 /** Long enough to find a way again if the phone goes from Wi-Fi to mobile data meanwhile. */
 const TALK_S = 40;
-/** `unreached`: it did not even ring, for example while the phone changes network. */
+/** `rang`: nobody took it, or they declined. `unreached`: it failed, for example while the phone changes network. */
 export type Outcome = 'answered' | 'rang' | 'unreached';
 
 /** `ana`, `ana@sip.example.org` or the same with `sip:`, as an address; null if it is none. */
@@ -34,6 +34,9 @@ export function canCall(): boolean {
     }
   }));
 }
+
+/** Busy, or a no: SIP's codes. */
+const DECLINED = new Set(['486', '600', '603']);
 
 /** Resolves when the call is over. Aborting hangs up. */
 export async function call(to: string, text: string, signal: AbortSignal): Promise<Outcome> {
@@ -63,7 +66,10 @@ export async function call(to: string, text: string, signal: AbortSignal): Promi
       await sleep(500);
     }
     answered ||= await said('state changed to CONFIRMED');
-    const outcome = answered ? 'answered' : await said('180 Ringing') ? 'rang' : 'unreached';
+    // Why it ended, when it was not us who hung up.
+    const code = /is DISCONNECTED \[reason=(\d+)/.exec(await readFile(log, 'utf8').catch(() => ''))?.[1];
+    const outcome = answered ? 'answered' : await said('180 Ringing') && (code === undefined || DECLINED.has(code)) ? 'rang' : 'unreached';
+    console.log(`Fredo's call: ${outcome}${code ? `, ended with ${code}` : ''}`);
     // Hang up, then quit: killed at once, the phone would keep ringing.
     child.stdin.write('h\n');
     await sleep(over ? 0 : 1000);

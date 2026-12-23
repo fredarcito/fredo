@@ -123,7 +123,6 @@ export class Watch {
     this.calling = { hangUp, ids };
     try {
       const outcome = await (this.opts.call ?? call)(to, text, hangUp.signal);
-      console.log(`Fredo called: ${outcome}`);
       if (outcome === 'unreached' && !hangUp.signal.aborted) this.again(ids);
     } catch (err) {
       console.error(`Fredo could not call: ${err instanceof Error ? err.message : String(err)}`);
