@@ -25,7 +25,7 @@ const s = {
   tab: 'robot', view: { hub: { kind: 'starting' }, robots: [], blocked: false, items: [], pet: { available: false, shown: false, settings: null } },
   pairing: false, code: '', busy: false, blocked: false, msg: '', bad: false, sent: false,
   /** Calling the person who does not answer; null until the hub tells. */
-  calls: null, callTo: '', called: false,
+  calls: null, callTo: '', wait: '10', called: false,
   version: '', login: false, dragging: false,
   /** What `fredo agents` says; null until it does. */
   agents: null, changing: '',
@@ -118,24 +118,28 @@ const TABS = {
   ],
 };
 
-const WAITS = [[2, '2 minutos'], [5, '5 minutos'], [10, '10 minutos'], [15, '15 minutos'], [30, '30 minutos'], [60, '1 hora']];
 function callRows() {
   if (!s.calls) return [];
-  const { on, available, minutes } = s.calls;
-  const waits = WAITS.some(([n]) => n === minutes) ? WAITS : [[minutes, `${minutes} minutos`], ...WAITS];
+  const { on, available } = s.calls;
   return [
     row('Llamarme si no respondo', available ? 'Suena tu Linphone si un agente te espera y no venís. La Mac tiene que estar despierta.' : 'Falta un programa. En la terminal: brew install pjproject',
       flip('calls', 'Llamarme si no respondo', on, () => saveCalls(!on), !available && !on)),
     available && row('Esperar antes de llamar', 'Desde que el aviso aparece en Fredo.',
-      h('select', { class: 'text', 'data-key': 'wait', 'aria-label': 'Esperar antes de llamar', onchange: e => saveCalls(on, +e.target.value) },
-        waits.map(([n, words]) => h('option', { value: n, selected: n === minutes }, words)))),
+      h('label', { class: 'minutes' },
+        h('input', { class: 'text', type: 'number', inputmode: 'numeric', min: 1, max: 240, step: 1, 'data-key': 'wait', 'aria-label': 'Minutos antes de llamar', value: s.wait,
+          oninput: e => { s.wait = e.target.value; }, onchange: () => saveCalls(on) }), 'minutos')),
     available && h('div', { class: 'row' }, h('div', {}, h('h3', {}, 'Tu usuario de Linphone'),
       h('input', { class: 'text', 'data-key': 'callTo', 'aria-label': 'Tu usuario de Linphone', placeholder: 'usuario', maxlength: 120, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
         value: s.callTo, oninput: e => { s.callTo = e.target.value; }, onchange: () => on && saveCalls(true) })),
       btn('callNow', s.called ? 'Llamando…' : 'Probar', callNow, { class: 'btn', disabled: s.called })),
   ].filter(Boolean);
 }
-async function saveCalls(on, minutes = s.calls.minutes) {
+async function saveCalls(on) {
+  const minutes = Number(s.wait);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240) {
+    set({ msg: 'Escribí los minutos con un número entero, de 1 a 240.', bad: true });
+    return false;
+  }
   try {
     await invoke('set_calls', { on, to: s.callTo.trim(), minutes });
     set({ calls: { ...s.calls, on, minutes }, msg: '', bad: false });
@@ -388,7 +392,8 @@ async function prefs() {
   set({ version, login });
   const calls = await invoke('calls').catch(() => null);
   // Not over what the person is writing.
-  if (calls) set({ calls, ...(document.activeElement?.dataset.key !== 'callTo' && { callTo: calls.to }) });
+  const writing = document.activeElement?.dataset.key;
+  if (calls) set({ calls, ...(writing !== 'callTo' && { callTo: calls.to }), ...(writing !== 'wait' && { wait: String(calls.minutes) }) });
 }
 async function login() {
   try {
