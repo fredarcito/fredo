@@ -129,7 +129,22 @@ it('keeps who to call for the person only', async () => {
   hub = await startHub({ port: 0, appKey: 'k', watch: { file, available: () => true } });
   robot = await connectFakeRobot(hub);
   const kept = await fetch(`${hub.url}/call/settings`, { headers: { authorization: 'Bearer k' } });
-  expect(await kept.json()).toEqual({ on: true, to: 'ana', available: true });
+  expect(await kept.json()).toEqual({ on: true, to: 'ana', minutes: 10, available: true });
+});
+
+it('waits as long as the person chose', async () => {
+  const { fake } = await start(async () => 'answered');
+  expect((await post('/call/settings', { on: true, to: 'ana', minutes: 0 }, 'k')).status).toBe(400);
+  expect((await post('/call/settings', { on: true, to: 'ana', minutes: 30 }, 'k')).status).toBe(200);
+  const done = ask('q');
+  await robot.waitInbox(items => items.length === 1);
+  await new Promise(r => setTimeout(r, 20));
+  hub.watch.tick(29 * MIN);
+  expect(fake).not.toHaveBeenCalled();
+  hub.watch.tick(MIN);
+  expect(fake).toHaveBeenCalledOnce();
+  hub.inbox.cancel('q');
+  await done;
 });
 
 it('reads a Linphone user or address, and nothing else', async () => {

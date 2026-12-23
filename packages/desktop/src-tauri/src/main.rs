@@ -71,8 +71,8 @@ fn calls(hub: HubState<'_>) -> Result<Value, String> {
 }
 
 #[tauri::command(async)]
-fn set_calls(hub: HubState<'_>, on: bool, to: String) -> Result<(), String> {
-    hub.person("call/settings", json!({ "on": on, "to": to }))
+fn set_calls(hub: HubState<'_>, on: bool, to: String, minutes: u32) -> Result<(), String> {
+    hub.person("call/settings", json!({ "on": on, "to": to, "minutes": minutes }))
 }
 
 #[tauri::command(async)]

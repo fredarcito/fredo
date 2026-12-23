@@ -12,11 +12,15 @@ import type { Inbox } from './inbox.ts';
 import { keyCheck } from './person.ts';
 
 const TICK_MS = 5_000;
-const CALL_MS = 10 * 60_000;
 /** A phone that could not be reached gets this many calls, this far apart. */
 const TRIES = 3;
 const AGAIN_MS = 60_000;
-const Settings = z.object({ on: z.boolean(), to: z.string() });
+const Settings = z.object({
+  on: z.boolean(),
+  to: z.string(),
+  /** From the notice on Fredo to the call. */
+  minutes: z.number().int().min(1).max(240).default(10),
+});
 type Settings = z.infer<typeof Settings>;
 const Busy = z.object({ source: z.string().min(1).max(64), id: z.string().min(1).max(200).optional(), on: z.boolean() });
 
@@ -24,7 +28,7 @@ export interface WatchOptions {
   /** Where the person's choice is kept (JSON). Default: memory only. */
   file?: string;
   stuckMs?: number;
-  /** From the notice on Fredo to the call. */
+  /** Instead of the person's minutes. */
   callMs?: number;
   /** For tests. */
   call?: typeof call;
@@ -41,7 +45,7 @@ export class Watch {
   private readonly ended = new Set<string>();
   /** How long each item has waited, whether it had its call, and how many did not reach the phone. */
   private readonly waits = new Map<string, { ms: number; called: boolean; lost: number }>();
-  private settings: Settings = { on: false, to: '' };
+  private settings: Settings = { on: false, to: '', minutes: 10 };
   private calling: { hangUp: AbortController; ids: string[] } | undefined;
   private last = Date.now();
   private readonly timer: ReturnType<typeof setInterval>;
@@ -81,7 +85,7 @@ export class Watch {
   }
 
   private get callMs(): number {
-    return this.opts.callMs ?? CALL_MS;
+    return this.opts.callMs ?? this.settings.minutes * 60_000;
   }
 
   tick(ms: number): void {

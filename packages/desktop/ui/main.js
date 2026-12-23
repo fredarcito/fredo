@@ -118,22 +118,27 @@ const TABS = {
   ],
 };
 
+const WAITS = [[2, '2 minutos'], [5, '5 minutos'], [10, '10 minutos'], [15, '15 minutos'], [30, '30 minutos'], [60, '1 hora']];
 function callRows() {
   if (!s.calls) return [];
-  const { on, available } = s.calls;
+  const { on, available, minutes } = s.calls;
+  const waits = WAITS.some(([n]) => n === minutes) ? WAITS : [[minutes, `${minutes} minutos`], ...WAITS];
   return [
-    row('Llamarme si no respondo', available ? 'Suena tu Linphone si un agente te espera hace 10 minutos. La Mac tiene que estar despierta.' : 'Falta un programa. En la terminal: brew install pjproject',
+    row('Llamarme si no respondo', available ? 'Suena tu Linphone si un agente te espera y no venís. La Mac tiene que estar despierta.' : 'Falta un programa. En la terminal: brew install pjproject',
       flip('calls', 'Llamarme si no respondo', on, () => saveCalls(!on), !available && !on)),
+    available && row('Esperar antes de llamar', 'Desde que el aviso aparece en Fredo.',
+      h('select', { class: 'text', 'data-key': 'wait', 'aria-label': 'Esperar antes de llamar', onchange: e => saveCalls(on, +e.target.value) },
+        waits.map(([n, words]) => h('option', { value: n, selected: n === minutes }, words)))),
     available && h('div', { class: 'row' }, h('div', {}, h('h3', {}, 'Tu usuario de Linphone'),
       h('input', { class: 'text', 'data-key': 'callTo', 'aria-label': 'Tu usuario de Linphone', placeholder: 'usuario', maxlength: 120, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
         value: s.callTo, oninput: e => { s.callTo = e.target.value; }, onchange: () => on && saveCalls(true) })),
       btn('callNow', s.called ? 'Llamando…' : 'Probar', callNow, { class: 'btn', disabled: s.called })),
   ].filter(Boolean);
 }
-async function saveCalls(on) {
+async function saveCalls(on, minutes = s.calls.minutes) {
   try {
-    await invoke('set_calls', { on, to: s.callTo.trim() });
-    set({ calls: { ...s.calls, on }, msg: '', bad: false });
+    await invoke('set_calls', { on, to: s.callTo.trim(), minutes });
+    set({ calls: { ...s.calls, on, minutes }, msg: '', bad: false });
     return true;
   } catch (err) {
     set({ msg: err === 'http_400' ? 'Escribí tu usuario de Linphone, sin espacios.' : explain(err), bad: true });
