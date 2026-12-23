@@ -68,7 +68,7 @@ export async function call(to: string, text: string, signal: AbortSignal): Promi
     answered ||= await said('state changed to CONFIRMED');
     // Why it ended, when it was not us who hung up.
     const code = /is DISCONNECTED \[reason=(\d+)/.exec(await readFile(log, 'utf8').catch(() => ''))?.[1];
-    const outcome = answered ? 'answered' : await said('180 Ringing') && (code === undefined || DECLINED.has(code)) ? 'rang' : 'unreached';
+    const outcome = answered ? 'answered' : (code ? DECLINED.has(code) : await said('180 Ringing')) ? 'rang' : 'unreached';
     console.log(`Fredo's call: ${outcome}${code ? `, ended with ${code}` : ''}`);
     // Hang up, then quit: killed at once, the phone would keep ringing.
     child.stdin.write('h\n');
