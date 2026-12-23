@@ -2,7 +2,7 @@
 
 use std::{
     fs::{self, File},
-    io,
+    io::{self, Write},
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::Mutex,
@@ -39,6 +39,8 @@ fn judge(ours_runs: bool, robots: Option<u32>) -> State {
 pub struct Hub {
     dir: PathBuf,
     log: PathBuf,
+    /// Lets this app answer for the person. Only its own hub gets it.
+    key: String,
     inner: Mutex<Inner>,
 }
 
@@ -52,7 +54,7 @@ struct Inner {
 impl Hub {
     pub fn new(dir: PathBuf, log: PathBuf) -> Self {
         let inner = Inner { child: None, tried: None, state: State::Starting, stopped: false };
-        Self { dir, log, inner: Mutex::new(inner) }
+        Self { dir, log, key: new_key(), inner: Mutex::new(inner) }
     }
 
     pub fn state(&self) -> State {
@@ -88,14 +90,19 @@ impl Hub {
         // Tauri puts the bundled Node next to the app's own binary.
         let node = std::env::current_exe()?
             .with_file_name(if cfg!(windows) { "fredo-hub.exe" } else { "fredo-hub" });
-        Command::new(node)
+        let mut child = Command::new(node)
             .arg(self.dir.join("packages/hub/src/main.js"))
             // The hub leaves when this pipe closes, even if the app crashes.
-            .env("FREDO_STOP_WITH_STDIN", "1")
+            .env("FREDO_APP", "1")
             .stdin(Stdio::piped())
             .stdout(log.try_clone()?)
             .stderr(log)
-            .spawn()
+            .spawn()?;
+        // Not an environment variable: `ps` shows those to every program.
+        if let Some(stdin) = child.stdin.as_mut() {
+            writeln!(stdin, "{}", self.key)?;
+        }
+        Ok(child)
     }
 
     pub fn stop(&self) {
@@ -112,6 +119,13 @@ impl Hub {
         let _ = child.kill();
         let _ = child.wait();
     }
+}
+
+/// A new one each time the app opens. It is never saved.
+fn new_key() -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("the system has no randomness");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn url(path: &str) -> String {
@@ -167,6 +181,12 @@ mod tests {
         assert_eq!(judge(true, None), State::Starting);
         assert_eq!(judge(false, Some(1)), State::Foreign);
         assert_eq!(judge(false, None), State::Off);
+    }
+
+    #[test]
+    fn makes_a_different_key_each_time() {
+        assert_eq!(new_key().len(), 64);
+        assert_ne!(new_key(), new_key());
     }
 
     #[test]

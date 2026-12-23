@@ -92,13 +92,25 @@ export class Lan {
     });
   }
 
-  /** Forgets every robot: their keys stop working right away. */
-  forget(): number {
-    const count = this.robots.size;
-    this.robots.clear();
+  /** Every paired robot, also the ones that are off. */
+  paired(): { id: string; pairedAt: string; connected: boolean }[] {
+    return [...this.robots.values()].map(({ id, pairedAt }) =>
+      ({ id, pairedAt, connected: !!this.connected.get(id)?.size }));
+  }
+
+  /** Forgets one robot, or every one: their keys stop working right away. How many. */
+  forget(id?: string): number {
+    const ids = id === undefined ? [...this.robots.keys()] : this.robots.has(id) ? [id] : [];
+    if (id !== undefined && !ids.length) return 0;
+    for (const each of ids) {
+      this.robots.delete(each);
+      for (const socket of this.connected.get(each) ?? []) socket.destroy();
+      this.connected.delete(each);
+    }
     this.save();
-    this.close();
-    return count;
+    // Another robot may be pairing right now: that needs the port.
+    if (id === undefined || (!this.robots.size && !this.pending)) this.close();
+    return ids.length;
   }
 
   close(): void {

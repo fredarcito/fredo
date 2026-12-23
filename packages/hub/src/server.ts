@@ -16,6 +16,7 @@ import { ConflictError, Inbox } from './inbox.ts';
 import { cleanCode, Lan, LocalNetworkError, type LanOptions } from './lan.ts';
 import { buildView, LiveModules, pendingView, type BuildView } from './live.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
+import { person } from './person.ts';
 import { StatusBoard } from './status.ts';
 
 export const DEFAULT_PORT = 7777;
@@ -48,6 +49,8 @@ export interface HubOptions {
   live?: boolean | BuildView;
   /** Lets paired boards connect from the local network. Default: off. */
   lan?: LanOptions;
+  /** Lets whoever has this key answer for the person (person.ts). Default: nobody. */
+  appKey?: string;
 }
 
 export interface RobotInfo {
@@ -326,6 +329,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
     createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST, liveBuild);
   live?.start();
+  if (opts.appKey) app.route('/', person(inbox, opts.appKey));
   const lan = opts.lan && new Lan(robotSocket, opts.lan);
   if (lan) {
     // Answers once the robot that shows the code is connected.
@@ -342,7 +346,12 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
       }
       return id ? c.json({ id }) : c.json({ error: 'timeout' }, 408);
     });
+    app.get('/pair', c => c.json({ robots: lan.paired() }));
     app.delete('/pair', c => c.json({ forgotten: lan.forget() }));
+    app.delete('/pair/:id', c => {
+      const forgotten = lan.forget(c.req.param('id'));
+      return forgotten ? c.json({ forgotten }) : c.json({ error: 'not_found' }, 404);
+    });
     lan.start().catch(err => console.error(`Fredo no pudo abrir la red local: ${err.message}`));
   }
   return new Promise(resolve => {

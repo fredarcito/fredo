@@ -108,7 +108,10 @@ waiting and Fredo calls for your attention; tap the head (or press `i`) to open 
 first item, use the arrow keys to move between items, and Escape to close it.
 "Priorizar" puts its source "always first". `curl localhost:7777/inbox` lists it.
 
-The HTTP API only listens on 127.0.0.1 and has no authentication. A board comes in
+The HTTP API only listens on 127.0.0.1 and has no authentication, except for what only
+the person may do: `POST /answer`, `/dismiss` and `/priority` need the key that the desktop
+app gives its own hub, and do not exist in any other hub (`npm run demo:person`).
+`GET /pair` lists the paired robots and `DELETE /pair/<id>` forgets one. A board comes in
 through its own encrypted port (7778), open only while pairing or once one is
 paired: see `firmware/README.md`. Message shapes:
 `packages/protocol` (`schema/protocol.json`). Behavior rules: `CLAUDE.md`,

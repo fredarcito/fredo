@@ -6,20 +6,29 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { FileModuleStore, fredoHome } from './modules.ts';
 import { DEFAULT_HOST, DEFAULT_PORT, startHub } from './server.ts';
 
 const port = Number(process.env.FREDO_PORT ?? DEFAULT_PORT);
 const host = process.env.FREDO_HOST ?? DEFAULT_HOST;
 
+// The desktop app writes a key on our stdin (`ps` would show an environment
+// variable) and holds it open: when the app goes, however it goes, so do we.
+let stop: () => void = () => process.exit(0);
+let appKey: string | undefined;
+if (process.env.FREDO_APP) {
+  const input = createInterface({ input: process.stdin }).on('close', () => stop());
+  process.stdin.on('error', () => stop());
+  appKey = await new Promise<string>(resolve => input.once('line', resolve));
+}
+
 const modules = new FileModuleStore();
 const inboxFile = join(fredoHome(), 'inbox.json');
 const robotDir = fileURLToPath(new URL('../../virtual/dist/', import.meta.url));
-const hub = await startHub({ port, host, modules, inboxFile, live: true, lan: { file: join(fredoHome(), 'robots.json') }, ...(existsSync(robotDir) && { robotDir }) });
+const hub = await startHub({ port, host, modules, inboxFile, live: true, lan: { file: join(fredoHome(), 'robots.json') }, ...(existsSync(robotDir) && { robotDir }), ...(appKey && { appKey }) });
 console.log(`Fredo hub listening on ${hub.url} (robots: ws://${host}:${hub.port}/ws, modules: ${modules.dir}, mailbox: ${inboxFile})`);
 
-const stop = () => void hub.close().then(() => process.exit(0));
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
-// The desktop app holds our stdin: when it goes, however it goes, so do we.
-if (process.env.FREDO_STOP_WITH_STDIN) process.stdin.on('end', stop).on('error', stop).resume();
+stop = () => void hub.close().then(() => process.exit(0));
+process.on('SIGINT', () => stop());
+process.on('SIGTERM', () => stop());

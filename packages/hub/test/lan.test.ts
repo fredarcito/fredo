@@ -117,6 +117,28 @@ describe('paired boards on the local network', () => {
     expect(await readFile(file, 'utf8')).not.toContain(key.toString('hex'));
   });
 
+  it('lists paired robots, also when they are off, and forgets only one', async () => {
+    const one = await pairBoard('fredo-1');
+    one.board.ws.close();
+    await waitFor(() => hub.dispatcher.robotCount === 0);
+    const two = await pairBoard('fredo-2');
+    const list = async () => (await (await fetch(`${hub.url}/pair`)).json() as { robots: object[] }).robots;
+    const robots = await list();
+    expect(robots).toMatchObject([{ id: 'fredo-1', connected: false }, { id: 'fredo-2', connected: true }]);
+    expect(JSON.stringify(robots)).not.toContain(two.key.toString('hex'));
+
+    const forget = (id: string) => fetch(`${hub.url}/pair/${id}`, { method: 'DELETE' });
+    expect((await forget('fredo-9')).status).toBe(404);
+    expect((await forget('fredo-1')).status).toBe(200);
+    expect(await dial('fredo-1', one.key).opened).toBe(false);
+    expect(await list()).toMatchObject([{ id: 'fredo-2', connected: true }]);
+
+    const closed = new Promise(resolve => two.board.ws.once('close', resolve));
+    await forget('fredo-2');
+    await closed;
+    expect(hub.lan!.port).toBeUndefined();
+  });
+
   it('announces its address, port and a TXT the board can read', () => {
     const { additionals } = announcement(7778, ['192.168.0.2']);
     const of = (type: string) => additionals.find(r => r.type === type);

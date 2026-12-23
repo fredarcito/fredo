@@ -141,11 +141,11 @@ Orden de trabajo:
 3. **Windows y Linux:** instaladores generados en GitHub Actions y probados en máquinas reales. Ahí la mascota es el robot virtual en una ventana.
 4. **Repartirla:** cuenta de desarrollador de Apple (unos 99 USD por año) y certificado de Windows, para que no salgan advertencias.
 
-Le falta al hub para este diseño:
-- Leer una tarjeta y responder una pregunta por HTTP: hoy solo lo hace un robot conectado.
-- Listar los robots emparejados aunque estén apagados, y olvidar uno solo (`DELETE /pair` los olvida a todos).
+El hub ya tiene lo que pide este diseño:
+- Responder, marcar como leída y priorizar por HTTP (`packages/hub/src/person.ts`). Se puede aprobar un permiso desde la computadora, con una clave que la app crea al abrirse y le pasa solo a su hub por stdin. Demo: `npm run demo:person`.
+- Listar los robots emparejados (`GET /pair`) y olvidar uno solo (`DELETE /pair/<id>`).
 
-Por decidir: si se puede aprobar un permiso desde la computadora (está en el diseño, es nuevo).
+Por decidir: cualquier programa de la compu puede conectarse a `/ws` como robot y responder una pregunta, sin la clave. Propuesta: en el hub de la app, un robot local sin la clave muestra pero no responde; la mascota la recibe de la app.
 
 ### Paso D3 — App móvil
 1. Configuración por Bluetooth desde el teléfono, y Fredo funciona sin la compu.
