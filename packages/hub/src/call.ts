@@ -1,0 +1,77 @@
+// Calls the person's Linphone and says a sentence. `pjsua` (Homebrew's
+// pjproject) makes the call and macOS' `say` the voice. Linphone takes it with
+// no account of our own; its app asks for encrypted audio (SRTP), and ICE finds
+// a way to a phone that is on another network.
+
+import { execFile, spawn } from 'node:child_process';
+import { accessSync, constants } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+const RING_MS = 40_000;
+/** Long enough to find a way again if the phone goes from Wi-Fi to mobile data meanwhile. */
+const TALK_S = 40;
+/** `unreached`: it did not even ring, for example while the phone changes network. */
+export type Outcome = 'answered' | 'rang' | 'unreached';
+
+/** `ana`, `ana@sip.example.org` or the same with `sip:`, as an address; null if it is none. */
+export function sipAddress(text: string): string | null {
+  const found = /^(?:sip:)?([a-z0-9][\w.+-]*)(?:@([a-z0-9][a-z0-9.-]*))?$/i.exec(text.trim());
+  return found && `sip:${found[1]}@${found[2] ?? 'sip.linphone.org'}`;
+}
+
+export function canCall(): boolean {
+  return ['pjsua', 'say'].every(name => (process.env.PATH ?? '').split(delimiter).some(dir => {
+    try {
+      accessSync(join(dir, name), constants.X_OK);
+      return dir !== '';
+    } catch {
+      return false;
+    }
+  }));
+}
+
+/** Resolves when the call is over. Aborting hangs up. */
+export async function call(to: string, text: string, signal: AbortSignal): Promise<Outcome> {
+  const dir = await mkdtemp(join(tmpdir(), 'fredo-call-'));
+  try {
+    const [wav, log] = [join(dir, 'voice.wav'), join(dir, 'log')];
+    const voices = (await run('say', ['-v', '?'])).stdout;
+    const voice = /^(\S+)\s+es_/m.exec(voices)?.[1];
+    await run('say', [...(voice ? ['-v', voice] : []), '-o', wav, '--data-format=LEI16@16000', text]);
+    const child = spawn('pjsua', [
+      '--null-audio', `--play-file=${wav}`, '--auto-play', '--auto-loop', '--no-vad', `--duration=${TALK_S}`,
+      '--use-srtp=2', '--srtp-secure=0', '--use-ice', '--stun-srv=stun.linphone.org', '--rtcp-mux',
+      '--local-port=0', '--max-calls=1', '--log-level=4', '--app-log-level=1', `--log-file=${log}`,
+      `${to};transport=tcp`,
+    ], { stdio: ['pipe', 'ignore', 'ignore'] });
+    let over = false;
+    const gone = new Promise<void>(resolve => {
+      child.once('exit', () => { over = true; resolve(); });
+      child.once('error', () => { over = true; resolve(); });
+    });
+    child.stdin.on('error', () => {});
+    const said = async (what: string) => (await readFile(log, 'utf8').catch(() => '')).includes(what);
+    let answered = false;
+    for (const start = Date.now(); !over && !signal.aborted && !(await said('is DISCONNECTED'));) {
+      answered ||= await said('state changed to CONFIRMED');
+      if (!answered && Date.now() - start > RING_MS) break;
+      await sleep(500);
+    }
+    answered ||= await said('state changed to CONFIRMED');
+    const outcome = answered ? 'answered' : await said('180 Ringing') ? 'rang' : 'unreached';
+    // Hang up, then quit: killed at once, the phone would keep ringing.
+    child.stdin.write('h\n');
+    await sleep(over ? 0 : 1000);
+    child.stdin.end('q\n');
+    await Promise.race([gone, sleep(5000)]);
+    if (!over) child.kill('SIGKILL');
+    return outcome;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

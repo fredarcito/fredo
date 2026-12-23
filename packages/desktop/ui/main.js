@@ -24,6 +24,8 @@ const mailbox = guard();
 const s = {
   tab: 'robot', view: { hub: { kind: 'starting' }, robots: [], blocked: false, items: [], pet: { available: false, shown: false, settings: null } },
   pairing: false, code: '', busy: false, blocked: false, msg: '', bad: false, sent: false,
+  /** Calling the person who does not answer; null until the hub tells. */
+  calls: null, callTo: '', called: false,
   version: '', login: false, dragging: false,
   /** What `fredo agents` says; null until it does. */
   agents: null, changing: '',
@@ -110,10 +112,45 @@ const TABS = {
     h('div', { class: 'rows' },
       row('Abrir al prender la computadora', 'Fredo queda en la barra de menú, sin abrir esta ventana.',
         flip('login', 'Abrir al prender la computadora', s.login, login)),
+      ...callRows(),
       row(`Versión ${s.version}`)),
     s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
   ],
 };
+
+function callRows() {
+  if (!s.calls) return [];
+  const { on, available } = s.calls;
+  return [
+    row('Llamarme si no respondo', available ? 'Suena tu Linphone si un agente te espera hace 10 minutos. La Mac tiene que estar despierta.' : 'Falta un programa. En la terminal: brew install pjproject',
+      flip('calls', 'Llamarme si no respondo', on, () => saveCalls(!on), !available && !on)),
+    available && h('div', { class: 'row' }, h('div', {}, h('h3', {}, 'Tu usuario de Linphone'),
+      h('input', { class: 'text', 'data-key': 'callTo', 'aria-label': 'Tu usuario de Linphone', placeholder: 'usuario', maxlength: 120, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+        value: s.callTo, oninput: e => { s.callTo = e.target.value; }, onchange: () => on && saveCalls(true) })),
+      btn('callNow', s.called ? 'Llamando…' : 'Probar', callNow, { class: 'btn', disabled: s.called })),
+  ].filter(Boolean);
+}
+async function saveCalls(on) {
+  try {
+    await invoke('set_calls', { on, to: s.callTo.trim() });
+    set({ calls: { ...s.calls, on }, msg: '', bad: false });
+    return true;
+  } catch (err) {
+    set({ msg: err === 'http_400' ? 'Escribí tu usuario de Linphone, sin espacios.' : explain(err), bad: true });
+    return false;
+  }
+}
+async function callNow() {
+  if (!s.callTo.trim()) return set({ msg: 'Escribí tu usuario de Linphone.', bad: true });
+  if (!(await saveCalls(s.calls.on))) return;
+  try {
+    await invoke('call_now');
+    set({ called: true });
+    setTimeout(() => set({ called: false }), 20_000);
+  } catch (err) {
+    set({ msg: err === 'http_400' ? 'Ese usuario de Linphone no es válido.' : explain(err), bad: true });
+  }
+}
 
 /** Each agent: its name, what the first run says of it, and what is left to the person after connecting it. */
 const AGENTS = {
@@ -344,6 +381,9 @@ async function greet() {
 async function prefs() {
   const { version, login } = await invoke('settings');
   set({ version, login });
+  const calls = await invoke('calls').catch(() => null);
+  // Not over what the person is writing.
+  if (calls) set({ calls, ...(document.activeElement?.dataset.key !== 'callTo' && { callTo: calls.to }) });
 }
 async function login() {
   try {

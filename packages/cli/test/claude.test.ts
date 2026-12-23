@@ -33,6 +33,7 @@ describe('hooks in settings', () => {
     expect(s.env).toEqual({ FOO: '1' });
     expect(s.hooks.PreToolUse?.[0]).toEqual(theirs.hooks.PreToolUse[0]);
     expect(JSON.stringify(s.hooks.PreToolUse?.[1])).toContain('"matcher":"AskUserQuestion"');
+    expect(s.hooks.PreToolUse?.[2]).toMatchObject({ matcher: 'Bash', hooks: [{ async: true }] });
     expect(s.hooks.Stop).toHaveLength(2);
     expect(Object.keys(s.hooks).sort()).toEqual(
       ['Notification', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'PreToolUse', 'Stop', 'UserPromptSubmit'],
@@ -105,7 +106,7 @@ describe('setup, status and uninstall', () => {
 
 it('migrates linked hooks to installed JavaScript and removes either form', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'usefredo build-'));
-  for (const file of ['mcp/src/main', 'hooks/src/permission-request', 'hooks/src/ask-user-question', 'hooks/src/notify', 'hooks/src/withdraw']) {
+  for (const file of ['mcp/src/main', 'hooks/src/permission-request', 'hooks/src/ask-user-question', 'hooks/src/notify', 'hooks/src/busy', 'hooks/src/withdraw']) {
     await mkdir(join(dir, 'packages', file, '..'), { recursive: true });
     await writeFile(join(dir, 'packages', file + '.js'), '');
   }

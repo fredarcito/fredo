@@ -66,6 +66,21 @@ fn read(hub: HubState<'_>, id: String) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+fn calls(hub: HubState<'_>) -> Result<Value, String> {
+    hub.calls()
+}
+
+#[tauri::command(async)]
+fn set_calls(hub: HubState<'_>, on: bool, to: String) -> Result<(), String> {
+    hub.person("call/settings", json!({ "on": on, "to": to }))
+}
+
+#[tauri::command(async)]
+fn call_now(hub: HubState<'_>) -> Result<(), String> {
+    hub.person("call/now", json!({}))
+}
+
+#[tauri::command(async)]
 fn greet(hub: HubState<'_>) -> Result<(), String> {
     hub.greet()
 }
@@ -186,7 +201,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND])))
         .invoke_handler(tauri::generate_handler![
-            look, show_pet, change_pet, pair, answer, read, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
+            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
             welcomed, menu_ready, open_window, close_menu, quit
         ])
         .setup(|app| {

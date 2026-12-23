@@ -18,6 +18,7 @@ import { buildView, LiveModules, pendingView, type BuildView } from './live.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
 import { keyCheck, person } from './person.ts';
 import { StatusBoard } from './status.ts';
+import { Watch, type WatchOptions } from './watch.ts';
 
 export const DEFAULT_PORT = 7777;
 export const DEFAULT_HOST = '127.0.0.1';
@@ -51,6 +52,8 @@ export interface HubOptions {
   lan?: LanOptions;
   /** With a key, only who has it answers for the person, over HTTP (person.ts) or as a robot here. */
   appKey?: string;
+  /** Calls the person when an agent waits too long (watch.ts). */
+  watch?: WatchOptions;
 }
 
 export interface RobotInfo {
@@ -67,6 +70,7 @@ export interface Hub {
   readonly status: StatusBoard;
   readonly inbox: Inbox;
   readonly lan: Lan | undefined;
+  readonly watch: Watch;
   close(): Promise<void>;
 }
 
@@ -339,6 +343,8 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
     createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST, liveBuild, opts.appKey);
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey));
+  const watch = new Watch(inbox, opts.watch);
+  app.route('/', watch.routes(opts.appKey));
   const lan = opts.lan && new Lan(() => robotSocket(), opts.lan);
   if (lan) {
     // Answers once the robot that shows the code is connected.
@@ -380,8 +386,10 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
         status,
         inbox,
         lan,
+        watch,
         close: () =>
           new Promise<void>(done => {
+            watch.close();
             inbox.close();
             status.close();
             live?.close();

@@ -8,11 +8,13 @@
 // Always silent and exit 0: it never affects Claude Code.
 
 import { createFredo } from '@fredo/sdk';
+import { sendBusy } from './busy-send.ts';
 import { listPending, removePending } from './pending.ts';
-import { askIdFor, type ToolCallInput } from './permission.ts';
+import { askIdFor, sourceFor, type ToolCallInput } from './permission.ts';
 
 interface HookInput extends ToolCallInput {
   hook_event_name?: string;
+  tool_use_id?: string;
 }
 
 const TOOL_EVENTS = new Set(['PostToolUse', 'PostToolUseFailure']);
@@ -27,6 +29,11 @@ async function readStdin(): Promise<string> {
 async function main(): Promise<void> {
   const input = JSON.parse(await readStdin()) as HookInput;
   const event = input.hook_event_name ?? '';
+  // The end of what busy.ts told (a turn's end: of all its commands).
+  if (SESSION_EVENTS.has(event) || (input.tool_name === 'Bash' && input.tool_use_id)) {
+    const id = SESSION_EVENTS.has(event) ? undefined : input.tool_use_id;
+    await sendBusy({ source: sourceFor(input, false), ...(id && { id }), on: false }).catch(() => undefined);
+  }
   const open = listPending(input.session_id);
   let ids: string[];
   if (TOOL_EVENTS.has(event)) {

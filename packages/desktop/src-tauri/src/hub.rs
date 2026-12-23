@@ -219,6 +219,19 @@ impl Hub {
         done(res)
     }
 
+    /// Whether to call the person who does not answer, and where.
+    pub fn calls(&self) -> Result<Value, String> {
+        if !self.ours() {
+            return Err("no_hub".into());
+        }
+        let mut res = agent(QUICK)
+            .get(url("/call/settings"))
+            .header("authorization", format!("Bearer {}", self.key))
+            .call()
+            .map_err(|_| "no_hub")?;
+        res.body_mut().read_json().map_err(|e| e.to_string())
+    }
+
     pub fn greet(&self) -> Result<(), String> {
         let card = json!({ "source": "Fredo", "title": "¡Hola!", "subtitle": "Ya estamos conectados." });
         done(agent(QUICK).post(url("/show")).send_json(card))

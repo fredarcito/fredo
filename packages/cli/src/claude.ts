@@ -13,7 +13,7 @@ interface Group { matcher?: string; hooks: Hook[] }
 type Hooks = Record<string, Group[]>;
 
 /** A hook command is Fredo's when it runs one of these files. */
-const OURS = /packages[\\/]hooks[\\/]src[\\/](permission-request|ask-user-question|withdraw|notify)\.(?:ts|js)"?(?: --codex)?\s*$/;
+const OURS = /packages[\\/]hooks[\\/]src[\\/](permission-request|ask-user-question|busy|withdraw|notify)\.(?:ts|js)"?(?: --codex)?\s*$/;
 
 // Installed builds mirror the checkout layout. Keep the TypeScript flags
 // exclusively for development via npm link.
@@ -40,8 +40,9 @@ export function fredoHooks(root: string): Hooks {
   const notify: Hook = { type: 'command', command: command(root, 'notify'), async: true, timeout: 10 };
   return {
     PermissionRequest: [{ matcher: '*', hooks: [{ type: 'command', command: command(root, 'permission-request'), timeout: 86400 }] }],
-    // Only AskUserQuestion: a hook on every tool can keep its dialog from showing.
-    PreToolUse: [{ matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: command(root, 'ask-user-question'), timeout: 86400 }] }],
+    // Only these: a hook on every tool can keep its dialog from showing.
+    PreToolUse: [{ matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: command(root, 'ask-user-question'), timeout: 86400 }] },
+      { matcher: 'Bash', hooks: [{ type: 'command', command: command(root, 'busy'), async: true, timeout: 10 }] }],
     PostToolUse: [{ matcher: '*', hooks: [withdraw] }],
     PostToolUseFailure: [{ matcher: '*', hooks: [withdraw] }],
     Stop: [{ hooks: [withdraw, notify] }],

@@ -10,6 +10,7 @@
   "bin": {
     "fredo-permission": "./src/permission-request.ts",
     "fredo-ask-user-question": "./src/ask-user-question.ts",
+    "fredo-busy": "./src/busy.ts",
     "fredo-withdraw": "./src/withdraw.ts",
     "fredo-notify": "./src/notify.ts"
   },
