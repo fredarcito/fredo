@@ -95,14 +95,16 @@ static float slotScale(float y, bool floating) {
 }
 
 int Ui::menuFocus() const {
-    if (dragging_ && down_) return -1;
-    const int total = menuCount();
-    if (!down_) return std::clamp(selected_, 0, total - 1);
+    const int total = menuCount(), selected = std::clamp(selected_, 0, total - 1);
+    if (!down_) return selected;
+    // Scrolling lets go of the selection. A press on the background, or a drag with
+    // nothing to scroll, keeps it: fading out and back in looks like a tap on it.
+    if (dragging_) return scrollLimit() > 0 ? -1 : selected;
     for (int i = 0; i < total; ++i) {
         const auto p = slot(i, offset_, total, adaptive());
         if (std::hypot(downX_ - p.x, downY_ - p.y) < 39 * slotScale(p.y, adaptive())) return i;
     }
-    return -1;
+    return selected;
 }
 
 void Ui::revealSelection() {

@@ -223,6 +223,25 @@ static void test(bool capture, bool review, bool motion) {
     const auto before = flushedPixels;
     step(34);
     check(flushedPixels - before == size * 72, "only refresh the animated menu edge");
+    // The background is not a button: the selected icon must not blink with it.
+    auto selectedDisc = []() { return panel[(186 - 32) * size + 136]; };
+    const auto lit = selectedDisc();
+    check(lit != panel[(186 - 32) * size + 247], "the first app starts selected");
+    for (bool drag : {false, true}) {
+        ui.pointerDown(247, 385);
+        if (drag) ui.pointerMove(247, 360);
+        for (int i = 0; i < 6; ++i) {
+            step(34);
+            check(selectedDisc() == lit, "pressing the background keeps the selection still");
+        }
+        ui.pointerUp(247, drag ? 360 : 385);
+        for (int i = 0; i < 6; ++i) {
+            step(34);
+            check(selectedDisc() == lit, "releasing the background keeps the selection still");
+        }
+        check(ui.screen() == Screen::Menu && ui.selected() == 0, "the background opens nothing");
+    }
+    step(800);
     ui.pointerDown(247, 186);
     ui.pointerUp(247, 186);
     for (int i = 1; i <= 8; ++i) {
