@@ -4,6 +4,7 @@
 #include "raster.hpp"
 #include "view.hpp"
 #include "gallery.hpp"
+#include <utility>
 #include <cmath>
 #ifndef FREDO_FLOATING
 #include <SDL.h>
@@ -72,6 +73,31 @@ static void check(bool ok, const char *what) {
         std::fprintf(stderr, "FAIL %s: %s\n", what, SDL_GetError());
 #endif
         std::exit(1);
+    }
+}
+// What Fredo said since the last call, one letter per sound.
+static std::string heard;
+static std::string takeHeard() { return std::exchange(heard, {}); }
+static void listen() {
+    ui.onSound = [](fredo::Sound sound) { heard += "WTHUDSQA"[int(sound)]; };
+}
+static void testVoice() {
+    for (int s = 0; s < fredo::Voice::sounds; ++s) {
+        std::vector<int16_t> takes[2];
+        for (int take = 0; take < 40; ++take) {
+            fredo::Voice voice;
+            voice.start(fredo::Sound(s), take);
+            std::vector<int16_t> all;
+            int16_t piece[97];
+            for (int n; (n = voice.render(piece, 97)) > 0;) all.insert(all.end(), piece, piece + n);
+            const auto [low, high] = std::minmax_element(all.begin(), all.end());
+            const int peak = std::max(-int(*low), int(*high));
+            check(peak > 10000 && peak < 32700, "sound level without clipping");
+            check(all.size() > fredo::Voice::rate / 6 && all.size() < fredo::Voice::rate * 3 / 2, "sound length");
+            check(std::abs(all.front()) < 400 && std::abs(all.back()) < 400, "sound starts and ends without a click");
+            if (take < 2) takes[take] = all;
+        }
+        check(takes[0] != takes[1], "a sound is never twice the same");
     }
 }
 // Capture the actual idle schedule, skipping only the quiet gaps between gestures.
@@ -193,6 +219,7 @@ static void test(bool capture, bool review, bool motion) {
     }
     step(350);
     shot("face");
+    testVoice();
     auto hasGlint = [](int x, int y) {
         for (int j = y - 5; j <= y + 5; ++j)
             for (int i = x - 5; i <= x + 5; ++i) {
@@ -345,6 +372,28 @@ static void test(bool capture, bool review, bool motion) {
     check(brightest()>100 && brightest()<190,"round opacity dims eyes");
     ui.restOpacity = 100;
     ui.eyesOnly = false;
+    // A host with sound adds its switch and volume to Settings.
+    listen();
+    ui.action(Action::Menu);
+    step(600);
+    for (int i = 0; i < 9 && ui.selected() != 3; ++i) ui.action(ui.selected() < 3 ? Action::Next : Action::Previous);
+    ui.action(Action::Select);
+    step(600);
+    shot("sound");
+    takeHeard();
+    tap(158,186);
+    check(ui.volume==40,"volume slider");
+    ui.sound(fredo::Sound::Touch);
+    check(takeHeard()=="T","sound on");
+    tap(301,96);
+    check(!ui.soundOn,"sound switch");
+    ui.sound(fredo::Sound::Touch);
+    check(takeHeard().empty(),"muted");
+    ui.soundOn = true;
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    step(1100);
+    ui.onSound = nullptr;
     ui.action(Action::Menu);
     step(600);
     tap(262,243);
@@ -742,6 +791,7 @@ static void testPet(bool capture) {
         if (i == 24) check(browGap() <= restingGap - 3, "brows follow the pointer");
     }
     check(std::abs(browGap() - restingGap) <= 2, "relaxed brows return");
+    listen();
     // Life at rest (motion.idle): calm before everyMs[0], one move by everyMs[1], then back.
     const uint32_t rested = ticks;
     while (ticks - rested < Ui::idleMinMs() - 2000) {
@@ -753,9 +803,11 @@ static void testPet(bool capture) {
     check(Ui::idleMove(move), "an idle move from motion.idle");
     for (int i = 0; i < 80 && ui.expression() != 0; ++i) render(ticks + 100);
     check(ui.expression() == Ui::idleBack(), "idle move goes back, without dozing");
+    check(takeHeard().empty(), "life at rest is silent");
     // Left alone for sleepAfterMs it falls asleep (sleepy → yawn → doze); a tap wakes it.
     while (!ui.asleep() && ticks - rested < Ui::sleepAfterMs() + 20000) render(ticks + 100);
     check(ui.asleep() && ticks - rested > Ui::sleepAfterMs(), "falls asleep when left alone");
+    check(takeHeard() == "S", "falls asleep with one sigh");
     ui.pointerMove(int(138 * fredo::k), size/2);
     render(ticks + 100);
     check(ui.asleep(), "hovering does not wake it");
@@ -780,12 +832,15 @@ static void testPet(bool capture) {
     render(ticks + Ui::sleepAfterMs() + 1);
     for (int i = 0; i < 3; ++i) render(ticks + Ui::duration(ui.expression()) + 17);
     check(ui.asleep(), "can sleep again after clearing mail");
+    takeHeard();
     ui.pointerDown(size/2, size/2);
     ui.pointerUp(size/2, size/2);
     render(ticks + 17);
     check(!ui.asleep() && ui.expression() == 0, "a tap wakes it");
+    check(takeHeard() == "W", "wakes up with its sound");
     ui.action(Action::NextExpression);
     check(ui.expression() != 0, "desktop still reacts to input");
+    check(takeHeard().size() == 1, "a tap on the face makes one sound");
     ui.action(Action::Menu);
     settle("menu");
     check(frame.reveal == 1 && ui.screen() == Screen::Menu, "pet menu");
@@ -857,9 +912,12 @@ static void testPet(bool capture) {
         R"({"type":"inbox","items":[{"id":"q","kind":"ask","title":"¿Crear un archivo?","source":"Codex","detail":"Solo una prueba. No se creará nada."}]})");
     settle("mail");
     check(robot.reading(), "pet question");
+    check(takeHeard() == "Q", "a question calls once");
     ui.pointerDown(int(268 * fredo::k), int(277 * fredo::k));
     ui.pointerUp(int(268 * fredo::k), int(277 * fredo::k));
     check(reply == R"({"type":"answer","id":"q","approved":true})", "pet approval hit");
+    check(takeHeard() == "A", "approving sounds");
+    ui.onSound = nullptr;
     send(R"({"type":"inbox","items":[]})");
     // A question with options: they replace approve/deny and answer with the index.
     send(

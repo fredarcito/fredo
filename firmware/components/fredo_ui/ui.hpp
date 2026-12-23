@@ -1,6 +1,7 @@
 #pragma once
 #include <lvgl.h>
 #include <cstdint>
+#include "voice.hpp"
 #include "motion.hpp"
 #include "view.hpp"
 #include <ctime>
@@ -66,6 +67,9 @@ class Ui {
     // The mailbox's call for attention (face.json motion.attention): hops, a
     // tilted look at the badge and blinks, on top of the current emotion.
     void attend();
+    // The host plays them. Life at rest and reminders stay silent.
+    void (*onSound)(Sound sound) = nullptr;
+    void sound(Sound s) { if (onSound && soundOn) onSound(s); }
     bool attending() const { return attending_; }
     // Badge ripple around a dot of `radius`: false when it is not running.
     bool ripple(float radius, float &out, float &opacity) const;
@@ -87,6 +91,9 @@ class Ui {
     uint32_t timerRemaining(bool pomodoro = false) const { return pomodoro ? pomodoro_.remaining : timer_.remaining; }
     bool eyesOnly = false;
     int restSize = 140, restOpacity = 100;
+    // Shown in Settings only when the host has sound.
+    bool soundOn = true;
+    int volume = 70; // 10 to 100
     View::Callback onSetting = nullptr;
     void *settingContext = nullptr;
     static int expressionCount();

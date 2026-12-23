@@ -7,6 +7,7 @@
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "nvs.h"
+#include "speaker.hpp"
 #include "ui.hpp"
 #include <algorithm>
 #include <cstring>
@@ -15,7 +16,7 @@ using fredo::Ui;
 static const char *TAG = "fredo";
 static Ui ui;
 static nvs_handle_t settings;
-static bool unsaved;
+static bool unsaved, retuned;
 
 static void loadSettings() {
     esp_err_t err = nvs_flash_init();
@@ -26,13 +27,23 @@ static void loadSettings() {
     ESP_ERROR_CHECK(err);
     ESP_ERROR_CHECK(nvs_open("ui", NVS_READWRITE, &settings));
     int32_t opacity = 100;
-    uint8_t eyes = 0;
+    int32_t volume = ui.volume;
+    uint8_t eyes = 0, sound = 1;
     nvs_get_i32(settings, "opacity", &opacity);
     nvs_get_u8(settings, "eyes", &eyes);
+    nvs_get_i32(settings, "volume", &volume);
+    nvs_get_u8(settings, "sound", &sound);
     ui.restOpacity = std::clamp<int>(opacity, 20, 100);
     ui.eyesOnly = eyes != 0;
+    ui.volume = std::clamp<int>(volume, 10, 100);
+    ui.soundOn = sound != 0;
+    setVolume(ui.soundOn ? ui.volume : 0);
     ui.onSetting = [](const char *key, int, double, void *) {
-        if (!strcmp(key, "opacity") || !strcmp(key, "eyes")) unsaved = true;
+        if (!strcmp(key, "volume") || !strcmp(key, "sound")) {
+            setVolume(ui.soundOn ? ui.volume : 0);
+            retuned = true;
+        }
+        unsaved = true;
     };
 }
 
@@ -40,8 +51,13 @@ static void loadSettings() {
 static void saveSettings() {
     if (!unsaved) return;
     unsaved = false;
+    // Let the new volume be heard once, not at every step.
+    if (retuned) ui.sound(fredo::Sound::Touch);
+    retuned = false;
     nvs_set_i32(settings, "opacity", ui.restOpacity);
     nvs_set_u8(settings, "eyes", ui.eyesOnly);
+    nvs_set_i32(settings, "volume", ui.volume);
+    nvs_set_u8(settings, "sound", ui.soundOn);
     if (nvs_commit(settings) != ESP_OK) ESP_LOGW(TAG, "settings not saved");
 }
 
@@ -178,6 +194,8 @@ extern "C" void app_main() {
     loadSettings();
     lv_display_t *display = startDisplay();
     startHelper();
+    startSpeaker();
+    ui.onSound = say;
     ESP_ERROR_CHECK(bsp_display_lock(-1));
     lv_display_add_event_cb(display, [](lv_event_t *) { refreshAt = esp_timer_get_time(); }, LV_EVENT_RENDER_START, nullptr);
     lv_display_add_event_cb(display, [](lv_event_t *) {
@@ -193,5 +211,6 @@ extern "C" void app_main() {
     lv_obj_add_event_cb(screen, touch, LV_EVENT_ALL, nullptr);
     lv_timer_create(frame, 2, display);
     bsp_display_unlock();
+    ui.sound(fredo::Sound::Wake);
     ESP_LOGI(TAG, "Fredo is awake");
 }

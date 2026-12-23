@@ -391,6 +391,16 @@ void Ui::open(int i, int dir) {
     aimY_ = .6f;
     play(0);
 }
+static Sound voiceOf(Mood mood) {
+    switch (mood) {
+    case Mood::happy: case Mood::love: case Mood::starry: case Mood::kiss: case Mood::content: case Mood::playful:
+        return Sound::Happy;
+    case Mood::surprised: case Mood::boo: case Mood::sneeze: return Sound::Surprised;
+    case Mood::dizzy: return Sound::Dizzy;
+    case Mood::doze: case Mood::sleepy: case Mood::yawn: return Sound::Sleep;
+    default: return Sound::Touch;
+    }
+}
 void Ui::action(Action a) {
     idle_ = activity_ = now_;
     dirty_ = true;
@@ -416,6 +426,7 @@ void Ui::action(Action a) {
     } else if (a == Action::NextExpression && screen_ == Screen::Face) {
         cycle_ = cycle_ % (moods - 1) + 1;
         play(cycle_);
+        sound(voiceOf(Mood(cycle_)));
     } else if (screen_ == Screen::Face && (a == Action::Up || a == Action::Menu)) {
         play(0);
         screen_ = Screen::Menu;
@@ -503,6 +514,7 @@ void Ui::pointerUp(int x, int y) {
     if (screen_ == Screen::Face) {
         if (sleeping_) {
             play(0);
+            sound(Sound::Wake);
             return;
         }
         if (dy < -48 && -dy > std::abs(dx))
@@ -594,8 +606,10 @@ bool Ui::update(uint32_t now) {
     // Away from the plain face, busy or with mail, it stays awake; else it dozes off.
     const bool calm = screen_ == Screen::Face && !thinking_ && (!robot_ || robot_->inbox.empty());
     if (!calm) activity_ = now;
-    if (calm && !mood_ && !sleeping_ && now - activity_ > idleMotion.sleepAfterMs)
+    if (calm && !mood_ && !sleeping_ && now - activity_ > idleMotion.sleepAfterMs) {
         play(int(Mood::sleepy));
+        sound(Sound::Sleep);
+    }
     if (screen_ == Screen::Face && !mood_ && !sleeping_ && (!robot_ || robot_->inbox.empty()) &&
         now - idle_ > idleWait_) {
         int total = 0;

@@ -1,4 +1,4 @@
-idf_component_register(SRCS main.cpp PRIV_REQUIRES fredo_ui nvs_flash esp_timer)
+idf_component_register(SRCS main.cpp speaker.cpp PRIV_REQUIRES fredo_ui nvs_flash esp_timer)
 # run.sh --bench: walks through the UI by itself to measure frames.
 if(FREDO_BENCH)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE FREDO_BENCH=1)

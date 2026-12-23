@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fredo · sonidos</title>
+<style>
+  :root { --bg:#0d0f14; --card:#0d2030; --line:#1d3a4a; --ink:#fff3dd; --soft:#9fb4bf; --aqua:#12e6d9; --dark:#04211f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 "Space Grotesk", system-ui, sans-serif; }
+  main { max-width:1040px; margin:0 auto; padding:40px 16px 64px; }
+  h1 { margin:0 0 8px; font-size:30px; line-height:1.2; }
+  p { margin:0; color:var(--soft); max-width:62ch; }
+  .controls { display:flex; flex-wrap:wrap; gap:12px 28px; margin:24px 0; align-items:center; }
+  .controls label { display:flex; gap:10px; align-items:center; }
+  input { accent-color:var(--aqua); }
+  .styles { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(290px, 1fr)); }
+  section { background:var(--card); border-radius:20px; padding:20px; }
+  h2 { margin:0; font-size:21px; }
+  section p { font-size:15px; min-height:3em; margin:4px 0 12px; }
+  canvas { display:block; width:100%; height:56px; margin-bottom:12px; }
+  button { font:inherit; color:var(--ink); background:var(--line); border:0; border-radius:12px; min-height:44px; padding:8px 14px; cursor:pointer; text-align:left; }
+  button:hover { background:#28506a; }
+  button:focus-visible, input:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+  button.all { width:100%; text-align:center; background:var(--aqua); color:var(--dark); font-weight:600; margin-bottom:10px; }
+  button.on { background:var(--aqua); color:var(--dark); }
+  .sounds { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>¿Cómo suena Fredo?</h1>
+  <p>Son los mismos 8 momentos en tres estilos. Repetí un botón: cada vez sale un poco distinto, como lo haría Fredo.</p>
+  <div class="controls">
+    <label>Volumen <input id="volume" type="range" min="0" max="100" value="60"></label>
+    <label><input id="small" type="checkbox" checked> Imitar un parlante chico</label>
+  </div>
+  <div class="styles" id="styles"></div>
+</main>
+<script>
+// Everything is generated sample by sample with plain math, so the chosen style can
+// move to the board's C++ as it is. No recordings.
+const RATE = 24000;
+// Each syllable: at and length in seconds, pitch in Hz along it, how open the "mouth"
+// is along it (0 to 1), loudness, and optional vibrato [times per second, depth].
+const SOUNDS = [
+  { id:'wake', name:'Se despierta', level:.8, say:[
+    { at:0, length:.62, pitch:[420,380,560,900], mouth:[0,.5,1,.3], loud:.8, vibrato:[7,.02] },
+    { at:.70, length:.13, pitch:[900,1250], mouth:[.3,.8], loud:1 } ] },
+  { id:'touch', name:'Lo tocás', level:.8, say:[
+    { at:0, length:.21, pitch:[700,660,1050], mouth:[.1,.3,.7], loud:1 } ] },
+  { id:'happy', name:'Contento', level:1, say:[
+    { at:0, length:.10, pitch:[850,1100], mouth:[.3,.8], loud:.8 },
+    { at:.12, length:.10, pitch:[1050,1350], mouth:[.3,.9], loud:.9 },
+    { at:.24, length:.34, pitch:[1300,1750,1600], mouth:[.4,1,.5], loud:1, vibrato:[17,.05] } ] },
+  { id:'surprised', name:'Sorprendido', level:1, say:[
+    { at:0, length:.24, pitch:[560,900,2100], mouth:[0,.5,1], loud:1 } ] },
+  { id:'dizzy', name:'Mareado', level:.85, say:[
+    { at:0, length:1.15, pitch:[1000,1250,900,1100,700,820,480], mouth:[.3,.9,.2,.8,.2,.6,0], loud:.9, vibrato:[5.5,.12] } ] },
+  { id:'sleep', name:'Se duerme', level:.55, say:[
+    { at:0, length:.30, pitch:[620,760,700], mouth:[.1,.5,.4], loud:.7 },
+    { at:.36, length:.85, pitch:[700,560,360], mouth:[.6,.4,0], loud:.9, vibrato:[5,.015] } ] },
+  { id:'question', name:'Llega una pregunta', level:1, say:[
+    { at:0, length:.16, pitch:[1000,980], mouth:[.3,.7], loud:.9 },
+    { at:.24, length:.27, pitch:[900,1000,1400], mouth:[.3,.7,1], loud:1 } ] },
+  { id:'approve', name:'Aprobás', level:1, say:[
+    { at:0, length:.11, pitch:[1050,1050], mouth:[.3,.8], loud:.85 },
+    { at:.14, length:.42, pitch:[1400,1580,1570], mouth:[.5,1,.6], loud:1, vibrato:[8,.018] } ] },
+];
+const STYLES = [
+  { id:'whistle', name:'Silbido', about:'Limpio y dulce, como un pajarito. El más discreto.' },
+  { id:'robot', name:'Robotito', about:'Voz de máquina que abre y cierra la boca. El más parecido a tu idea.' },
+  { id:'jelly', name:'Gelatina', about:'Burbujas y gotas, como su cabeza blanda. El más propio de Fredo.' },
+];
+const smooth = t => t * t * (3 - 2 * t);
+function along(points, t) {
+  const x = Math.min(.99999, Math.max(0, t)) * (points.length - 1), i = Math.floor(x);
+  return points[i] + (points[i + 1] - points[i]) * smooth(x - i);
+}
+function render(sound, style, random = Math.random) {
+  const end = Math.max(...sound.say.map(s => s.at + s.length));
+  const out = new Float32Array(Math.ceil((end + .12) * RATE));
+  const key = 1 + (random() - .5) * .10, pace = 1 + (random() - .5) * .08; // never twice the same
+  for (const s of sound.say) {
+    const n = Math.floor(s.length * pace * RATE), from = Math.floor(s.at * pace * RATE);
+    const lean = key * (1 + (random() - .5) * .03);
+    let phase = 0, wobble = 0, bubble = 0, low1 = 0, band1 = 0, low2 = 0, band2 = 0, breath = 0;
+    for (let i = 0; i < n && from + i < out.length; i++) {
+      const t = i / n, seconds = i / RATE, mouth = along(s.mouth, t);
+      let pitch = along(s.pitch, t) * lean;
+      if (s.vibrato) pitch *= 1 + s.vibrato[1] * Math.sin(2 * Math.PI * s.vibrato[0] * seconds);
+      const attack = Math.min(1, seconds / .012), release = Math.min(1, (1 - t) / .28);
+      let envelope = smooth(attack) * smooth(release) * s.loud, v;
+      if (style === 'whistle') {
+        phase += pitch * 1.25 / RATE;
+        breath += .35 * ((random() * 2 - 1) - breath);
+        v = Math.sin(2 * Math.PI * phase) + .10 * mouth * Math.sin(4 * Math.PI * phase) + .05 * breath;
+      } else if (style === 'robot') {
+        // A buzzing source through two resonances that move with the mouth.
+        phase += pitch * .5 / RATE;
+        wobble += 38 / RATE;
+        const buzz = Math.tanh(3.2 * Math.sin(2 * Math.PI * phase + .8 * Math.sin(4 * Math.PI * phase)));
+        const f1 = 2 * Math.sin(Math.PI * (480 + 900 * mouth) / RATE), f2 = 2 * Math.sin(Math.PI * (1500 + 1500 * mouth) / RATE);
+        low1 += f1 * band1; band1 += f1 * (buzz - low1 - .22 * band1);
+        low2 += f2 * band2; band2 += f2 * (buzz - low2 - .16 * band2);
+        v = (.55 * band1 + .45 * band2 + .12 * buzz) * (.86 + .14 * Math.sin(2 * Math.PI * wobble));
+      } else {
+        // Round drops: each one rises in pitch and fades before the next.
+        bubble += (13 + 9 * mouth) / RATE;
+        const drop = bubble % 1;
+        phase += pitch * (.72 + .55 * drop) / RATE;
+        envelope *= .22 + .78 * Math.min(1, drop / .08) * (1 - smooth(drop));
+        v = Math.sin(2 * Math.PI * phase) + .28 * Math.sin(Math.PI * phase) + .12 * mouth * Math.sin(6 * Math.PI * phase);
+      }
+      out[from + i] += v * envelope;
+    }
+  }
+  let peak = 0;
+  for (const v of out) peak = Math.max(peak, Math.abs(v));
+  const gain = peak ? .85 * sound.level / peak : 0;
+  for (let i = 0; i < out.length; i++) out[i] *= gain;
+  return out;
+}
+
+if (typeof document !== 'undefined') {
+  let audio, master, filter, current, turn = 0;
+  const volume = document.getElementById('volume'), small = document.getElementById('small');
+  const apply = () => {
+    if (!audio) return;
+    master.gain.value = (volume.value / 100) ** 2;
+    filter.frequency.value = small.checked ? 550 : 20;
+  };
+  volume.oninput = small.onchange = apply;
+  function start() {
+    if (!audio) {
+      audio = new AudioContext();
+      master = audio.createGain();
+      filter = audio.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.connect(master).connect(audio.destination);
+      apply();
+    }
+    return audio.resume();
+  }
+  function trace(canvas, samples) {
+    const w = canvas.width = canvas.clientWidth * devicePixelRatio, h = canvas.height = canvas.clientHeight * devicePixelRatio;
+    const g = canvas.getContext('2d'), bar = 3 * devicePixelRatio, count = Math.floor(w / (bar * 2));
+    g.fillStyle = '#12e6d9';
+    for (let i = 0; i < count; i++) {
+      let peak = 0;
+      for (let j = Math.floor(i * samples.length / count); j < (i + 1) * samples.length / count; j++) peak = Math.max(peak, Math.abs(samples[j] || 0));
+      const tall = Math.max(bar, peak * h);
+      g.fillRect(i * bar * 2, (h - tall) / 2, bar, tall);
+    }
+  }
+  function play(sound, style, button, canvas) {
+    if (current) current.stop();
+    document.querySelectorAll('button.on').forEach(b => b.classList.remove('on'));
+    const samples = render(sound, style.id), buffer = audio.createBuffer(1, samples.length, RATE);
+    buffer.copyToChannel(samples, 0);
+    const source = current = audio.createBufferSource();
+    source.buffer = buffer;
+    source.connect(filter);
+    button.classList.add('on');
+    trace(canvas, samples);
+    return new Promise(done => {
+      source.onended = () => { if (current === source) { button.classList.remove('on'); current = null; } done(); };
+      source.start();
+    });
+  }
+  for (const style of STYLES) {
+    const section = document.createElement('section');
+    section.innerHTML = `<h2>${style.name}</h2><p>${style.about}</p><canvas aria-hidden="true"></canvas><button class="all">Escuchar los 8</button><div class="sounds"></div>`;
+    document.getElementById('styles').append(section);
+    const canvas = section.querySelector('canvas'), buttons = [];
+    for (const sound of SOUNDS) {
+      const button = document.createElement('button');
+      button.textContent = sound.name;
+      button.onclick = async () => { ++turn; await start(); play(sound, style, button, canvas); };
+      section.querySelector('.sounds').append(button);
+      buttons.push(button);
+    }
+    section.querySelector('.all').onclick = async () => {
+      const mine = ++turn;
+      await start();
+      for (let i = 0; i < SOUNDS.length && mine === turn; i++) {
+        await play(SOUNDS[i], style, buttons[i], canvas);
+        await new Promise(r => setTimeout(r, 350));
+      }
+    };
+  }
+  // Once every column has its final width.
+  document.querySelectorAll('canvas').forEach((canvas, i) => trace(canvas, render(SOUNDS[2], STYLES[i].id)));
+}
+</script>
+</body>
+</html>

@@ -114,8 +114,13 @@ void Ui::refreshLocal() {
 #ifdef FREDO_FLOATING
         p.add("size","slider",R"("label":"Tamaño · pt","min":60,"max":135,"step":15,"value":)" + std::to_string(restSize*3/4));
 #else
-        p.text("title","title","Configuración");
+        // The sound controls need the title's room.
+        if (!onSound) p.text("title","title","Configuración");
 #endif
+        if (onSound) {
+            p.add("sound","toggle",S(R"("label":"Sonido","value":)") + (soundOn ? "true" : "false"));
+            p.add("volume","slider",R"("label":"Volumen · %","min":10,"max":100,"step":10,"value":)" + std::to_string(volume));
+        }
         p.add("opacity","slider",R"("label":"Opacidad · %","min":20,"max":100,"step":10,"value":)" + std::to_string(restOpacity));
         p.add("eyes","toggle",S(R"("label":"Solo ojos","value":)") + (eyesOnly ? "true" : "false"));
 #ifdef FREDO_FLOATING
@@ -147,6 +152,8 @@ void Ui::localChange(const char *key, int index, double value) {
         if (builtin()!=Settings) return;
         if (name=="opacity") restOpacity = int(value);
         if (name=="eyes") eyesOnly = value!=0;
+        if (name=="sound") soundOn = value!=0;
+        if (name=="volume") volume = int(value);
         if (onSetting) onSetting(key,index,value,settingContext);
         return;
     }
@@ -169,6 +176,7 @@ void Ui::tickLocal(uint32_t now) {
                 if (app==Pomodoro) nextPhase(false);
                 timer.alarm = true;
                 attend();
+                sound(Sound::Happy);
             }
         }
         if (timer.alarm && screen_==Screen::Face && !down_) {
@@ -425,6 +433,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
                 for (auto &item : inbox)
                     if (!item.ask && item.source==source && item.title==title) { opened=item.id; break; }
             if (int i=current(); i>=0 && !inbox[i].ask && !question.empty()) opened = question;
+            if (!question.empty()) ui.sound(Sound::Question);
             if (current()<0) closeMail();
             else showMail();
         } else if (!question.empty()) {
@@ -432,6 +441,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
             origin = ui.screen_;
             opened = question;
             showMail();
+            ui.sound(Sound::Question);
         } else if (arrived) {
             // Fredo's own move, not an emotion: the face keeps what it was doing.
             ui.attend();
@@ -628,9 +638,11 @@ void Robot::changed(const char *key, int index) {
         const size_t choice = size_t(index) + (name=="answer2" ? 2 : 0);
         if (index < 0 || index > 1 || choice >= item.options.size()) return;
         waiting = true;
+        ui.sound(Sound::Approve);
         send("{\"type\":\"answer\",\"id\":"+quote(item.id)+",\"approved\":true,\"choice\":"+std::to_string(choice)+"}");
     } else if (name=="answer" && item.ask && (index==0 || index==1)) {
         waiting = true;
+        if (index) ui.sound(Sound::Approve);
         send("{\"type\":\"answer\",\"id\":"+quote(item.id)+",\"approved\":"+(index?"true}":"false}"));
     } else if (name=="dismiss" && !item.ask) {
         waiting = true;
