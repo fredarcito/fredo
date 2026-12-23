@@ -46,6 +46,10 @@ int textLines(const Json &p) {
 int count(const Json &a) {
     return a.IsArray() ? int(a.Size()) : 0;
 }
+// "wide": a lone button as wide as two.
+float buttonWidth(const Json &p, float w, int n) {
+    return std::min(flag(p, "wide") ? columnWidth : 124.f, (w - 9 * (n - 1)) / n);
+}
 constexpr Color white = paper, grey = 0x96c9e6, cyan = popAqua, mint = 0x58e5b4, coral = popCoral,
                 purple = 0xb7b0db, gold = popGold, track = 0x294251;
 constexpr Color palette[] = {cyan, mint, 0x678fb0, purple, gold, coral};
@@ -371,6 +375,12 @@ void drawWeatherSample(Raster &r, lv_obj_t *canvas, float x, float opacity, cons
     g.text("Máx. 33° · Mín. 22°", x, 278, w, paper, 22, LV_TEXT_ALIGN_LEFT);
 }
 
+float textWidth(const std::string &s) {
+    lv_point_t dim;
+    lv_text_get_size(&dim, s.c_str(), &fredo22, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return dim.x / k;
+}
+
 struct View::Impl {
     rapidjson::MemoryPoolAllocator<> pool{4096};
     rapidjson::Document doc{&pool};
@@ -460,10 +470,13 @@ struct View::Impl {
         if (type == Icon || type == Monogram)
             node.height = eq(str(p, "size"), "sm") ? 28 : eq(str(p, "size"), "lg") ? 62 : 44;
         // A short text fits one line, unless it breaks its own line (the mailbox's pages).
-        if (type == Text && strlen(str(p, "text")) <= 23 && !strchr(str(p, "text"), '\n'))
+        if (type == Text && (strlen(str(p, "text")) <= 23 || num(p, "lines") == 1) && !strchr(str(p, "text"), '\n'))
             node.height = 28;
         else if (type == Text && textLines(p) > 2)
             node.height = 24 * textLines(p); // "lines": a longer text, 24 per line like the default two
+        // "box": what an agent asks permission for, as wide as the two buttons under it.
+        if (type == Text && flag(p, "box"))
+            node.height = 24 * std::clamp(int(num(p, "lines", 1)), 1, 8) + 14;
         // A host's text field (the Mac pet's composer): only the pill; the host types over it.
         if (type == Text && flag(p, "field"))
             node.height = 40 + 24 * std::clamp(int(num(p, "rows")) - 1, 0, 4);
@@ -711,6 +724,16 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             g.box(x, y, width, node.height, 17, track);
             break;
         }
+        if (flag(p, "box")) {
+            // Its lines come broken to fit (Robot::showMail), the last one maybe with its link.
+            g.box(x, y, columnWidth, h, 13, track);
+            char line[400];
+            const char *more = str(p, "more");
+            if (*more) std::snprintf(line, sizeof line, "%s  #%06x %s#", str(p, "text"), unsigned(g.ink(cyan)), more);
+            g.text(*more ? line : str(p, "text"), x, y, columnWidth - 2 * boxPad + 2, white, 22, LV_TEXT_ALIGN_LEFT,
+                   std::clamp(int(num(p, "lines", 1)), 1, 8), *more);
+            break;
+        }
         if (*str(p, "more")) {
             // A cut text ends with its "Ver más" link, in the accent color.
             char line[300];
@@ -755,14 +778,15 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         g.text(str(p, "text"), x, y, w, accent);
         break;
     case Buttons: {
-        float bw = std::min(124.f, (w - 9 * (n - 1)) / n);
+        float bw = buttonWidth(p, w, n);
         for (int j = 0; j < n; j++) {
             const auto &a = items[unsigned(j)];
             float cx = x + (j - (n - 1) * .5f) * (bw + 9);
             auto name = str(a, "icon"), s = str(a, "label");
             Color color = tone(a, accent);
-            g.box(cx, y, *s ? bw : 40, 40, *s ? 13 : 20, node.value == j ? color : mix(surface, color, .16f));
-            Color fg = node.value == j ? 0x08101b : color;
+            const bool full = node.value == j || (node.value < 0 && flag(a, "solid")); // "solid": the main one
+            g.box(cx, y, *s ? bw : 40, 40, *s ? 13 : 20, full ? color : mix(surface, color, .16f));
+            Color fg = full ? 0x08101b : color;
             if (*name)
                 g.icon(name, cx - (*s ? bw / 2 - 19 : 0), y, 23, fg);
             if (*s)
@@ -1359,9 +1383,9 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
         n.tick = now;
         break;
     case Buttons:
-        index = std::clamp(int((x - b.x) / std::min(133.f, (b.w + 9) / len) + len * .5f), 0, len - 1);
+        index = std::clamp(int((x - b.x) / (buttonWidth(p, b.w, len) + 9) + len * .5f), 0, len - 1);
         if (onChange) {
-            float bw = std::min(124.f, (b.w - 9*(len-1))/len);
+            float bw = buttonWidth(p, b.w, len);
             float cx = b.x + (index-(len-1)*.5f)*(bw+9);
             if (std::abs(x-cx)>bw/2 || std::abs(v.pressX-cx)>bw/2 ||
                 std::abs(y-b.y)>23 || std::abs(v.pressY-b.y)>23) return true;

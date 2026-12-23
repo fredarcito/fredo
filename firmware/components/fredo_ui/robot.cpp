@@ -649,63 +649,98 @@ void Robot::showMail() {
     waiting = false;
     auto &item = inbox[i];
     Page p;
-    S heading = item.ask ? "Pregunta" : "Aviso";
-    if (inbox.size()>1) heading += " " + std::to_string(i+1) + "/" + std::to_string(unread());
+    // Who, and which of how many. The agents' source carries the session: only their name shows.
+    const bool claude = item.source.rfind("claude-code:",0)==0, codex = item.source.rfind("codex:",0)==0;
+    const bool choices = item.ask && item.options.size() >= 2;
+    S who = claude ? "Claude Code" : codex ? "Codex" : first(item.label.empty()?item.source:item.label,20);
+    if (inbox.size()>1) who += (who.empty()?"":" · ") + std::to_string(i+1) + "/" + std::to_string(unread());
+    p.align = "center";
+    p.text("source","label",who);
     // The item shows a few lines; the rest is a tap away in the "Ver más" panel.
-    S body = item.detail;
-    S title = first(item.title,14);
+    S body = item.detail, shown = body;
+    bool cut = false;
+    if (choices) {
+        // The buttons already say the options that the text repeats ("1. GitHub — A PR").
+        shown.clear();
+        for (size_t at=0; at<body.size();) {
+            const size_t end = std::min(body.find('\n',at),body.size());
+            const S line = body.substr(at,end-at);
+            at = end+1;
+            bool option = false;
+            for (size_t o=0; o<item.options.size() && !option; ++o) {
+                const S head = std::to_string(o+1)+". "+item.options[o];
+                option = line==head || line.rfind(head+" — ",0)==0;
+                cut = cut || (option && line!=head);
+            }
+            if (!option) shown += (shown.empty()?"":"\n")+line;
+        }
+    }
+    const S title = first(item.title,22);
     if (title != item.title || title.find_first_of("\r\n")!=S::npos) {
         body = item.title + (body.empty() ? "" : "\n\n" + body);
-        title.clear();
-    }
-    S flat = body;
-    for (auto &ch:flat) if ((unsigned char)ch < 32) ch=' ';
+        shown = item.title + (shown.empty() ? "" : "\n\n" + shown);
+    } else p.text("title","title",title);
+    for (auto &ch:shown) if ((unsigned char)ch < 32) ch=' ';
+    const bool box = item.ask && !choices;
+    const float width = columnWidth - (box ? 2*boxPad : 0);
+    const size_t most = choices ? 2 : 3;
+    const S link = "…  Ver más";
+    // As much of `s` as fits, up to a space or after / - _ in paths and commands.
+    auto fit = [](const S &s, float width, bool all) {
+        size_t n = 0, word = 0;
+        while (n < s.size()) {
+            size_t next = n+1;
+            while (next<s.size() && (s[next]&0xc0)==0x80) ++next;
+            if (textWidth(s.substr(0,next)) > width) return all && word ? word : std::max(n,size_t(1));
+            n = next;
+            if (std::strchr(" /-_",s[n-1])) word = n;
+        }
+        return n;
+    };
     std::vector<S> lines;
-    for (size_t pos=0; pos<flat.size();) {
-        auto line = first(flat.substr(pos,100),20);
-        // Break after a space, or after / - _ in paths and commands (never mid-word).
-        auto word = line.find_last_of(" /-_");
-        if (word!=S::npos && word>5 && pos+line.size()<flat.size()) line.resize(word+1);
-        pos+=line.size();
-        lines.push_back(line);
+    size_t pos = 0;
+    while (pos<shown.size() && lines.size()<most) {
+        while (pos<shown.size() && shown[pos]==' ') ++pos;
+        const S rest = shown.substr(pos,200);
+        const size_t n = fit(rest,width,true);
+        if (n) lines.push_back(rest.substr(0,n));
+        pos += n;
     }
-    const bool cut = lines.size() > 2;
-    if (cut) {
-        lines.resize(2);
-        auto &last = lines.back();
-        while (!last.empty() && last.back()==' ') last.pop_back();
-        last += "…";
-    }
-    p.add("kind","tag","\"text\":"+quote(heading)+",\"tone\":\"info\"");
-    S source = item.label.empty()?item.source:item.label;
-    p.text("source","label",first(source,24));
-    p.text("title","title",title);
-    S preview = lines.empty() ? S() : lines.size()==1 ? lines[0] : lines[0]+"\n"+lines[1];
-    if (cut) {
+    cut = cut || pos<shown.size();
+    if (cut && !lines.empty()) {
         // LVGL colors "#rrggbb text#": the preview itself must not carry '#'.
-        preview.erase(std::remove(preview.begin(),preview.end(),'#'),preview.end());
-        p.add("body","text","\"text\":"+quote(preview)+",\"more\":\"Ver más\"");
-    } else if (lines.size()>1) p.text("body","text",preview);
-    else p.text("body","label",preview);
+        for (auto &line:lines) line.erase(std::remove(line.begin(),line.end(),'#'),line.end());
+        auto &last = lines.back();
+        last.resize(fit(last,width-textWidth(link)-4,false));
+        while (!last.empty() && last.back()==' ') last.pop_back();
+        if (pos<shown.size()) last += "…";
+    }
+    if (!lines.empty()) {
+        S preview;
+        for (auto &line:lines) preview += (preview.empty()?"":"\n")+line;
+        p.add("body","text","\"text\":"+quote(preview)+",\"lines\":"+std::to_string(lines.size())+
+              (box?",\"box\":true":"")+(cut?",\"more\":\"Ver más\"":""));
+    }
     full = cut ? body : "";
     // The answer is the main action; "Priorizar" is optional, a small link under it.
-    p.gap = "lg"; // the item fills the screen down to the bottom edge
-    if (item.ask && item.options.size() >= 2) {
+    p.gap = choices ? "" : "lg"; // room for two rows of options (a view is 300 tall at most)
+    if (choices) {
         // The options instead of approve/deny: two rows of two, cut with "…".
-        auto button = [&](size_t j) {
+        auto button = [&](size_t j, size_t most = 16) {
             const S &o = item.options[j];
-            const S label = first(o,16)==o ? o : first(o,15)+"…";
+            const S label = first(o,most)==o ? o : first(o,most-1)+"…";
             return R"({"label":)"+quote(label)+R"(,"tone":"info"})";
         };
         Page rows;
         rows.add("answer","buttons","\"items\":["+button(0)+","+button(1)+"]");
         if (item.options.size() > 2)
-            rows.add("answer2","buttons","\"items\":["+button(2)+(item.options.size()>3?","+button(3):S())+"]");
+            rows.add("answer2","buttons",item.options.size()>3 ? "\"items\":["+button(2)+","+button(3)+"]"
+                                                             : "\"wide\":true,\"items\":["+button(2,24)+"]");
         p.group("answers",rows);
     } else if (item.ask)
-        p.add("answer","buttons",R"("items":[{"label":"Rechazar","tone":"bad"},{"label":"Aprobar","tone":"good"}])");
+        p.add("answer","buttons",R"("items":[{"label":"Rechazar","tone":"neutral"},{"label":"Aprobar","tone":"info","solid":true}])");
     else
-        p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"good"}])");
+        p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"info"}])");
     if (!item.source.empty())
         p.add("priority","label",S(R"("text":)")+(item.priority?"\"Desfijar\"":"\"Priorizar\"")+R"(,"press":true)");
     if (!mail.load(p.build().c_str(),ui.now_)) { closeMail(); return; }

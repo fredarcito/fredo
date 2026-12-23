@@ -7,6 +7,9 @@ namespace fredo {
 struct Raster;
 void drawWeatherSample(Raster &r, lv_obj_t *canvas, float x, float opacity, const char *city, const char *value);
 const uint8_t *iconMask(const char *name);
+// Width of a body text, and of the column where the mailbox writes: two buttons side by side.
+float textWidth(const std::string &s);
+constexpr float columnWidth = 257, boxPad = 12;
 
 // A single live view. Parse on replacement only; update controls without rebuilding JSON.
 class View {

@@ -1028,6 +1028,14 @@ static void testPet(bool capture) {
     settle("mail");
     check(robot.reading(), "pet question with options");
     send(R"({"type":"inbox","items":[]})");
+    // The tallest item: a short title, two lines of text and two rows of options. It must fit in a view.
+    for (const char *more : {R"("En ningún lado")", R"("En ningún lado","Los dos")"}) {
+        send(R"({"type":"inbox","items":[{"id":"t","kind":"ask","title":"Publicar","source":"claude-code:1","detail":"¿Dónde publico la versión nueva de la app de escritorio?\n1. Staging — Solo el equipo","options":["Staging","Producción",)" + std::string(more) + "]}]}");
+        settle("options");
+        check(robot.reading(), "a question with a short title and options opens");
+        send(R"({"type":"inbox","items":[]})");
+    }
+    send(R"({"type":"inbox","items":[]})");
     send(R"({"type":"inbox","items":[]})");
     send(R"({"type":"clear"})");
     settle("home");
