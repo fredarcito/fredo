@@ -61,7 +61,7 @@ S first(const S &s, size_t n) {
 }
 // Compose local screens from the same primitives as fredo_view.
 struct Page {
-    S children, nodes, gap = "sm";
+    S children, nodes, gap = "sm", align = "start";
     void add(const S &key, const S &type, const S &props) {
         if (!children.empty()) children += ",";
         children += quote(key);
@@ -71,15 +71,15 @@ struct Page {
         if (!s.empty()) add(key,type,"\"text\":" + quote(s));
     }
     // A column of elements that counts as one child of the page (a stack holds six).
-    void group(const S &key, const Page &inner) {
+    void group(const S &key, const Page &inner, const char *type = "stack") {
         if (inner.children.empty()) return;
         if (!children.empty()) children += ",";
         children += quote(key);
-        nodes += "," + quote(key) + R"(:{"type":"stack","props":{"gap":"sm"},"children":[)" + inner.children + "]}" +
+        nodes += "," + quote(key) + R"(:{"type":)" + quote(type) + R"(,"props":{"gap":"sm"},"children":[)" + inner.children + "]}" +
                  inner.nodes;
     }
     S build() const {
-        return R"({"root":"root","elements":{"root":{"type":"center","props":{"gap":)" + quote(gap) + R"(},"children":[)" +
+        return R"({"root":"root","elements":{"root":{"type":"center","props":{"gap":)" + quote(gap) + R"(,"align":)" + quote(align) + R"(},"children":[)" +
             children + "]}" + nodes + "}}";
     }
 };
@@ -110,17 +110,55 @@ void Ui::refreshLocal() {
             p.add("adjust","buttons",R"("items":[{"label":"-1 min"},{"label":"+1 min"}])");
         if (focus) p.add("cycle","buttons",R"("items":[{"label":"Reiniciar"},{"label":"Saltar"}])");
         else p.add("reset","label",R"("text":"Reiniciar","press":true)");
+    } else if (builtin() == Settings && device) {
+        const S volumeText = std::to_string(volume), brightnessText = std::to_string(brightness);
+        auto toggle = [&](const S &key, const S &label, bool on) {
+            p.add(key,"toggle","\"label\":" + quote(label) + ",\"value\":" + (on ? "true" : "false"));
+        };
+        auto percent = [&](const S &key, const S &label, int min, int value) {
+            p.add(key,"slider","\"label\":" + quote(label + " · %") + ",\"min\":" + std::to_string(min) +
+                  R"(,"max":100,"step":10,"value":)" + std::to_string(value));
+        };
+        if (section_ == Section::Main) {
+            p.text("title","title","Configuración");
+            Page rows;
+            auto row = [&](const S &key, const S &icon, const S &title, const S &now) {
+                rows.add(key,"row",R"("press":true,"icon":)" + quote(icon) + ",\"title\":" + quote(title) +
+                         ",\"subtitle\":" + quote(now));
+            };
+            row("screen","sun","Pantalla","Brillo " + brightnessText + " %");
+            row("audio","volume-2","Sonido",soundOn ? "Volumen " + volumeText + " %" : "En silencio");
+            row("network","wifi","Wi-Fi",wifi_ == Wifi::Off ? "Sin conectar" : wifi_ == Wifi::Connected ? wifiName_ :
+                wifi_ == Wifi::Setup ? "Configurando" : "Conectando…");
+            p.group("sections",rows,"list");
+        } else if (section_ == Section::Screen) {
+            p.text("title","title","Pantalla");
+            percent("brightness","Brillo",10,brightness);
+            percent("opacity","Opacidad",20,restOpacity);
+            toggle("eyes","Solo ojos",eyesOnly);
+        } else if (section_ == Section::Sound) {
+            p.text("title","title","Sonido");
+            toggle("sound","Activado",soundOn);
+            percent("volume","Volumen",10,volume);
+        } else if (wifi_ == Wifi::Setup) {
+            p.align = "center";
+            p.text("title","label","Escaneá para conectarme");
+            p.add("code","qrCode","\"text\":" + quote("WIFI:T:WPA;S:" + wifiName_ + ";P:" + wifiKey_ + ";;"));
+            p.text("name","label",wifiName_ + " · " + wifiKey_);
+            p.text("address","label","192.168.4.1");
+        } else {
+            p.text("title","title","Wi-Fi");
+            p.text("state","text",wifi_ == Wifi::Off ? S("Conectame para ponerme en hora.") :
+                   (wifi_ == Wifi::Connected ? "Conectado a\n" : "Conectando…\n") + wifiName_);
+            p.add("setup","buttons",S(R"("items":[{"tone":"good","label":)") +
+                  (wifi_ == Wifi::Off ? "\"Conectar\"" : "\"Cambiar red\"") + "}]");
+        }
     } else if (builtin() == Settings) {
 #ifdef FREDO_FLOATING
         p.add("size","slider",R"("label":"Tamaño · pt","min":60,"max":135,"step":15,"value":)" + std::to_string(restSize*3/4));
 #else
-        // The sound controls need the title's room.
-        if (!onSound) p.text("title","title","Configuración");
+        p.text("title","title","Configuración");
 #endif
-        if (onSound) {
-            p.add("sound","toggle",S(R"("label":"Sonido","value":)") + (soundOn ? "true" : "false"));
-            p.add("volume","slider",R"("label":"Volumen · %","min":10,"max":100,"step":10,"value":)" + std::to_string(volume));
-        }
         p.add("opacity","slider",R"("label":"Opacidad · %","min":20,"max":100,"step":10,"value":)" + std::to_string(restOpacity));
         p.add("eyes","toggle",S(R"("label":"Solo ojos","value":)") + (eyesOnly ? "true" : "false"));
 #ifdef FREDO_FLOATING
@@ -150,6 +188,16 @@ void Ui::localChange(const char *key, int index, double value) {
         nextPhase(index==0);
     } else {
         if (builtin()!=Settings) return;
+        if (name=="screen" || name=="audio" || name=="network") {
+            section_ = name=="screen" ? Section::Screen : name=="audio" ? Section::Sound : Section::Wifi;
+            refresh_ = true;
+            return;
+        }
+        if (name=="setup") {
+            if (onWifi) onWifi(true);
+            return;
+        }
+        if (name=="brightness") brightness = int(value);
         if (name=="opacity") restOpacity = int(value);
         if (name=="eyes") eyesOnly = value!=0;
         if (name=="sound") soundOn = value!=0;
@@ -161,12 +209,36 @@ void Ui::localChange(const char *key, int index, double value) {
     refresh_ = true;
 }
 
+void Ui::setWifi(Wifi state, const char *name, const char *key) {
+    wifi_ = state;
+    wifiName_ = name;
+    wifiKey_ = key;
+    if (state == Wifi::Setup) setup_ = true;
+    if (state == Wifi::Connected && setup_) {
+        setup_ = false;
+        express("happy");
+        sound(Sound::Happy);
+    }
+    if (view_==&local_ && builtin()==Settings) refresh_ = true;
+}
+void Ui::openWifi() {
+    open(menuCount()-appCount()+Settings);
+    section_ = Section::Wifi;
+    refreshLocal();
+}
+
 void Ui::nextPhase(bool reset) {
     phase_ = reset ? 0 : (phase_+1)%8;
     pomodoro_ = Countdown{(phase_==7 ? 15u : phase_%2 ? 5u : 25u)*60000};
 }
 
 void Ui::tickLocal(uint32_t now) {
+    // Fredo's own network lives only while its code is on the screen.
+    if (wifi_==Wifi::Setup && !(view_==&local_ && builtin()==Settings && section_==Section::Wifi)) {
+        wifi_ = Wifi::Off;
+        setup_ = false;
+        if (onWifi) onWifi(false);
+    }
     for (auto app : {Timer, Pomodoro}) {
         auto &timer = app==Timer ? timer_ : pomodoro_;
         if (timer.running) {

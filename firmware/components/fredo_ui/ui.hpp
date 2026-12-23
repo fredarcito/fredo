@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include <lvgl.h>
 #include <cstdint>
 #include "voice.hpp"
@@ -91,9 +92,17 @@ class Ui {
     uint32_t timerRemaining(bool pomodoro = false) const { return pomodoro ? pomodoro_.remaining : timer_.remaining; }
     bool eyesOnly = false;
     int restSize = 140, restOpacity = 100;
-    // Shown in Settings only when the host has sound.
+    // Fredo owns the screen, speaker and network (the board): Settings has a
+    // section for each. Elsewhere they belong to the computer.
+    bool device = false;
     bool soundOn = true;
-    int volume = 70; // 10 to 100
+    int volume = 70, brightness = 100; // 10 to 100
+    enum class Wifi { Off, Connecting, Connected, Setup };
+    // In Setup, `name` is Fredo's own network and `key` its password.
+    void setWifi(Wifi state, const char *name = "", const char *key = "");
+    void openWifi();
+    // true starts the setup; false leaves it.
+    void (*onWifi)(bool setup) = nullptr;
     View::Callback onSetting = nullptr;
     void *settingContext = nullptr;
     static int expressionCount();
@@ -126,6 +135,11 @@ class Ui {
     Countdown timer_{300000}, pomodoro_{1500000};
     int phase_ = 0; // even phases focus, odd phases rest
     bool refresh_ = false;
+    enum class Section { Main, Screen, Sound, Wifi };
+    Section section_ = Section::Main;
+    Wifi wifi_ = Wifi::Off;
+    bool setup_ = false; // a setup is under way: greet the new network
+    std::string wifiName_, wifiKey_;
     lv_obj_t *canvas_ = nullptr;
 #ifdef FREDO_FLOATING
     Pixel *buffer_ = nullptr;

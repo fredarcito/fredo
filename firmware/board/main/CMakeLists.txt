@@ -1,4 +1,10 @@
-idf_component_register(SRCS main.cpp speaker.cpp PRIV_REQUIRES fredo_ui nvs_flash esp_timer)
+idf_component_register(SRCS main.cpp speaker.cpp network.cpp PRIV_REQUIRES fredo_ui nvs_flash esp_timer esp_wifi esp_netif esp_event)
+# The clock's zone, in POSIX form: run.sh takes it from this computer.
+if(NOT FREDO_TZ)
+  set(FREDO_TZ UTC0)
+endif()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/zone.hpp" CONTENT "#pragma once\n#define FREDO_TZ \"@FREDO_TZ@\"\n" @ONLY)
+target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 # run.sh --bench: walks through the UI by itself to measure frames.
 if(FREDO_BENCH)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE FREDO_BENCH=1)

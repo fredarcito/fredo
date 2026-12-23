@@ -1,4 +1,20 @@
 dependencies:
+  78/esp-wifi-connect:
+    component_hash: 38ba66dac56da894ae7fffe1ceac3c019a9969d87f1a8c0bcb7458fca578a639
+    dependencies:
+    - matches:
+      - if: idf_version >=6.0
+      name: espressif/cjson
+      registry_url: https://components.espressif.com
+      require: private
+      version: ^1.7.19
+    - name: idf
+      require: private
+      version: '>=5.3'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 4.0.0
   espressif/button:
     component_hash: 26345e8700d3c6435925f9a8f246d224f9c1b99f937c243fe400844eec514b4a
     dependencies:
@@ -13,6 +29,16 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 4.2.3
+  espressif/cjson:
+    component_hash: e788323270d90738662d66fffa910bfe1fba019bba087f01557e70c40485b469
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com
+      type: service
+    version: 1.7.19~2
   espressif/cmake_utilities:
     component_hash: 351350613ceafba240b761b4ea991e0f231ac7a9f59a9ee901f751bddc0bb18f
     dependencies:
@@ -359,9 +385,10 @@ dependencies:
       type: service
     version: 2.0.0
 direct_dependencies:
+- 78/esp-wifi-connect
 - idf
 - lvgl/lvgl
 - waveshare/esp32_s3_touch_amoled_1_75c
-manifest_hash: 886f9ff57137eb7411f646c43fbee5d04899d97093ecdd624daee5ec09c1af5a
+manifest_hash: 72807f2488d8435961db0a45ededd1adeac972368547b8c05cd0ace796ead094
 target: esp32s3
 version: 3.0.0

@@ -14,10 +14,15 @@ export IDF_PATH="$idf"
 build="$PWD/build"
 set -- "${1:-}"
 [ "$1" = "--bench" ] && build="$PWD/build/bench"
+# New defaults only reach a build without its generated sdkconfig.
+if [ -f "$build/sdkconfig" ] && [ sdkconfig.defaults -nt "$build/sdkconfig" ]; then
+  rm "$build/sdkconfig"
+fi
+zone="$(tail -1 /etc/localtime 2>/dev/null || true)"
 if [ "$1" = "--bench" ]; then
-  idf.py -B "$build" -D SDKCONFIG="$build/sdkconfig" -D FREDO_BENCH=1 build
+  idf.py -B "$build" -D SDKCONFIG="$build/sdkconfig" -D FREDO_BENCH=1 -D FREDO_TZ="$zone" build
 else
-  idf.py -B "$build" -D SDKCONFIG="$build/sdkconfig" build
+  idf.py -B "$build" -D SDKCONFIG="$build/sdkconfig" -D FREDO_TZ="$zone" build
 fi
 [ "$1" = "--build" ] && exit 0
 port="${FREDO_PORT:-$(ls /dev/cu.usbmodem* 2>/dev/null | head -1)}"

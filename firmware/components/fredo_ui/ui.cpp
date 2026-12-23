@@ -379,6 +379,7 @@ void Ui::open(int i, int dir) {
     revealSelection();
     if (robot_ && robot_->openModule(selected_)) return;
     month_ = 0;
+    section_ = Section::Main;
     checkedAt_ = now_ - 1000;
     if (builtin() == Timer) timer_.alarm = false;
     if (builtin() == Pomodoro) pomodoro_.alarm = false;
@@ -411,6 +412,11 @@ void Ui::action(Action a) {
             view_->navigation = 1;
         if (a == Action::Previous || a == Action::Up)
             view_->navigation = -1;
+        return;
+    }
+    if (a == Action::Back && view_ == &local_ && section_ != Section::Main) {
+        section_ = Section::Main;
+        refreshLocal();
         return;
     }
     if (a == Action::Back) {
@@ -1780,6 +1786,31 @@ template <class Paint> static void halves(Raster &r, Paint paint) {
     paint(upper);
     Ui::join();
 }
+#ifdef FREDO_FLOATING
+static void dim(Raster &, float) {} // the pet's window has its own opacity
+#else
+// Every pixel of the stripe, so each channel's few values are worked out once.
+static void dim(Raster &r, float light) {
+    uint16_t red[32], green[64], blue[32];
+    for (int i = 0; i < 64; ++i) green[i] = pack(mix(0, unpack(wire(uint16_t(i << 5))), light));
+    for (int i = 0; i < 32; ++i) {
+        red[i] = pack(mix(0, unpack(wire(uint16_t(i << 11))), light));
+        blue[i] = pack(mix(0, unpack(wire(uint16_t(i))), light));
+    }
+    halves(r, [&](Raster &half) {
+        Ui::Pixel last = 0, dimmed = 0;
+        for (int y = half.clip.y0; y < half.clip.y1; ++y)
+            for (auto *at = half.data + y * half.stride + half.clip.x0, *end = at + half.clip.x1 - half.clip.x0; at < end; ++at) {
+                if (*at != last) { // long runs share a color
+                    last = *at;
+                    const uint16_t c = wire(last);
+                    dimmed = red[c >> 11] | green[(c >> 5) & 63] | blue[c & 31];
+                }
+                *at = dimmed;
+            }
+    });
+}
+#endif
 
 // The whole scene, clipped to the raster. The pet keeps its content while only the
 // head moves (staticContent); stripes always hold everything they cover.
@@ -1922,10 +1953,7 @@ void Ui::paint(Raster &r, bool staticContent) {
         r.finishCircle();
         // The round panel composites onto black. Keep cards fully legible.
         const float light = lerp(restOpacity, 100, smooth(m)) / 100;
-        if (light < 1)
-            for (int y = r.clip.y0; y < r.clip.y1; ++y)
-                for (auto *at = r.data + y * r.stride + r.clip.x0, *end = at + r.clip.x1 - r.clip.x0; at < end; ++at)
-                    if (*at) *at = pack(mix(0, unpack(*at), light));
+        if (light < 1) dim(r, light);
     }
 }
 } // namespace fredo

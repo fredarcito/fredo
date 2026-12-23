@@ -150,7 +150,7 @@ for (const [index, icon] of builtins.entries()) {
   lines.push('{'+[str(icon),appAccent(icon,index),'{'+iconMask(icon)+'}']+'},');
 }
 lines.push('};','constexpr struct { const char *name; uint8_t mask[Ui::iconSize * Ui::iconSize]; } viewIcons[] = {');
-for (const icon of [...moduleIcons.filter(icon => !builtins.includes(icon)), 'cloud','calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','droplet','check','trending-up','trending-down','minus']) {
+for (const icon of [...moduleIcons.filter(icon => !builtins.includes(icon)), 'cloud','calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','wifi','droplet','check','trending-up','trending-down','minus']) {
   lines.push('{'+str(icon)+',{'+iconMask(icon)+'}},');
 }
 lines.push('};','}');

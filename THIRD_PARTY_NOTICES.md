@@ -233,4 +233,5 @@ The Software is provided "as is", without warranty of any kind, express or impli
 (versions in `firmware/board/dependencies.lock`). Each keeps its license file.
 
 - ESP-IDF 6.0.3 and Espressif's components (`esp_lvgl_adapter`, `esp_lcd_co5300`, `esp_lcd_touch`, `esp_codec_dev` and others): Apache-2.0 for most of them. https://github.com/espressif/esp-idf
+- `78/esp-wifi-connect` 4.0.0: MIT. https://github.com/78/esp-wifi-connect
 - Waveshare BSP `esp32_s3_touch_amoled_1_75c` 3.0.1: Apache-2.0. https://github.com/waveshareteam/Waveshare-ESP32-components

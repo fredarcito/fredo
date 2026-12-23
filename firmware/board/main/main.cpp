@@ -7,10 +7,14 @@
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "nvs.h"
+#include "network.hpp"
 #include "speaker.hpp"
 #include "ui.hpp"
 #include <algorithm>
 #include <cstring>
+#include <ctime>
+#include <cstdlib>
+#include "zone.hpp" // FREDO_TZ, written by CMake
 
 using fredo::Ui;
 static const char *TAG = "fredo";
@@ -27,15 +31,17 @@ static void loadSettings() {
     ESP_ERROR_CHECK(err);
     ESP_ERROR_CHECK(nvs_open("ui", NVS_READWRITE, &settings));
     int32_t opacity = 100;
-    int32_t volume = ui.volume;
+    int32_t volume = ui.volume, brightness = ui.brightness;
     uint8_t eyes = 0, sound = 1;
     nvs_get_i32(settings, "opacity", &opacity);
     nvs_get_u8(settings, "eyes", &eyes);
     nvs_get_i32(settings, "volume", &volume);
+    nvs_get_i32(settings, "brightness", &brightness);
     nvs_get_u8(settings, "sound", &sound);
     ui.restOpacity = std::clamp<int>(opacity, 20, 100);
     ui.eyesOnly = eyes != 0;
     ui.volume = std::clamp<int>(volume, 10, 100);
+    ui.brightness = std::clamp<int>(brightness, 10, 100);
     ui.soundOn = sound != 0;
     setVolume(ui.soundOn ? ui.volume : 0);
     ui.onSetting = [](const char *key, int, double, void *) {
@@ -43,6 +49,7 @@ static void loadSettings() {
             setVolume(ui.soundOn ? ui.volume : 0);
             retuned = true;
         }
+        if (!strcmp(key, "brightness")) bsp_display_brightness_set(ui.brightness);
         unsaved = true;
     };
 }
@@ -57,6 +64,7 @@ static void saveSettings() {
     nvs_set_i32(settings, "opacity", ui.restOpacity);
     nvs_set_u8(settings, "eyes", ui.eyesOnly);
     nvs_set_i32(settings, "volume", ui.volume);
+    nvs_set_i32(settings, "brightness", ui.brightness);
     nvs_set_u8(settings, "sound", ui.soundOn);
     if (nvs_commit(settings) != ESP_OK) ESP_LOGW(TAG, "settings not saved");
 }
@@ -185,12 +193,15 @@ static lv_display_t *startDisplay() {
     ESP_ERROR_CHECK(bsp_touch_new(&orientation, &sensor));
     const esp_lv_adapter_touch_config_t input = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(display, sensor);
     assert(esp_lv_adapter_register_touch(&input));
-    ESP_ERROR_CHECK(bsp_display_brightness_init());
+    ESP_ERROR_CHECK(bsp_display_brightness_set(ui.brightness));
     ESP_ERROR_CHECK(esp_lv_adapter_start());
     return display;
 }
 
 extern "C" void app_main() {
+    setenv("TZ", FREDO_TZ, 1);
+    tzset();
+    ui.device = true;
     loadSettings();
     lv_display_t *display = startDisplay();
     startHelper();
@@ -211,6 +222,7 @@ extern "C" void app_main() {
     lv_obj_add_event_cb(screen, touch, LV_EVENT_ALL, nullptr);
     lv_timer_create(frame, 2, display);
     bsp_display_unlock();
+    startNetwork(ui);
     ui.sound(fredo::Sound::Wake);
     ESP_LOGI(TAG, "Fredo is awake");
 }
