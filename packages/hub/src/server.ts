@@ -16,7 +16,7 @@ import { ConflictError, Inbox } from './inbox.ts';
 import { cleanCode, Lan, LocalNetworkError, type LanOptions } from './lan.ts';
 import { buildView, LiveModules, pendingView, type BuildView } from './live.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
-import { person } from './person.ts';
+import { keyCheck, person } from './person.ts';
 import { StatusBoard } from './status.ts';
 
 export const DEFAULT_PORT = 7777;
@@ -49,7 +49,7 @@ export interface HubOptions {
   live?: boolean | BuildView;
   /** Lets paired boards connect from the local network. Default: off. */
   lan?: LanOptions;
-  /** Lets whoever has this key answer for the person (person.ts). Default: nobody. */
+  /** With a key, only who has it answers for the person, over HTTP (person.ts) or as a robot here. */
   appKey?: string;
 }
 
@@ -99,6 +99,7 @@ export function createApp(
   robotDir?: string,
   localAssistant = false,
   liveBuild?: BuildView,
+  appKey?: string,
 ) {
   const app = new Hono();
   const live = liveBuild &&
@@ -241,8 +242,11 @@ export function createApp(
     await next();
   });
 
-  /** One robot's conversation, here or on the local network (lan.ts). */
-  const robotSocket = (): WSEvents => {
+  /**
+   * One robot's conversation, here or on the local network (lan.ts). One that
+   * cannot answer shows everything, but what the person does on it is ignored.
+   */
+  const robotSocket = (answers = true): WSEvents => {
     let link: RobotLink | null = null;
     return {
       onOpen(_event, ws) {
@@ -275,6 +279,8 @@ export function createApp(
           self.send(inboxCommand(inbox.list()));
         } else if (link && msg.type === 'seen') {
           status.seen();
+        } else if (link && !answers) {
+          link.send(inboxCommand(inbox.list())); // it may have taken the item off its screen
         } else if (link && msg.type === 'answer') {
           inbox.answer(msg.id, msg.approved, msg.choice);
         } else if (link && msg.type === 'dismiss') {
@@ -292,7 +298,10 @@ export function createApp(
       },
     };
   };
-  app.get('/ws', upgradeWebSocket(robotSocket));
+  // With a key, any program here could pass for a robot and approve its own
+  // request: only one that has the key answers. Boards prove theirs in lan.ts.
+  const holdsKey = appKey ? keyCheck(appKey) : () => true;
+  app.get('/ws', upgradeWebSocket(c => robotSocket(holdsKey(c.req.header('authorization')))));
 
   /** Close every robot socket (on shutdown, so the server can stop). */
   const closeSockets = () => {
@@ -327,10 +336,10 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const host = opts.host ?? DEFAULT_HOST;
   const liveBuild = opts.live === true ? buildView : opts.live || undefined;
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
-    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST, liveBuild);
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST, liveBuild, opts.appKey);
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey));
-  const lan = opts.lan && new Lan(robotSocket, opts.lan);
+  const lan = opts.lan && new Lan(() => robotSocket(), opts.lan);
   if (lan) {
     // Answers once the robot that shows the code is connected.
     app.post('/pair', async c => {

@@ -145,7 +145,7 @@ El hub ya tiene lo que pide este diseño:
 - Responder, marcar como leída y priorizar por HTTP (`packages/hub/src/person.ts`). Se puede aprobar un permiso desde la computadora, con una clave que la app crea al abrirse y le pasa solo a su hub por stdin. Demo: `npm run demo:person`.
 - Listar los robots emparejados (`GET /pair`) y olvidar uno solo (`DELETE /pair/<id>`).
 
-Por decidir: cualquier programa de la compu puede conectarse a `/ws` como robot y responder una pregunta, sin la clave. Propuesta: en el hub de la app, un robot local sin la clave muestra pero no responde; la mascota la recibe de la app.
+Con la clave, un robot local que no la tiene (el del navegador, la mascota) muestra las preguntas pero no responde: el hub ignora lo que se toque ahí. La placa emparejada sigue igual, y un hub sin clave (el de la terminal) también. Falta que la app abra la mascota y le pase la clave.
 
 ### Paso D3 — App móvil
 1. Configuración por Bluetooth desde el teléfono, y Fredo funciona sin la compu.

@@ -10,13 +10,19 @@ import type { Inbox } from './inbox.ts';
 
 const digest = (text: string) => createHash('sha256').update(text).digest();
 
+/** Tells whether an Authorization header carries the key. */
+export function keyCheck(key: string): (header: string | undefined) => boolean {
+  const expected = digest(`Bearer ${key}`);
+  return header => timingSafeEqual(digest(header ?? ''), expected);
+}
+
 /** The same messages a robot sends, as POST /answer, /dismiss and /priority. */
 export function person(inbox: Inbox, key: string): Hono {
   const app = new Hono();
-  const expected = digest(`Bearer ${key}`);
+  const allowed = keyCheck(key);
   for (const type of ['answer', 'dismiss', 'priority'] as const) {
     app.post(`/${type}`, async c => {
-      if (!timingSafeEqual(digest(c.req.header('authorization') ?? ''), expected)) return c.json({ error: 'forbidden' }, 403);
+      if (!allowed(c.req.header('authorization'))) return c.json({ error: 'forbidden' }, 403);
       const body = await c.req.json().catch(() => undefined) as object | undefined;
       const parsed = RobotEvent.safeParse({ ...body, type });
       if (!parsed.success) return c.json({ error: 'invalid', issues: parsed.error.issues }, 400);

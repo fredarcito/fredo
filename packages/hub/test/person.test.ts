@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { startHub, type Hub } from '../src/server.ts';
-import { connectFakeRobot, type FakeRobot } from '../src/testing.ts';
+import { connectFakeRobot, waitFor, type FakeRobot } from '../src/testing.ts';
 
 const KEY = 'only-the-app';
 let hub: Hub;
@@ -41,6 +41,23 @@ it('does nothing without the key', async () => {
   expect(hub.inbox.list()).toMatchObject([{ id: 'q' }, { id: card.id, priority: false }]);
   hub.inbox.cancel('q');
   expect(await (await asked).json()).toMatchObject({ approved: null });
+});
+
+it('lets a local robot without the key show a question, not answer it', async () => {
+  const card = await (await post('/show', { title: 'Listo', source: 'ci' })).json() as { id: string };
+  const asked = post('/ask', { id: 'q', title: '¿Sigo?' });
+  await robot.waitInbox(items => items.length === 2);
+  const before = robot.inboxes.length;
+  robot.answer('q', true);
+  robot.dismiss(card.id);
+  robot.priority('ci', true);
+  await waitFor(() => robot.inboxes.length === before + 3); // the hub puts them back
+  expect(robot.inbox).toMatchObject([{ id: 'q' }, { id: card.id, priority: false }]);
+
+  const trusted = await connectFakeRobot(hub, 'pet', KEY);
+  trusted.answer('q', true);
+  expect(await (await asked).json()).toEqual({ id: 'q', approved: true });
+  await trusted.close();
 });
 
 it('asks for one of the options when there are some', async () => {

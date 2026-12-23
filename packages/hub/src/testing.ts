@@ -40,9 +40,11 @@ export async function waitFor(cond: () => boolean, timeoutMs = 2000): Promise<vo
 }
 
 /** Connect a robot to the hub and wait until the hub counts it. */
-export async function connectFakeRobot(hub: Hub, name = 'test'): Promise<FakeRobot> {
+export async function connectFakeRobot(hub: Hub, name = 'test', key?: string): Promise<FakeRobot> {
   const before = hub.dispatcher.robotCount;
-  const ws = new WebSocket(`${hub.url.replace('http', 'ws')}/ws`);
+  // Node's WebSocket takes headers; the DOM's type does not know.
+  const ws = new WebSocket(`${hub.url.replace('http', 'ws')}/ws`,
+    (key && { headers: { authorization: `Bearer ${key}` } }) as never);
   const received: ScreenCommand[] = [];
   const modules: Module[][] = [];
   const statuses: StatusState[] = [];
