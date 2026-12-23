@@ -125,11 +125,11 @@ El mismo hub con instalador, para personas que no son desarrolladoras.
 5. Voz a texto local y gratis (por ejemplo, whisper.cpp). Notificaciones de la PC en Windows.
 6. Sin robot, el simulador en una ventana. **Prototipo nativo en macOS** disponible con `npm run pet`. La mascota flotante adapta su cuerpo al contenido y comparte la UI C++/LVGL con el ESP32-S3. Para validar la pantalla circular se usa `npm run native`. Ya viaja por npm (`@usefredo/pet-darwin`, ver D1) y adentro de la app. Falta firmarla con Developer ID y notarizarla.
 
-**Estado (23 de diciembre de 2026):** en marcha, en `packages/desktop`. `npm run desktop` compila la app y la abre. Ya tiene el ícono en la barra, el hub adentro con su propio Node y la ventana con Robot, Mascota, Buzón y General. En el Buzón también se responden las preguntas, con el texto completo.
+**Estado (23 de diciembre de 2026):** en marcha, en `packages/desktop`. `npm run desktop` compila la app y la abre. Ya tiene el ícono en la barra, el hub adentro con su propio Node y la ventana con Robot, Mascota, Agentes, Buzón y General. En el Buzón también se responden las preguntas, con el texto completo.
 
 Falta del punto 1: la primera vez (cuatro pasos) y el menú de la barra según el diseño.
 
-La mascota va adentro de la app (`Resources/pet`, el mismo binario que npm): se enciende y se configura en su sección, arranca y se cierra con la app, y puede responder. Sus ajustes y su lugar en la pantalla los guarda ella. "Conectar agentes" está oculto ahí hasta que exista la sección Agentes. El paquete de npm sigue para quien usa la terminal.
+La mascota va adentro de la app (`Resources/pet`, el mismo binario que npm): se enciende y se configura en su sección, arranca y se cierra con la app, y puede responder. Sus ajustes y su lugar en la pantalla los guarda ella. "Conectar agentes" está oculto ahí: se hace en la sección Agentes. El paquete de npm sigue para quien usa la terminal.
 
 Con varios robots emparejados, la ventana muestra solo uno (el conectado o el último): falta diseñar la lista.
 
@@ -143,7 +143,7 @@ Decidido:
 
 Orden de trabajo:
 1. **App en la Mac:** ícono en la barra, hub adentro, emparejar con código (`POST /pair`, ya existe), buzón e inicio automático. Lo primero es probar que macOS pida el permiso de Red local a nombre de Fredo y no de la terminal, y que no se pierda con cada compilación (la app no va a estar firmada).
-2. **Agentes:** conectarlos desde la app. Los hooks se registran hoy como `node …`: tienen que usar el Node de la app.
+2. **Agentes:** hecho para Claude Code y Codex (`fredo agents`). Los hooks y el MCP que conecta la app usan su propio Node, y si la app cambia de lugar los corrige al abrirse. La app le pide el `PATH` a la shell, porque Finder no lo da. Faltan Claude Desktop, ChatGPT y Cursor.
 3. **Windows y Linux:** instaladores generados en GitHub Actions y probados en máquinas reales. Ahí la mascota es el robot virtual en una ventana.
 4. **Repartirla:** cuenta de desarrollador de Apple (unos 99 USD por año) y certificado de Windows, para que no salgan advertencias.
 

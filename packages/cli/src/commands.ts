@@ -23,7 +23,7 @@ const userSettings = (env: Env) => env.settings ?? join(homedir(), '.claude', 's
 /** The repo's own hooks, kept for working on Fredo before the fredo command existed. */
 const repoSettings = (env: Env) => join(env.root, '.claude', 'settings.local.json');
 
-const codexFile = () => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'hooks.json');
+export const codexFile = () => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'hooks.json');
 
 export async function configureCodex(root: string, install: boolean, file = codexFile(), log = console.log): Promise<void> {
   await updateSettings(file, install ? s => addHooks(s, root, codexHooks) : removeHooks);

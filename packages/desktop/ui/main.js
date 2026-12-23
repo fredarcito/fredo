@@ -1,4 +1,4 @@
-// The window: Robot, Mascota, Buzón and General, from design/fredo-app.html.
+// The window: Robot, Mascota, Agentes, Buzón and General, from design/fredo-app.html.
 // Agents write what is in the mailbox, so everything goes in as text, never as
 // HTML: a card must not be able to draw a button here.
 
@@ -10,10 +10,11 @@ const SETTLE_MS = 600;
 const ICON = {
   robot: '<rect x="4" y="5" width="16" height="14" rx="6"/><path d="M9.5 11v2M14.5 11v2"/>',
   pet: '<rect x="6" y="3.5" width="12" height="11.5" rx="5"/><path d="M10 8.5V10M14 8.5V10M8.5 19.5h7"/>',
+  agents: '<path d="M5 8l4 4-4 4M12 16h7"/>',
   inbox: '<path d="M4 13l2.5-7h11L20 13v5H4zM4 13h4.5l1.5 2.5h4l1.5-2.5H20"/>',
   general: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 };
-const NAMES = { robot: 'Robot', pet: 'Mascota', inbox: 'Buzón', general: 'General' };
+const NAMES = { robot: 'Robot', pet: 'Mascota', agents: 'Agentes', inbox: 'Buzón', general: 'General' };
 /** The pet's own sizes (firmware/native/pet.mm): 80 there is 60 points. */
 const SIZES = [[80, 'Mini'], [100, 'Pequeño'], [120, 'Medio'], [140, 'Normal'], [160, 'Grande'], [180, 'Extra']];
 const FAILED = {
@@ -27,6 +28,8 @@ const s = {
   tab: 'robot', view: { hub: { kind: 'starting' }, robots: [], blocked: false, items: [], pet: { available: false, shown: false, settings: null } },
   pairing: false, code: '', busy: false, blocked: false, msg: '', bad: false, sent: false,
   version: '', login: false, movedAt: 0, dragging: false,
+  /** What `fredo agents` says; null until it does. */
+  agents: null, changing: '',
 };
 
 /** An element. Strings become text. */
@@ -50,7 +53,7 @@ function icon(name) {
 }
 /** `key` keeps the focus on the same button when the window is drawn again. */
 const btn = (key, text, onclick, more = {}) => h('button', { class: 'btn', type: 'button', 'data-key': key, onclick, ...more }, text);
-const flip = (key, label, on, onclick) => h('button', { class: 'sw', type: 'button', role: 'switch', 'aria-checked': String(on), 'aria-label': label, 'data-key': key, onclick });
+const flip = (key, label, on, onclick, disabled = false) => h('button', { class: 'sw', type: 'button', role: 'switch', 'aria-checked': String(on), 'aria-label': label, 'data-key': key, onclick, disabled });
 const row = (title, text, action) => h('div', { class: 'row' }, h('div', {}, h('h3', {}, title), text && h('p', {}, text)), action ?? '');
 
 /** The robot in use: the connected one, or else the last one paired. */
@@ -110,6 +113,12 @@ const TABS = {
       ] : [])),
     ];
   },
+  agents: () => [
+    h('h2', {}, 'Agentes'),
+    h('p', { class: 'sub' }, 'Los que actives le mandan a Fredo sus avisos y sus permisos.'),
+    s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
+    h('div', { class: 'rows' }, agentRow('claude', 'Claude Code'), agentRow('codex', 'Codex')),
+  ],
   inbox() {
     const { items } = s.view;
     const cards = items.filter(i => i.kind === 'show');
@@ -133,6 +142,34 @@ const TABS = {
     s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
   ],
 };
+
+function agentRow(key, name) {
+  const agent = s.agents?.[key];
+  const review = agent?.connected && agent.review;
+  const text = s.changing === key ? (agent.connected ? 'Desconectando…' : 'Conectando…') : !agent ? (s.bad ? '' : 'Buscando…')
+    : !agent.installed ? 'No está instalado' : review ? 'Falta autorizarlo: escribí /hooks en Codex.'
+      : agent.connected ? 'Conectado. Vale para las sesiones nuevas.' : 'Instalado, sin conectar';
+  return h('div', { class: 'row' }, h('div', {}, h('h3', {}, name), h('p', { class: review && s.changing !== key && 'bad' }, text)),
+    // One that is gone can still be disconnected.
+    flip(key, name, !!agent?.connected, () => connect(key), !agent || !!s.changing || (!agent.installed && !agent.connected)));
+}
+async function agents() {
+  try {
+    set({ agents: await invoke('agents') });
+  } catch {
+    set({ msg: 'No pude revisar tus agentes. Probá de nuevo.', bad: true });
+  }
+}
+async function connect(agent) {
+  const on = !s.agents[agent].connected;
+  set({ changing: agent, msg: '', bad: false });
+  try {
+    set({ agents: await invoke('connect_agent', { agent, on }), changing: '' });
+  } catch {
+    set({ changing: '', msg: on ? 'No se pudo conectar. Probá de nuevo.' : 'No se pudo desconectar. Probá de nuevo.', bad: true });
+    await agents();
+  }
+}
 
 const petRow = () => row('Mostrar la mascota', 'El mismo Fredo, flotando en tu pantalla.',
   flip('pet', 'Mostrar la mascota', s.view.pet.shown, () => act('show_pet', { on: !s.view.pet.shown })));
@@ -206,6 +243,7 @@ function open(tab) {
   set({ tab, pairing: false, busy: false, code: '', msg: '', bad: false, sent: false });
   document.getElementById('view').scrollTop = 0;
   if (tab === 'general') void prefs();
+  if (tab === 'agents') void agents();
 }
 
 const settled = () => Date.now() - s.movedAt > SETTLE_MS;

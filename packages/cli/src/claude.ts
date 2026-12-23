@@ -24,11 +24,14 @@ function entry(root: string, pkg: 'hooks' | 'mcp', file: string): string[] {
     : ['--experimental-strip-types', '--no-warnings', base + '.ts'];
 }
 
+/** What runs our files: in the desktop app, its own Node, since there may be no other. */
+const node = () => (process.env.FREDO_APP ? process.execPath : 'node');
+
 function command(root: string, file: string): string {
   const args = entry(root, 'hooks', file);
   const path = args.pop()!;
-  const escaped = process.platform === 'win32' ? path : path.replace(/["$`\\]/g, '\\$&');
-  return ['node', ...args, '"' + escaped + '"'].join(' ');
+  const quote = (p: string) => '"' + (process.platform === 'win32' ? p : p.replace(/["$`\\]/g, '\\$&')) + '"';
+  return [process.env.FREDO_APP ? quote(node()) : node(), ...args, quote(path)].join(' ');
 }
 
 /** Fredo's hooks, as Claude Code settings, pointing at the files under root. */
@@ -83,11 +86,15 @@ export function addHooks(settings: Json, root: string, build = fredoHooks): Json
   return { ...clean, hooks };
 }
 
-/** Whether the settings already run Fredo's hooks. */
-export function hasHooks(settings: Json): boolean {
-  const hooks = settings.hooks as Hooks | undefined;
-  return !!hooks && Object.values(hooks).some(gs => Array.isArray(gs) && gs.some(g => (g.hooks ?? []).some(h => OURS.test(h.command ?? ''))));
+/** The commands of Fredo's hooks in these settings. */
+export function hookCommands(settings: Json): string[] {
+  const hooks = (settings.hooks ?? {}) as Hooks;
+  return Object.values(hooks).flatMap(gs => (Array.isArray(gs) ? gs : []))
+    .flatMap(g => (g.hooks ?? []).map(h => h.command ?? '')).filter(c => OURS.test(c));
 }
+
+/** Whether the settings already run Fredo's hooks. */
+export const hasHooks = (settings: Json): boolean => hookCommands(settings).length > 0;
 
 export async function readSettings(file: string): Promise<Json> {
   if (!existsSync(file)) return {};
@@ -125,7 +132,7 @@ export const runClaude: Run = args =>
   });
 
 export function mcpArgs(root: string): string[] {
-  return ['mcp', 'add', '--scope', 'user', 'fredo', '--', 'node', ...entry(root, 'mcp', 'main')];
+  return ['mcp', 'add', '--scope', 'user', 'fredo', '--', node(), ...entry(root, 'mcp', 'main')];
 }
 
 /** Registers Fredo's MCP server for every project, replacing an earlier one. */

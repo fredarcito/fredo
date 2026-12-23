@@ -13,6 +13,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::shell;
+
 /// Between attempts, so a hub that cannot start does not spin.
 const RETRY: Duration = Duration::from_secs(10);
 /// For what the hub answers right away.
@@ -102,6 +104,7 @@ impl Hub {
             .arg(self.dir.join("packages/hub/src/main.js"))
             // The hub leaves when this pipe closes, even if the app crashes.
             .env("FREDO_APP", "1")
+            .env("PATH", shell::path())
             .stdin(Stdio::piped())
             .stdout(log.try_clone()?)
             .stderr(log)
@@ -223,6 +226,23 @@ impl Hub {
 
     pub fn forget(&self, id: &str) -> Result<(), String> {
         done(agent(QUICK).delete(url(&format!("/pair/{}", escape(id)))).call())
+    }
+
+    /// Runs `fredo agents …` and gives back what it says.
+    pub fn agents(&self, args: &[&str]) -> Result<Value, String> {
+        let out = Command::new(&self.node)
+            .arg(self.dir.join("packages/cli/src/main.js"))
+            .arg("agents")
+            .args(args)
+            .env("FREDO_APP", "1")
+            .env("PATH", shell::path())
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+        }
+        serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
     }
 
     /// For the pet, which may answer too.

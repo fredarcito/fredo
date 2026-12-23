@@ -3,6 +3,7 @@
 
 mod hub;
 mod pet;
+mod shell;
 
 use std::{sync::Arc, thread, time::Duration};
 
@@ -64,6 +65,16 @@ fn forget(hub: HubState<'_>, id: String) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+fn agents(hub: HubState<'_>) -> Result<Value, String> {
+    hub.agents(&[])
+}
+
+#[tauri::command(async)]
+fn connect_agent(hub: HubState<'_>, agent: String, on: bool) -> Result<Value, String> {
+    hub.agents(&[if on { "connect" } else { "disconnect" }, &agent])
+}
+
+#[tauri::command(async)]
 fn settings(app: AppHandle) -> Value {
     json!({
         "version": app.package_info().version.to_string(),
@@ -121,7 +132,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND])))
         .invoke_handler(tauri::generate_handler![
-            look, show_pet, change_pet, pair, answer, read, greet, forget, settings, open_at_login, open_network_settings
+            look, show_pet, change_pet, pair, answer, read, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings
         ])
         .setup(|app| {
             let hub = Arc::new(Hub::new(
@@ -150,6 +161,13 @@ fn main() {
                 })
                 .build(app)?;
 
+            let repair = hub.clone();
+            thread::spawn(move || {
+                // Agents call the app by its place on disk, and it may have moved.
+                if let Err(err) = repair.agents(&["repair"]) {
+                    eprintln!("Fredo could not check its agents: {err}");
+                }
+            });
             thread::spawn(move || loop {
                 hub.tend();
                 if hub.ours() {

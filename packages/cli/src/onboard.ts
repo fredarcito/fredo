@@ -14,7 +14,7 @@ export function trusted(hooks: Hook[]): boolean {
 }
 
 // Only inspect trust. Codex requires the user to grant it in /hooks.
-function codexReady(): Promise<boolean> {
+export function codexReady(): Promise<boolean> {
   return new Promise(resolve => {
     const child = spawn('codex', ['app-server'], { cwd: homedir(), stdio: ['pipe', 'pipe', 'ignore'] });
     const finish = (ready = false) => {

@@ -3,6 +3,7 @@
 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { agents } from './agents.ts';
 import { onboard } from './onboard.ts';
 import { configureCodex, findPet, openPet, pair, setup, start, status, uninstall, unpair } from './commands.ts';
 
@@ -38,6 +39,8 @@ try {
     case 'pair': if (!(await pair(rest.join('')))) process.exitCode = 1; break;
     case 'unpair': await unpair(); break;
     case 'onboard': console.log(JSON.stringify(await onboard(root, rest))); break;
+    // For the desktop app.
+    case 'agents': console.log(JSON.stringify(await agents(root, rest))); break;
     case 'setup': await (rest.includes('--codex') ? configureCodex(root, true) : setup({ root })); break;
     case 'uninstall': await (rest.includes('--codex') ? configureCodex(root, false) : uninstall({ root })); break;
     case 'status': await status({ root }); break;
