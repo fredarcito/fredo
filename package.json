@@ -11,7 +11,8 @@
     "packages/sdk",
     "packages/mcp",
     "packages/hooks",
-    "packages/cli"
+    "packages/cli",
+    "packages/desktop"
   ],
   "scripts": {
     "demo:agents": "node packages/hooks/demo/agents.mjs",
@@ -29,6 +30,8 @@
     "build:usefredo": "npm run build -w @fredo/cli",
     "pack:usefredo": "npm run build:usefredo && npm pack ./packages/cli/dist --pack-destination packages/cli/dist",
     "demo:usefredo": "npm run build:usefredo && node packages/cli/dist/packages/cli/src/main.js",
+    "desktop": "sh packages/desktop/run.sh",
+    "test:desktop": "npm run prepare:app -w @fredo/desktop && cargo test --manifest-path packages/desktop/src-tauri/Cargo.toml",
     "pet": "npm run native -- --pet",
     "pack:pet": "sh firmware/native/run.sh --pack-pet && npm pack ./packages/pet-darwin --pack-destination packages/pet-darwin"
   },

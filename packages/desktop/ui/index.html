@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Fredo</title>
+<link rel="stylesheet" href="style.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<h1>Emparejar un robot</h1>
+<p class="state"><span class="dot" id="dot"></span><span id="state" role="status">Iniciando…</span></p>
+<p class="soft">Escribí el código que muestra en su pantalla. Es una sola vez.</p>
+<p class="soft">En el robot: <b>Configuración</b> › <b>Conexión</b> › <b>Computadora</b> › <b>Emparejar</b></p>
+<form id="pair">
+  <input id="code" aria-label="Código de Fredo" placeholder="abcde-fgh23" maxlength="11" autocomplete="off" spellcheck="false" autofocus>
+  <button id="go" disabled>Emparejar</button>
+</form>
+<p id="msg" role="status"></p>
+</body>
+</html>

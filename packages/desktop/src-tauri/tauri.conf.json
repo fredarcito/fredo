@@ -1,0 +1,28 @@
+{
+  "$schema": "../../../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Fredo",
+  "version": "0.1.0",
+  "identifier": "com.usefredo.desktop",
+  "build": {
+    "beforeBuildCommand": "npm run prepare:app",
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      { "label": "main", "title": "Fredo", "width": 520, "height": 440, "resizable": false }
+    ],
+    "security": { "csp": "default-src 'self'" }
+  },
+  "bundle": {
+    "active": true,
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "externalBin": ["build/fredo-hub"],
+    "resources": { "build/hub/": "hub/" },
+    "macOS": {
+      "minimumSystemVersion": "13.5",
+      "signingIdentity": "-",
+      "entitlements": "Entitlements.plist"
+    }
+  }
+}

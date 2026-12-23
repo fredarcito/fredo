@@ -21,3 +21,5 @@ console.log(`Fredo hub listening on ${hub.url} (robots: ws://${host}:${hub.port}
 const stop = () => void hub.close().then(() => process.exit(0));
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
+// The desktop app holds our stdin: when it goes, however it goes, so do we.
+if (process.env.FREDO_STOP_WITH_STDIN) process.stdin.on('end', stop).on('error', stop).resume();

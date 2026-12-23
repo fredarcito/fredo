@@ -1,0 +1,20 @@
+/* Colors from design/fredo-app.html. The real window comes in a later step. */
+:root { --win:#0b1c29; --side:#081520; --raise:#15303f; --ink:#fff3dd; --soft:#9dc0d3; --aqua:#12e6d9; --on:#04211f; --good:#5be3a4; --warn:#ffc566; --bad:#ff8a6b; }
+* { box-sizing:border-box; }
+body { margin:0; padding:26px 32px; background:var(--win); color:var(--ink); font:500 16px/1.45 "Space Grotesk", system-ui, sans-serif; }
+h1, p { margin:0; }
+h1 { font-size:22px; }
+.soft { margin-top:14px; color:var(--soft); }
+.soft b { color:var(--ink); }
+.state { display:flex; align-items:center; gap:8px; margin-top:8px; }
+.dot { width:9px; height:9px; border-radius:50%; background:var(--warn); }
+.dot.on { background:var(--good); }
+form { display:flex; gap:8px; align-items:center; margin-top:20px; }
+input { width:252px; height:58px; border-radius:14px; border:2px solid var(--raise); background:var(--side); color:var(--ink); text-align:center; font:700 27px "Space Grotesk", system-ui, sans-serif; letter-spacing:.05em; }
+input:focus { outline:none; border-color:var(--aqua); }
+input::placeholder { color:#48677a; }
+button { min-height:42px; padding:6px 18px; border:0; border-radius:12px; background:var(--aqua); color:var(--on); font:inherit; font-weight:700; }
+button:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+button:disabled { background:var(--raise); color:#7394a5; }
+#msg { min-height:24px; margin-top:10px; color:var(--soft); }
+#msg.bad { color:var(--bad); }
