@@ -2,24 +2,35 @@
 //! Fredo in the menu bar: runs the hub with the app's own Node and pairs the robot.
 
 mod hub;
+mod menu;
 mod pet;
+mod prefs;
 mod shell;
 
 use std::{sync::Arc, thread, time::Duration};
 
 use hub::{Hub, State, View};
+use menu::Menu as Popover;
 use pet::Pet;
+use prefs::Prefs;
 use serde_json::{json, Value};
 use tauri::{
     image::Image,
     menu::{Menu, MenuItem, PredefinedMenuItem},
-    tray::TrayIconBuilder,
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager, RunEvent, WindowEvent,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 /// How the system opens Fredo at login: in the menu bar, with no window.
 const BACKGROUND: &str = "--background";
+/// Shows the first run again, to try it.
+const WELCOME: &str = "--welcome";
+/// Opens the menu under the icon of the Fredo that is already running.
+const MENU: &str = "--menu";
+const TRAY: &str = "fredo";
+/// The person finished the first run, in the preferences.
+const WELCOMED: &str = "welcomed";
 type HubState<'a> = tauri::State<'a, Arc<Hub>>;
 type PetState<'a> = tauri::State<'a, Arc<Pet>>;
 
@@ -75,11 +86,44 @@ fn connect_agent(hub: HubState<'_>, agent: String, on: bool) -> Result<Value, St
 }
 
 #[tauri::command(async)]
-fn settings(app: AppHandle) -> Value {
+fn settings(app: AppHandle, prefs: tauri::State<'_, Arc<Prefs>>) -> Value {
     json!({
+        "welcomed": prefs.get(WELCOMED),
+        "welcome": has_arg(WELCOME),
         "version": app.package_info().version.to_string(),
         "login": app.autolaunch().is_enabled().unwrap_or(false),
     })
+}
+
+#[tauri::command(async)]
+fn welcomed(prefs: tauri::State<'_, Arc<Prefs>>) -> Result<(), String> {
+    prefs.set(WELCOMED, true).map_err(|e| e.to_string())
+}
+
+/// The menu's page is drawn, this tall.
+#[tauri::command]
+fn menu_ready(app: AppHandle, popover: tauri::State<'_, Popover>, height: f64) -> Result<(), String> {
+    popover.ready(&app, height).map_err(|e| e.to_string())
+}
+
+/// From the menu: the window, at one of its sections.
+#[tauri::command]
+fn open_window(app: AppHandle, popover: tauri::State<'_, Popover>, tab: Option<String>) {
+    popover.close(&app);
+    show(&app);
+    if let (Some(tab), Some(window)) = (tab, app.get_webview_window("main")) {
+        let _ = window.eval(format!("go({})", json!(tab)));
+    }
+}
+
+#[tauri::command]
+fn close_menu(app: AppHandle, popover: tauri::State<'_, Popover>) {
+    popover.close(&app);
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command(async)]
@@ -110,6 +154,10 @@ async fn pair(hub: HubState<'_>, code: String) -> Result<(), String> {
         .map_err(|e| e.to_string())?
 }
 
+fn has_arg(name: &str) -> bool {
+    std::env::args().any(|arg| arg == name)
+}
+
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -129,10 +177,17 @@ fn label(state: State) -> String {
 
 fn main() {
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            let icon = app.tray_by_id(TRAY).and_then(|tray| tray.rect().ok().flatten());
+            match icon {
+                Some(icon) if args.iter().any(|arg| arg == MENU) => app.state::<Popover>().toggle(app, icon),
+                _ => show(app),
+            }
+        }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND])))
         .invoke_handler(tauri::generate_handler![
-            look, show_pet, change_pet, pair, answer, read, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings
+            look, show_pet, change_pet, pair, answer, read, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
+            welcomed, menu_ready, open_window, close_menu, quit
         ])
         .setup(|app| {
             let hub = Arc::new(Hub::new(
@@ -140,9 +195,12 @@ fn main() {
                 app.path().app_log_dir()?.join("hub.log"),
             )?);
             app.manage(hub.clone());
+            let prefs = Arc::new(Prefs::new(app.path().app_config_dir()?.join("settings.json")));
+            app.manage(prefs.clone());
+            app.manage(Popover::default());
             let pet = Arc::new(Pet::new(
                 app.path().resource_dir()?.join("pet/fredo_pet"),
-                app.path().app_config_dir()?.join("settings.json"),
+                prefs,
             ));
             app.manage(pet.clone());
 
@@ -150,10 +208,19 @@ fn main() {
             let open = MenuItem::with_id(app, "open", "Abrir Fredo", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
             let line = PredefinedMenuItem::separator(app)?;
-            TrayIconBuilder::new()
+            TrayIconBuilder::with_id(TRAY)
                 .icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
                 .tooltip("Fredo")
                 .menu(&Menu::with_items(app, &[&status, &line, &open, &quit])?)
+                // The design's menu, on a click. This plain one stays on the other button,
+                // and on Linux, where a click tells us nothing.
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click { rect, button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                        let app = tray.app_handle();
+                        app.state::<Popover>().toggle(app, rect);
+                    }
+                })
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => show(app),
                     "quit" => app.exit(0),
@@ -176,16 +243,21 @@ fn main() {
                 let _ = status.set_text(label(hub.state()));
                 thread::sleep(Duration::from_secs(1));
             });
-            if !std::env::args().any(|arg| arg == BACKGROUND) {
+            if !has_arg(BACKGROUND) {
                 show(app.handle());
             }
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Fredo stays in the menu bar.
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+            let app = window.app_handle();
+            match event {
+                WindowEvent::Focused(false) if window.label() == "menu" => app.state::<Popover>().close(app),
+                // Fredo stays in the menu bar.
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                _ => {}
             }
         })
         .build(tauri::generate_context!())

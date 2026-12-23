@@ -4,6 +4,7 @@
 :root { color-scheme:dark; --win:#0b1c29; --side:#081520; --raise:#15303f; --hover:#1d3e50; --line:#1c3645;
   --ink:#fff3dd; --soft:#9dc0d3; --aqua:#12e6d9; --on:#04211f; --good:#5be3a4; --warn:#ffc566; --bad:#ff8a6b; }
 * { box-sizing:border-box; }
+[hidden] { display:none !important; }
 body { margin:0; height:100vh; display:grid; grid-template-columns:196px 1fr; overflow:hidden; background:var(--win); color:var(--ink);
   font:500 16px/1.45 "Space Grotesk", system-ui, sans-serif; cursor:default; -webkit-user-select:none; user-select:none; }
 button, input { font:inherit; color:inherit; }
@@ -54,19 +55,47 @@ input[type=range] { width:220px; flex:none; accent-color:var(--aqua); }
 .note { margin-top:22px; padding:16px 18px; border-radius:14px; background:#3a2a10; }
 .note p { color:#ffe2b0; font-size:15px; margin-top:2px; }
 .note .btn { margin-top:12px; background:#5a431b; } .note .btn:hover { background:#6d5223; }
-.ask { margin-top:14px; background:var(--raise); border-radius:13px; padding:13px; }
-.ask p { color:var(--soft); font-size:15px; }
-.ask .actions { margin-top:11px; gap:8px; }
-.ask .btn { flex:1; text-align:center; background:var(--hover); min-height:38px; }
-.ask .btn.main { background:var(--aqua); }
+/* A question or a card of the mailbox: one shape for both. */
+section { margin-top:24px; }
+h4 { margin:0; font-size:14px; font-weight:500; color:var(--soft); }
+.item { margin-top:10px; padding:14px 16px; border-radius:14px; background:#102636; }
+.item.asks { background:var(--raise); }
+.item header { display:flex; align-items:baseline; gap:8px; font-size:14px; line-height:20px; color:var(--soft); }
+.item header b { font-weight:700; color:var(--ink); }
+.item .where { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.item time { margin-left:auto; flex:none; }
+.item h3 { margin-top:6px; font-size:17px; line-height:1.3; }
+.item p { margin-top:4px; font-size:15px; line-height:1.45; color:#c6dbe6; }
+.item .code { margin-top:10px; padding:10px 12px; border-radius:10px; background:var(--side); color:var(--ink); font:13px/1.55 ui-monospace, Menlo, Consolas, monospace; }
+.item .cut { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+.item .more { margin-right:auto; font-size:14px; }
+.item footer { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+.item .btn { min-height:38px; background:var(--hover); }
+.item .btn:hover { background:#285066; }
+.item .btn.main { background:var(--aqua); }
+.item .btn.main:hover { background:#4ff0e6; }
+.options { display:grid; gap:6px; margin-top:12px; }
+.options .btn { padding:8px 14px; overflow-wrap:anywhere; }
+.options span { display:block; font-size:14px; line-height:1.35; color:var(--soft); }
 
-.code { display:flex; gap:8px; align-items:center; margin-top:20px; }
-.code input { width:252px; height:58px; border-radius:14px; border:2px solid var(--raise); background:var(--side); text-align:center; font-size:27px; font-weight:700; letter-spacing:.05em; text-transform:lowercase; }
-.code input:focus { outline:none; border-color:var(--aqua); }
-.code input::placeholder { color:#48677a; }
+.pair { display:flex; gap:8px; align-items:center; margin-top:20px; }
+.pair input { width:252px; height:58px; border-radius:14px; border:2px solid var(--raise); background:var(--side); text-align:center; font-size:27px; font-weight:700; letter-spacing:.05em; text-transform:lowercase; }
+.pair input:focus { outline:none; border-color:var(--aqua); }
+.pair input::placeholder { color:#48677a; }
 .msg { min-height:24px; margin-top:10px; color:var(--soft); }
 .msg.bad { color:var(--bad); }
 .path { margin-top:14px; color:var(--soft); }
 .path b { color:var(--ink); }
 .empty { margin-top:28px; }
+.rows + .msg { margin-top:16px; }
+
+/* The first run */
+.first { grid-template-columns:270px 1fr; }
+.first nav { display:grid; place-items:center; }
+.first nav .face { width:210px; height:210px; }
+.first main { padding:44px 40px 30px; display:flex; flex-direction:column; }
+.first h2 { font-size:27px; line-height:1.2; }
+.first .sub { margin-top:8px; max-width:44ch; }
+.foot { margin-top:auto; padding-top:24px; display:flex; align-items:center; gap:18px; }
+.foot span { margin-left:auto; color:var(--soft); font-size:15px; }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }

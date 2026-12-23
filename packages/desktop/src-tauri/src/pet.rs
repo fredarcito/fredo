@@ -2,8 +2,7 @@
 //! (firmware/native). It keeps its own settings and tells us when they change.
 
 use std::{
-    fs, io,
-    io::{BufRead, BufReader, Write},
+    io::{self, BufRead, BufReader, Write},
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
@@ -12,15 +11,19 @@ use std::{
 };
 
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::Value;
+
+use crate::prefs::Prefs;
+
+/// Whether the person wants it, in the app's preferences.
+const WANTED: &str = "pet";
 
 /// After a crash, so a pet that cannot start does not spin.
 const RETRY: Duration = Duration::from_secs(10);
 
 pub struct Pet {
     program: PathBuf,
-    /// Remembers whether the person wants it: {"pet":true}.
-    file: PathBuf,
+    prefs: Arc<Prefs>,
     /// Its size, opacity and eyes, as it last said them.
     settings: Arc<Mutex<Value>>,
     inner: Mutex<Inner>,
@@ -41,11 +44,9 @@ pub struct Look {
 }
 
 impl Pet {
-    pub fn new(program: PathBuf, file: PathBuf) -> Self {
-        let saved: Option<Value> = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok());
-        let wanted = saved.is_some_and(|s| s["pet"] == true);
-        let inner = Inner { wanted, child: None, crashed: None };
-        Self { program, file, settings: Arc::default(), inner: Mutex::new(inner) }
+    pub fn new(program: PathBuf, prefs: Arc<Prefs>) -> Self {
+        let inner = Inner { wanted: prefs.get(WANTED), child: None, crashed: None };
+        Self { program, prefs, settings: Arc::default(), inner: Mutex::new(inner) }
     }
 
     pub fn look(&self) -> Look {
@@ -62,7 +63,7 @@ impl Pet {
             if status.success() {
                 // "Cerrar Fredo", in its own menu.
                 inner.wanted = false;
-                let _ = self.save(false);
+                let _ = self.prefs.set(WANTED, false);
             } else {
                 inner.crashed = Some(Instant::now());
             }
@@ -80,7 +81,7 @@ impl Pet {
     }
 
     pub fn show(&self, on: bool) -> io::Result<()> {
-        self.save(on)?;
+        self.prefs.set(WANTED, on)?;
         let mut inner = self.inner.lock().unwrap();
         inner.wanted = on;
         inner.crashed = None;
@@ -104,13 +105,6 @@ impl Pet {
         let mut inner = self.inner.lock().unwrap();
         close(inner.child.take());
         inner.wanted = false;
-    }
-
-    fn save(&self, on: bool) -> io::Result<()> {
-        if let Some(dir) = self.file.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        fs::write(&self.file, json!({ "pet": on }).to_string())
     }
 
     fn spawn(&self, key: &str) -> io::Result<Child> {
@@ -156,7 +150,8 @@ fn close(child: Option<Child>) {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+    use serde_json::json;
+    use std::{fs, os::unix::fs::PermissionsExt};
 
     fn until(what: impl Fn() -> bool) {
         for _ in 0..100 {
@@ -177,7 +172,7 @@ mod tests {
         fs::write(&program, "#!/bin/sh\nread key\necho \"{\\\"key\\\":\\\"$key\\\"}\"\nwhile read line; do [ \"$line\" = '\"bye\"' ] && exit 0; echo \"$line\"; done\n").unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
         let file = dir.join("app/settings.json");
-        let new = || Pet::new(program.clone(), file.clone());
+        let new = || Pet::new(program.clone(), Arc::new(Prefs::new(file.clone())));
 
         let pet = new();
         pet.tend("k");

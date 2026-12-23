@@ -11,5 +11,6 @@ for _ in $(seq 50); do
   pgrep -f "$app/Contents/MacOS/" >/dev/null || break
   sleep 0.2
 done
-open "$app"
+# For example, `npm run desktop -- --welcome` shows the first run again.
+if [ $# -gt 0 ]; then open "$app" --args "$@"; else open "$app"; fi
 echo "Fredo está en la barra de menú. Registro del hub: ~/Library/Logs/com.usefredo.desktop/hub.log"

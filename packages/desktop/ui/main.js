@@ -1,11 +1,7 @@
-// The window: Robot, Mascota, Agentes, Buzón and General, from design/fredo-app.html.
-// Agents write what is in the mailbox, so everything goes in as text, never as
-// HTML: a card must not be able to draw a button here.
+// The window: Robot, Mascota, Agentes, Buzón and General, and the first run,
+// from design/fredo-app.html.
 
-const { invoke } = window.__TAURI__.core;
-const EVERY_MS = 1000;
-/** A click this soon after the mailbox moved was meant for what was there before. */
-const SETTLE_MS = 600;
+import { EVERY_MS, btn, current, guard, h, invoke, item, now, redraw } from './shared.js';
 
 const ICON = {
   robot: '<rect x="4" y="5" width="16" height="14" rx="6"/><path d="M9.5 11v2M14.5 11v2"/>',
@@ -24,26 +20,19 @@ const FAILED = {
   no_hub: 'El hub no responde. Cerrá Fredo y volvé a abrirlo.',
 };
 
+const mailbox = guard();
 const s = {
   tab: 'robot', view: { hub: { kind: 'starting' }, robots: [], blocked: false, items: [], pet: { available: false, shown: false, settings: null } },
   pairing: false, code: '', busy: false, blocked: false, msg: '', bad: false, sent: false,
-  version: '', login: false, movedAt: 0, dragging: false,
+  version: '', login: false, dragging: false,
   /** What `fredo agents` says; null until it does. */
   agents: null, changing: '',
+  /** The first run: its step (null: not in it) and what is chosen in it. */
+  step: null, pick: { claude: true, codex: true }, startAtLogin: true,
+  /** Cards opened with "Ver más". */
+  whole: new Set(),
 };
 
-/** An element. Strings become text. */
-function h(tag, props = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v === undefined || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k === 'value') el.value = v;
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  el.append(...children.flat().filter(c => c !== undefined && c !== false && c !== ''));
-  return el;
-}
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -51,27 +40,8 @@ function icon(name) {
   svg.innerHTML = ICON[name];
   return svg;
 }
-/** `key` keeps the focus on the same button when the window is drawn again. */
-const btn = (key, text, onclick, more = {}) => h('button', { class: 'btn', type: 'button', 'data-key': key, onclick, ...more }, text);
 const flip = (key, label, on, onclick, disabled = false) => h('button', { class: 'sw', type: 'button', role: 'switch', 'aria-checked': String(on), 'aria-label': label, 'data-key': key, onclick, disabled });
 const row = (title, text, action) => h('div', { class: 'row' }, h('div', {}, h('h3', {}, title), text && h('p', {}, text)), action ?? '');
-
-/** The robot in use: the connected one, or else the last one paired. */
-const current = () => s.view.robots.find(r => r.connected) ??
-  [...s.view.robots].sort((a, b) => b.pairedAt.localeCompare(a.pairedAt))[0];
-
-/** Face, whether it is dimmed, dot, words, explanation. */
-function now() {
-  const { hub } = s.view;
-  if (hub.kind === 'starting') return ['neutral', true, 'wait', 'Iniciando…'];
-  if (hub.kind === 'foreign') return ['curious', false, 'wait', 'Ya hay otro hub abierto', 'Cerralo para que Fredo use el suyo.'];
-  if (hub.kind === 'off') return ['doze', true, 'no', 'El hub no arranca', 'Cerrá Fredo y volvé a abrirlo.'];
-  const robot = current();
-  if (robot?.connected) return ['neutral', false, '', 'Conectado'];
-  if (s.view.blocked || s.blocked) return ['curious', false, 'wait', 'Falta un permiso'];
-  if (robot) return ['doze', true, 'no', 'Apagado o fuera de la red', 'Se conecta solo cuando lo prendas. Lo que llegue lo espera en el buzón.'];
-  return ['neutral', false, 'no', 'Sin emparejar'];
-}
 
 const permission = () => h('div', { class: 'note' },
   h('h3', {}, 'macOS no deja que Fredo use tu red'),
@@ -81,9 +51,9 @@ const permission = () => h('div', { class: 'note' },
 const TABS = {
   robot() {
     if (s.pairing) return pairing();
-    const [face, off, dot, label, why] = now();
+    const [face, off, dot, label, why] = now(s.view, s.blocked);
     const ready = s.view.hub.kind === 'on';
-    const robot = ready ? current() : undefined;
+    const robot = ready ? current(s.view) : undefined;
     const start = () => set({ pairing: true, code: '', msg: '', bad: false });
     return [
       h('div', { class: 'robot' }, h('img', { class: off ? 'face off' : 'face', src: `${face}.webp`, alt: '' }),
@@ -121,15 +91,17 @@ const TABS = {
   ],
   inbox() {
     const { items } = s.view;
-    const cards = items.filter(i => i.kind === 'show');
+    const on = { answer, read: id => mailbox.settled() && act('read', { id }), more: id => { s.whole.delete(id) || s.whole.add(id); draw(); } };
+    const list = (title, kind) => {
+      const some = items.filter(i => i.kind === kind);
+      return some.length > 0 && h('section', {}, h('h4', {}, title), some.map(i => item(i, on, s.whole.has(i.id))));
+    };
     return [
       h('h2', {}, 'Buzón'),
       h('p', { class: 'sub' }, 'Lo mismo que espera en el robot. Si lo leés acá, también sale de allá.'),
       s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
-      items.filter(i => i.kind === 'ask').map(question),
-      cards.length > 0 && h('div', { class: 'rows' }, cards.map(i => h('div', { class: 'row' },
-        h('div', {}, h('h3', { class: 'said' }, i.title), h('p', { class: 'said' }, [i.source, i.subtitle, ago(i.at)].filter(Boolean).join(' · '))),
-        btn(`read ${i.id}`, 'Leído', () => settled() && act('read', { id: i.id }))))),
+      list('Esperan tu respuesta', 'ask'),
+      list('Avisos', 'show'),
       !items.length && h('p', { class: 'empty' }, 'No hay nada esperando.'),
     ];
   },
@@ -190,53 +162,129 @@ const letGo = () => { s.dragging = false; };
 addEventListener('pointerup', letGo);
 addEventListener('pointercancel', letGo);
 
-function question(i) {
-  const reply = (approved, choice) => () => settled() && act('answer', { id: i.id, approved, choice });
-  return h('div', { class: 'ask' },
-    h('h3', { class: 'said' }, i.title),
-    h('p', {}, [i.source, i.label, ago(i.at)].filter(Boolean).join(' · ')),
-    i.detail && h('p', { class: 'said' }, i.detail),
-    h('div', { class: 'actions' }, i.options
-      ? i.options.map((text, n) => btn(`${n} ${i.id}`, text, reply(true, n)))
-      : [btn(`no ${i.id}`, 'Rechazar', reply(false)), btn(`yes ${i.id}`, 'Aprobar', reply(true), { class: 'btn main' })]));
-}
+const codeForm = () => [
+  h('p', { class: 'path' }, 'En el robot: ', h('b', {}, 'Configuración'), ' › ', h('b', {}, 'Conexión'), ' › ', h('b', {}, 'Computadora'), ' › ', h('b', {}, 'Emparejar')),
+  h('form', { class: 'pair', onsubmit: pair },
+    h('input', { 'data-key': 'code', 'aria-label': 'Código de Fredo', placeholder: 'abcde-fgh23', maxlength: 11, autocomplete: 'off', spellcheck: 'false', value: s.code, disabled: s.busy, oninput: typed }),
+    h('button', { class: 'btn main', 'data-key': 'go', disabled: s.busy }, s.busy ? 'Buscando…' : 'Emparejar')),
+  h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
+  s.blocked && permission(),
+];
+const link = (key, text, onclick) => h('button', { class: 'link', type: 'button', 'data-key': key, onclick }, text);
+const giveUp = changes => { attempt++; set({ busy: false, code: '', msg: '', bad: false, ...changes }); };
 
-function pairing() {
-  return [
-    h('h2', {}, 'Emparejar un robot'),
-    h('p', { class: 'sub' }, 'Escribí el código que muestra en su pantalla. Es una sola vez.'),
-    h('p', { class: 'path' }, 'En el robot: ', h('b', {}, 'Configuración'), ' › ', h('b', {}, 'Conexión'), ' › ', h('b', {}, 'Computadora'), ' › ', h('b', {}, 'Emparejar')),
-    h('form', { class: 'code', onsubmit: pair },
-      h('input', { 'data-key': 'code', 'aria-label': 'Código de Fredo', placeholder: 'abcde-fgh23', maxlength: 11, autocomplete: 'off', spellcheck: 'false', value: s.code, disabled: s.busy, oninput: typed }),
-      h('button', { class: 'btn main', 'data-key': 'go', disabled: s.busy }, s.busy ? 'Buscando…' : 'Emparejar')),
-    h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
-    s.blocked && permission(),
-    h('button', { class: 'link', type: 'button', 'data-key': 'cancel', onclick: () => { attempt++; set({ pairing: false, busy: false, msg: '', bad: false }); } }, 'Cancelar'),
-  ];
-}
+const pairing = () => [
+  h('h2', {}, 'Emparejar un robot'),
+  h('p', { class: 'sub' }, 'Escribí el código que muestra en su pantalla. Es una sola vez.'),
+  ...codeForm(),
+  link('cancel', 'Cancelar', () => giveUp({ pairing: false })),
+];
 
-function ago(at) {
-  const min = Math.floor((Date.now() - Date.parse(at)) / 60_000);
-  return min < 1 ? 'recién' : min < 60 ? `hace ${min} min` : `hace ${Math.floor(min / 60)} h`;
+// ── The first run ────────────────────────────────────────────────────────────
+/** Each step: the face, what it says and its buttons. */
+const STEPS = [
+  () => {
+    const chosen = ['claude', 'codex'].filter(a => s.agents?.[a].installed && s.pick[a]);
+    const text = (a, found) => (!s.agents ? 'Buscando…' : s.agents[a].installed ? found : 'No está instalado');
+    const pick = (a, name, found) => row(name, text(a, found),
+      flip(a, name, chosen.includes(a), () => set({ pick: { ...s.pick, [a]: !s.pick[a] } }), !s.agents?.[a].installed || s.busy));
+    return ['neutral', [
+      h('h2', {}, 'Hola, soy Fredo'),
+      h('p', { class: 'sub' }, 'Te aviso cuando tus agentes terminan y te muestro los permisos que piden. ¿A cuáles escucho?'),
+      h('div', { class: 'rows' }, pick('claude', 'Claude Code', 'Lo encontré en tu computadora'), pick('codex', 'Codex', 'Después te va a pedir autorizarlo')),
+      s.msg && h('p', { class: 'msg bad', role: 'status' }, s.msg),
+    ], [
+      btn('next', s.busy ? 'Conectando…' : chosen.length ? 'Conectar' : 'Seguir sin agentes', () => connectAll(chosen), { class: 'btn main', disabled: s.busy || (!s.agents && !s.bad) }),
+      s.bad && link('skip', 'Seguir sin conectar', () => giveUp({ step: 1 })),
+    ]];
+  },
+  () => ['curious', [
+    h('h2', {}, '¿Tenés el robot?'),
+    h('p', { class: 'sub' }, 'Si lo tenés, lo busco en tu red. macOS te va a preguntar si me das permiso: tocá Permitir.'),
+    s.msg && h('p', { class: 'msg bad', role: 'status' }, s.msg),
+  ], [
+    btn('next', 'Buscar mi robot', () => { giveUp({ step: 2 }); document.querySelector('.pair input').focus(); }, { class: 'btn main' }),
+    s.view.pet.available ? link('nopet', 'No tengo, usar la mascota', usePet) : link('nopet', 'No tengo', () => giveUp({ step: 3 })),
+  ]],
+  () => ['curious', [
+    h('h2', {}, 'Escribí el código'),
+    h('p', { class: 'sub' }, 'Lo muestra el robot en su pantalla. Es una sola vez.'),
+    ...codeForm(),
+  ], [link('back', 'Volver', () => giveUp({ step: 1 }))]],
+  () => ['happy', [
+    h('h2', {}, '¡Listo!'),
+    h('p', { class: 'sub' }, [current(s.view)?.connected ? 'Ya estamos conectados.' : s.view.pet.shown && 'Me vas a ver flotando en tu pantalla.',
+      'Cuando un agente necesite algo, te aviso. Me encontrás en la barra de menú.'].filter(Boolean).join(' ')),
+    h('div', { class: 'rows' }, row('Abrir al prender la computadora', 'Para no perderte ningún aviso',
+      flip('login', 'Abrir al prender la computadora', s.startAtLogin, () => set({ startAtLogin: !s.startAtLogin })))),
+    s.msg && h('p', { class: 'msg bad', role: 'status' }, s.msg),
+  ], [btn('done', 'Empezar', finish, { class: 'btn main' })]],
+];
+
+async function connectAll(chosen) {
+  set({ busy: true, msg: '', bad: false });
+  try {
+    for (const agent of chosen) if (!s.agents[agent].connected) s.agents = await invoke('connect_agent', { agent, on: true });
+    giveUp({ step: 1 });
+  } catch {
+    set({ busy: false, msg: 'No se pudo conectar. Probá de nuevo.', bad: true });
+  }
+}
+async function usePet() {
+  try {
+    await invoke('show_pet', { on: true });
+    s.view.pet.shown = true;
+    giveUp({ step: 3 });
+  } catch (err) {
+    set({ msg: explain(err), bad: true });
+  }
+}
+async function finish() {
+  try {
+    if (s.startAtLogin !== s.login) await invoke('open_at_login', { on: s.startAtLogin });
+    await invoke('welcomed');
+    giveUp({ step: null, tab: 'robot', login: s.startAtLogin });
+  } catch {
+    set({ msg: 'No se pudo guardar. Probá de nuevo.', bad: true });
+  }
+}
+/** Only for someone new: not if a robot is paired already. */
+async function welcome() {
+  const { version, login, welcomed, welcome: again } = await invoke('settings');
+  Object.assign(s, { version, login });
+  while (s.view.hub.kind === 'starting') await new Promise(r => setTimeout(r, 100));
+  if (!again && (welcomed || s.view.robots.length || s.view.hub.kind !== 'on')) return;
+  set({ step: 0 });
+  void agents();
 }
 
 function draw() {
-  const key = document.activeElement?.dataset?.key;
   const main = document.getElementById('view');
+  const nav = document.getElementById('nav');
   const top = main.scrollTop;
   const count = s.view.items.length;
-  document.getElementById('nav').replaceChildren(...Object.keys(NAMES).filter(tab => tab !== 'pet' || s.view.pet.available).map(tab =>
-    h('button', { type: 'button', 'data-key': `tab ${tab}`, 'aria-current': s.tab === tab && 'page', onclick: () => open(tab) },
-      icon(tab), NAMES[tab], tab === 'inbox' && count > 0 && h('b', {}, String(count)))));
-  main.replaceChildren(...TABS[s.tab]().flat().filter(Boolean));
+  document.body.className = s.step === null ? '' : 'first';
+  redraw(() => {
+    if (s.step !== null) {
+      const [face, body, foot] = STEPS[s.step]();
+      nav.replaceChildren(h('img', { class: 'face', src: `${face}.webp`, alt: '' }));
+      main.replaceChildren(...body.flat().filter(Boolean), h('div', { class: 'foot' }, foot, h('span', {}, `${s.step + 1} de ${STEPS.length}`)));
+      return;
+    }
+    nav.replaceChildren(...Object.keys(NAMES).filter(tab => tab !== 'pet' || s.view.pet.available).map(tab =>
+      h('button', { type: 'button', 'data-key': `tab ${tab}`, 'aria-current': s.tab === tab && 'page', onclick: () => open(tab) },
+        icon(tab), NAMES[tab], tab === 'inbox' && count > 0 && h('b', {}, String(count)))));
+    main.replaceChildren(...TABS[s.tab]().flat().filter(Boolean));
+  });
+  // "Ver más" only where something was cut.
+  for (const text of main.querySelectorAll('.cut')) if (text.scrollHeight > text.clientHeight + 1) text.closest('.item').querySelector('.more').hidden = false;
   main.scrollTop = top;
-  if (key) [...document.querySelectorAll('[data-key]')].find(el => el.dataset.key === key)?.focus();
 }
 function set(changes) {
   const opens = changes.pairing && !s.pairing;
   Object.assign(s, changes);
   draw();
-  if (opens) document.querySelector('.code input').focus();
+  if (opens) document.querySelector('.pair input').focus();
 }
 function open(tab) {
   attempt++;
@@ -246,15 +294,13 @@ function open(tab) {
   if (tab === 'agents') void agents();
 }
 
-const settled = () => Date.now() - s.movedAt > SETTLE_MS;
 const explain = err => FAILED[err] ?? 'No se pudo. Probá de nuevo.';
 
 /** What the window depends on, to draw only when it changed (ages: each minute). */
 let drawn = '';
 async function look() {
   const view = await invoke('look');
-  const order = v => v.items.map(i => i.id).join();
-  if (order(view) !== order(s.view)) s.movedAt = Date.now();
+  mailbox.saw(view.items);
   const connected = view.robots.some(r => r.connected);
   if (connected) s.blocked = false;
   else s.sent = false;
@@ -276,6 +322,7 @@ async function act(command, args) {
   }
   await look();
 }
+const answer = (id, approved, choice) => mailbox.settled() && act('answer', { id, approved, choice });
 async function greet() {
   try {
     await invoke('greet');
@@ -314,7 +361,7 @@ async function pair(e) {
   try {
     await invoke('pair', { code });
     if (mine !== attempt) return;
-    set({ busy: false, pairing: false, code: '', msg: '' });
+    set({ busy: false, pairing: false, code: '', msg: '', ...(s.step !== null && { step: 3 }) });
     await look();
   } catch (err) {
     if (mine !== attempt) return;
@@ -322,8 +369,11 @@ async function pair(e) {
   }
 }
 
+/** From the menu (src-tauri/src/main.rs). */
+window.go = tab => { if (s.step === null && tab in TABS) open(tab); };
+
 draw();
-void prefs();
+void welcome();
 (async function watch() {
   try {
     await look();

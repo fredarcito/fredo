@@ -1,0 +1,18 @@
+/* The menu, from design/fredo-app.html. 24 around it for the shadow (menu.rs). */
+html, body { background:transparent; }
+body { display:block; height:auto; padding:7px 24px 34px; }
+.pop { background:var(--win); border-radius:16px; padding:16px; box-shadow:0 8px 22px rgba(0,0,0,.3); }
+.pop .robot { gap:14px; }
+.pop .face { width:74px; height:74px; }
+.pop h3 { font-size:17px; }
+.pop .state { margin-top:2px; color:var(--soft); font-size:15px; }
+/* A long command scrolls inside, with its bar always in sight, so the buttons are always there. */
+.pop .item { margin-top:14px; }
+.pop .item footer .btn { flex:1; text-align:center; }
+.pop p.said { max-height:200px; overflow-y:auto; }
+.pop p.said::-webkit-scrollbar { width:8px; }
+.pop p.said::-webkit-scrollbar-thumb { border-radius:4px; background:#48677a; }
+.pop .list { margin-top:10px; }
+.pop .list button { display:block; width:100%; min-height:38px; padding:0 10px; border-radius:9px; }
+.pop .list button:hover { background:var(--raise); }
+.pop .msg { min-height:0; }
