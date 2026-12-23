@@ -25,7 +25,7 @@ available) or to quit.
 
 The floating target renders a 404-point surface at 2× (808 × 808 XRGB8888).
 It generates larger glyphs and 96-pixel icon masks from the same sources.
-The ESP32-S3 and circular simulator keep their 466 × 466 RGB565 canvas,
+The ESP32-S3 and circular simulator keep their 466 × 466 RGB565 screen,
 48-pixel masks and original fonts. Both profiles compile the same views,
 layout, animation and hit testing code. Only the floating host caches the
 background of an expanded card.
@@ -135,8 +135,8 @@ Edit the character, gestures, transitions and app rendering in
 The asset generator reads the face specs, motion, app icons, palettes and
 Lucide shapes at build time. Node and SVG processing stay on the build machine.
 Do not edit generated files in the build tree. The lighting generator bakes
-a signed distance field and color tables from the head outline (50,577 bytes
-of constant data). The renderer samples them directly without a blur pass
+a signed distance field from the head outline and, for the round screen, the
+flat zones around it (57,122 bytes of constant data). The renderer samples them directly without a blur pass
 or a second canvas.
 
 - `npm run test:native` drives LVGL with a simulated clock and an in-memory display.
@@ -147,27 +147,42 @@ or a second canvas.
   This builds static libraries for the chip with exceptions and RTTI disabled.
   It does not link a bootable firmware image or test the ESP-IDF integration.
 
-## Board integration remaining
+## Run on the board
 
-The ESP-IDF component declares its LVGL dependency in `idf_component.yml`.
-The board project must initialize the display and touch driver. Enable LVGL
-canvas support, RGB565 and tightly packed rows (932 bytes). Allocate a persistent
-aligned canvas of 434,312 bytes in PSRAM, separate from the panel transfer buffers.
-The simulated panel in `native/main.cpp` is only for desktop use.
+`firmware/board` is the ESP-IDF project for the ESP32-S3-Touch-AMOLED-1.75C.
+Waveshare's BSP brings up the panel, touch and LVGL; `main.cpp` hosts the same
+`fredo_ui`, forwards touch and saves the appearance settings in NVS. Install
+ESP-IDF 6.0.3 once (several GB):
 
-Mount a long-lived `fredo::Ui` on the full active screen with
-`ui.mount(lv_screen_active(), canvas, lv_tick_get())`, where canvas is a
-`uint16_t[fredo::Ui::pixels]`. Call `ui.update(lv_tick_get())` in the LVGL task
-alongside normal LVGL timer handling. Forward calibrated touch coordinates to
-`pointerDown`, `pointerMove` and `pointerUp`. Verify stack, PSRAM bandwidth,
-frame times, power and panel flush times on hardware.
+```sh
+git clone -b v6.0.3 --depth 1 --recursive --shallow-submodules https://github.com/espressif/esp-idf.git ~/esp/esp-idf-v6.0.3
+~/esp/esp-idf-v6.0.3/install.sh esp32s3
+```
+
+Connect the board with a USB data cable and run `npm run board`: it builds,
+flashes and shows the log (Ctrl+] quits). `npm run board -- --build` only
+compiles. `npm run board -- --bench` flashes a build that walks through the UI
+by itself and logs frames per second. Set `FREDO_PORT` if there are several
+boards. If the Mac does not see the board, connect it while holding BOOT.
+
+Measured on 23 December 2026 with `--bench`: 34 to 46 frames/s with expressions (20
+to 27 ms each), about 20 ms each while the menu scrolls and up to 35 ms while an app
+opens. The face took 77 ms and an opening app 55 to 60 before this tuning.
+At rest the UI asks for 30 frames/s on purpose. A full frame takes 19 ms just to
+cross the panel's 40 MHz bus. 182 KB of internal RAM and 6.9 MB of PSRAM stay free.
+
+The round UI has no canvas: LVGL asks for stripes of 32 rows in internal RAM and
+`Ui::paint` fills them, half on each core (`Ui::fork`). A dry run of the same code
+first works out what changed and whatever is computed once per frame.
+
+There is no Wi-Fi yet, so the clock and calendar are wrong and the board does
+not talk to the hub. Audio, sensors and OTA are also pending.
 
 The shared menu includes Calendar, Clock, Timer, Settings and Pomodoro.
 Saved modules appear before them. Clock and Calendar use the host's local time.
-The board must initialize system time and the time zone, and persist the
-appearance settings via the host callback. Both desktop hosts remember opacity
+The board must still initialize system time and the time zone. Both desktop hosts remember opacity
 and eyes-only mode independently. Countdown state lasts for the process lifetime.
-Audio, sensors and OTA still need board integration. See [firmware reuse](../docs/firmware-reuse.md).
+See [firmware reuse](../docs/firmware-reuse.md).
 
 ## Body motion
 
@@ -184,4 +199,3 @@ Pass monotonic elapsed milliseconds to `fredo::sample(fredo::happy, elapsed)`.
 Apply x/y in 404-unit design coordinates and rotation in degrees around (202,190).
 Use scale_x() and scale_y() for the elastic deformation. On interruption, save
 the displayed pose once and pass it as the third argument for the next clip.
-The board renderer, eye and mouth layers, and display timing still need hardware integration.

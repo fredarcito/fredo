@@ -23,6 +23,21 @@ class Ui {
     static constexpr auto format = LV_COLOR_FORMAT_RGB565;
 #endif
     static constexpr int pixels = size * size;
+    // Set by a host with a second core: `fork` starts the job there and `join` waits
+    // for it. Each half of a stripe is painted at the same time.
+    using Job = void (*)(void *);
+    static inline void (*fork)(Job job, void *context) = nullptr;
+    static inline void (*join)() = nullptr;
+    // A half-open area of the canvas; empty until something is added.
+    struct Box {
+        int x0 = size, y0 = size, x1 = 0, y1 = 0;
+        void add(int l, int t, int r, int b) {
+            x0 = l < x0 ? l : x0;
+            y0 = t < y0 ? t : y0;
+            x1 = r > x1 ? r : x1;
+            y1 = b > y1 ? b : y1;
+        }
+    };
     enum class Screen { Face, Menu, App };
     enum class Action { Menu, Back, Next, Previous, Up, Down, Select, NextExpression };
 #ifdef FREDO_FLOATING
@@ -31,7 +46,12 @@ class Ui {
 #else
     constexpr Adaptive *adaptive() const { return nullptr; }
 #endif
+#ifdef FREDO_FLOATING
     void mount(lv_obj_t *parent, Pixel (&buffer)[pixels], uint32_t now);
+#else
+    // Draws straight into LVGL's stripes: no canvas of its own.
+    void mount(lv_obj_t *parent, uint32_t now);
+#endif
     bool update(uint32_t now);
     void action(Action action);
     // The caller owns the live view until Back is received.
@@ -99,9 +119,12 @@ class Ui {
     Countdown timer_{300000}, pomodoro_{1500000};
     int phase_ = 0; // even phases focus, odd phases rest
     bool refresh_ = false;
-    int appliedOpacity_ = 100;
     lv_obj_t *canvas_ = nullptr;
+#ifdef FREDO_FLOATING
     Pixel *buffer_ = nullptr;
+#else
+    Box painted_{0, 0, size, size}; // what the last frame left on the screen
+#endif
     Screen screen_ = Screen::Face;
     uint32_t now_ = 0, last_ = 0, started_ = 0, idle_ = 0, pressed_ = 0, moved_ = 0, scrolled_ = 0,
              paged_ = 0, pointerAt_ = 0;
@@ -139,7 +162,9 @@ class Ui {
     Pose pose_{}, initial_{};
     void play(int index);
     void open(int index, int direction = 0);
+    void begin(uint32_t now);
     void draw(bool staticContent);
+    void paint(Raster &r, bool staticContent);
     uint32_t attention_ = 0;
     bool attending_ = false, looking_ = false;
     float lookBackX_ = 0, lookBackY_ = 0;

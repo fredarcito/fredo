@@ -39,6 +39,8 @@ class View {
     Callback onChange = nullptr;
     void *context = nullptr;
     int page = 0, pages = 1, navigation = 0;
+    // Only the head's band is being repainted: the content is still due.
+    bool partial = false;
 
   private:
     struct Impl;

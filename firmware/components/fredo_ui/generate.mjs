@@ -26,7 +26,7 @@ const str = JSON.stringify;
 const lines = [execFileSync(process.execPath, [root+'firmware/motion/generate.mjs'], {encoding:'utf8'}), 'namespace fredo {'];
 const head = face.layers.head;
 const outline = headPath(head, 120, -Math.PI/2).slice(1,-2).split(' L');
-lines.push(lightingTables(outline));
+lines.push(lightingTables(outline, !retina));
 lines.push('constexpr Point outline[] = {'+outline.map(pair => '{'+pair.split(' ').map(n=>n+'f')+'}')+'};');
 // Match the face's clockwise vertices, with extra samples at the narrow waist.
 const rim = [];

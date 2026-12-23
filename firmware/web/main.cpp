@@ -12,7 +12,7 @@
 using fredo::Ui;
 constexpr int size = Ui::size;
 static Ui ui;
-alignas(64) static uint16_t canvas[Ui::pixels], stripe[size * 32];
+alignas(64) static uint16_t stripe[size * 32];
 alignas(64) static uint8_t rgba[Ui::pixels * 4];
 static uint32_t ticks;
 static std::deque<std::string> pending;
@@ -56,7 +56,7 @@ EMSCRIPTEN_KEEPALIVE uint8_t *fredo_init() {
     lv_display_set_buffers(display, stripe, nullptr, sizeof stripe, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, flush);
     lv_obj_remove_flag(lv_screen_active(), LV_OBJ_FLAG_SCROLLABLE);
-    ui.mount(lv_screen_active(), canvas, 0);
+    ui.mount(lv_screen_active(), 0);
     lv_refr_now(display);
     robot = new fredo::Robot(ui, hub::send);
     hub::connect();

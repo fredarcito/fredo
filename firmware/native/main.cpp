@@ -22,7 +22,10 @@ using Screen = Ui::Screen;
 using Clock = std::chrono::steady_clock;
 constexpr int size = Ui::size, pad = 30, windowSize = size + 2 * pad;
 static Ui ui;
-alignas(64) static Ui::Pixel canvas[Ui::pixels], panel[Ui::pixels], stripe[size * 32];
+alignas(64) static Ui::Pixel panel[Ui::pixels], stripe[size * 32];
+#ifdef FREDO_FLOATING
+alignas(64) static Ui::Pixel canvas[Ui::pixels];
+#endif
 static uint32_t ticks;
 static int flushes;
 static uint64_t flushedPixels;
@@ -44,7 +47,14 @@ static void init() {
     lv_display_set_buffers(display, stripe, nullptr, sizeof stripe, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, flush);
     lv_obj_remove_flag(lv_screen_active(), LV_OBJ_FLAG_SCROLLABLE);
+#ifdef FREDO_FLOATING
     ui.mount(lv_screen_active(), canvas, 0);
+#else
+    // Same halves as the board, one after the other.
+    Ui::fork = [](Ui::Job job, void *context) { job(context); };
+    Ui::join = []() {};
+    ui.mount(lv_screen_active(), 0);
+#endif
     lv_refr_now(display);
 }
 static bool render(uint32_t ms) {

@@ -8,3 +8,5 @@ dist/
 /packages/pet-darwin/LICENSE
 /packages/pet-darwin/THIRD_PARTY_NOTICES.md
 /packages/pet-darwin/*.tgz
+/firmware/board/build/
+/firmware/board/managed_components/

@@ -143,6 +143,10 @@ struct Painter {
     uint32_t now;
     float clipTop = 0, clipBottom = 404;
     Color ink(Color c) { return mix(0, c, alpha); }
+    // Whether a row this tall shows in the stripe. The dry run visits them all.
+    bool shows(float y, float half) const {
+        return r.dry || r.layout || ((y + half) * k >= r.clip.y0 && (y - half) * k <= r.clip.y1);
+    }
     void pill(float x, float y, float w, float h, Color c) {
         if (w < h || h < 1)
             return;
@@ -151,11 +155,10 @@ struct Painter {
         r.circle(a, y, radius, ink(c));
         r.circle(b, y, radius, ink(c));
         const auto solid = pack(ink(c));
-        const int left = std::clamp(int(a * k + .5f), 0, Ui::size),
-                  right = std::clamp(int(b * k + .5f), 0, Ui::size);
-        for (int j = std::max(0, int((y - radius) * k + .5f));
-             j < std::min(Ui::size, int((y + radius) * k + .5f)); ++j)
-            std::fill(r.data + j * Ui::size + left, r.data + j * Ui::size + right, solid);
+        const int left = int(a * k + .5f), right = int(b * k + .5f);
+        for (int j = std::max(r.clip.y0, int((y - radius) * k + .5f));
+             j < std::min(r.clip.y1, int((y + radius) * k + .5f)); ++j)
+            r.span(j, left, right, solid);
     }
     // A rounded rectangle (a pill when the radius is half the height).
     void box(float x, float y, float w, float h, float radius, Color c) {
@@ -166,9 +169,9 @@ struct Painter {
                 r.circle(cx, cy, radius, ink(c));
         const auto solid = pack(ink(c));
         auto fill = [&](float a, float b, float t, float d) {
-            const int l = std::clamp(int(a * k + .5f), 0, Ui::size), rr = std::clamp(int(b * k + .5f), 0, Ui::size);
-            for (int j = std::max(0, int(t * k + .5f)); j < std::min(Ui::size, int(d * k + .5f)); ++j)
-                std::fill(r.data + j * Ui::size + l, r.data + j * Ui::size + rr, solid);
+            const int l = int(a * k + .5f), rr = int(b * k + .5f);
+            for (int j = std::max(r.clip.y0, int(t * k + .5f)); j < std::min(r.clip.y1, int(d * k + .5f)); ++j)
+                r.span(j, l, rr, solid);
         };
         fill(x0 + radius, x1 - radius, y0, y1);
         fill(x0, x1, y0 + radius, y1 - radius);
@@ -185,19 +188,48 @@ struct Painter {
                                 : size >= 34 ? &fredo34
                                              : &fredo22;
         int limit = int(width * k);
+        // Fitting measures the text many times and every stripe asks again: remember it.
+        struct Fit {
+            uint32_t key = 0;
+            const lv_font_t *font;
+            int n, height;
+            bool cut, plain;
+        };
+        static Fit fits_[64];
+        uint32_t key = 2166136261u;
+        auto hash = [&key](uint32_t v) { key = (key ^ v) * 16777619u; };
+        for (const char *c = s; *c; ++c)
+            hash(uint8_t(*c));
+        for (const char *c = more ? more : ""; *c; ++c)
+            hash(uint8_t(*c));
+        for (uint32_t v : {uint32_t(limit), uint32_t(size), uint32_t(lines), uint32_t(recolor), uint32_t(more != nullptr)})
+            hash(v);
+        key |= 1;
+        Fit &fit = fits_[(key >> 8) % std::size(fits_)];
+        if (fit.key == key) {
+            const int above = int(y * k) - fit.height / 2;
+            if (above >= r.clip.y1 || above + fit.height <= r.clip.y0)
+                return fit.cut;
+        }
         // Room for 8 lines of accented text; a longer one counts as cut.
         char buf[1024];
         const bool overflow = std::snprintf(buf, sizeof buf, "%s", s) >= int(sizeof buf);
         lv_point_t dim;
         const auto flags = recolor ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE;
         auto measure = [&]() { lv_text_get_size(&dim, buf, font, 0, 0, limit, flags); };
-        measure();
-        if (lines == 1 && dim.y > font->line_height && font != &fredo22) {
-            font = font == &fredo68 ? &fredo48 : font == &fredo48 ? &fredo34 : &fredo22;
+        const bool known = fit.key == key;
+        if (known) {
+            font = fit.font;
+            dim.y = fit.height;
+        } else {
             measure();
+            if (lines == 1 && dim.y > font->line_height && font != &fredo22) {
+                font = font == &fredo68 ? &fredo48 : font == &fredo48 ? &fredo34 : &fredo22;
+                measure();
+            }
         }
         int n = int(strlen(buf));
-        const bool cut = overflow || dim.y > lines * font->line_height;
+        const bool cut = known ? fit.cut : overflow || dim.y > lines * font->line_height;
         char tail[64] = "...";
         if (cut && more && *more) {
             // LVGL colors "#rrggbb text#": drop '#' from the text itself.
@@ -215,7 +247,9 @@ struct Painter {
             lv_text_get_size(&dim, buf, font, 0, 0, limit, cutFlags);
             return dim.y <= lines * font->line_height;
         };
-        if (cut) {
+        if (cut && known)
+            std::snprintf(buf + fit.n, sizeof(buf) - fit.n, "%s", tail);
+        else if (cut) {
             do {
                 do {
                     --n;
@@ -225,8 +259,12 @@ struct Painter {
                 std::snprintf(buf + n, sizeof(buf) - n, "%s", tail);
             } while (n > 0 && !fits());
         }
-        lv_layer_t layer;
-        lv_canvas_init_layer(canvas, &layer);
+        // Stripes only read what the dry run fitted: both cores paint them.
+        const bool plain = known ? fit.plain : !recolor && plainText(buf, font);
+        if (!known && (r.dry || r.layout))
+            fit = {key, font, n, dim.y, cut, plain};
+        if (r.dry)
+            return cut;
         lv_draw_label_dsc_t d;
         lv_draw_label_dsc_init(&d);
         d.text = buf;
@@ -236,10 +274,15 @@ struct Painter {
         d.flag = cutFlags;
         const int left = int((x - width / 2) * k), top = int(y * k) - dim.y / 2;
         lv_area_t area{left, top, left + limit - 1, top + dim.y - 1};
-        layer._clip_area.y1 = int(clipTop * k);
-        layer._clip_area.y2 = int(clipBottom * k) - 1;
-        lv_draw_label(&layer, &d, &area);
-        lv_canvas_finish_layer(canvas, &layer);
+#ifndef FREDO_FLOATING
+        if (plain) {
+            inkText(r, d, area, int(clipTop * k), int(clipBottom * k));
+            return cut;
+        }
+#endif
+        TextLayer ink_(r, canvas);
+        ink_.clip({0, int(clipTop * k), Ui::size - 1, int(clipBottom * k) - 1});
+        lv_draw_label(&ink_.layer, &d, &area);
         return cut;
     }
     void icon(const char *name, float x, float y, float size, Color c) {
@@ -277,7 +320,7 @@ void skyNumber(Painter &g, float x, float y, float w, const char *sky, const cha
             const float back = (y + 60 - 44*smooth((u-.22f)*1.8f) + 14*smooth((u-.8f)*5)) * k;
             const float front = (y + 60 - 36*smooth(u*4) + 36*smooth((u-.25f)/.75f)) * k;
             const float top = std::min(back,front);
-            for (int j = std::max(0,int(top)); j < std::min(float(Ui::size),bottom); ++j) {
+            for (int j = std::max(g.r.clip.y0,int(top)); j < std::min(float(g.r.clip.y1),bottom); ++j) {
                 const Color hill = mix(0x00afa7, popCoral, j+.5f-front);
                 g.r.pixel(i,j,hill,g.alpha*sat(j+.5f-top)*sat(bottom-j));
             }
@@ -569,6 +612,11 @@ double View::value(const char *key) const {
 
 void View::Impl::paint(Painter &g, int id, Box b) {
     Node &node = nodes[id];
+    // The dry run placed everything: a stripe skips what it does not show.
+    if (!g.r.dry && !g.r.layout && (node.box.y + node.box.h / 2 + 14) * k < g.r.clip.y0)
+        return;
+    if (!g.r.dry && !g.r.layout && (node.box.y - node.box.h / 2 - 14) * k > g.r.clip.y1)
+        return;
     node.box = b;
     const auto &p = *node.props, &items = get(p, "items");
     const float x = b.x, y = b.y, w = b.w, h = b.h;
@@ -931,7 +979,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         std::snprintf(buf, sizeof buf, "%s %d", str(p, "monthLabel", months[m - 1]), year);
         label(buf, y - 97, white, 34);
         float dx = std::min(37.f, w / 7);
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 7 && g.shows(y - 62, 18); i++) {
             char t[] = {"LMXJVSD"[i], 0};
             const auto &days = get(p, "weekdays");
             const char *day = count(days) == 7 && days[i].IsString() ? days[i].GetString() : t;
@@ -940,6 +988,8 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         for (int i = 0; i < monthDays(year, m); i++) {
             int j = i + first;
             float cx = x + (j % 7 - 3) * dx, cy = y - 34 + j / 7 * 27;
+            if (!g.shows(cy, 18))
+                continue;
             bool selected = int(val) == i + 1;
             if (selected)
                 g.dot(cx, cy, 13, accent);
@@ -1065,8 +1115,10 @@ void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
         g.arc(202, 202, 189, a - span, a, 1.5f, track);
         g.arc(202, 202, 189, a - step * (page + 1), a - step * page, 2.5f, cyan);
     }
-    if (open_)
+    if (open_ && !r.dry)
         drawPanel(r, canvas, opacity);
+    if (partial)
+        return;
     panelDirty_ = false;
     v.last = now;
     v.dirty = false;
@@ -1128,10 +1180,10 @@ void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
     const float total = body.y + hintGap * k + tip.y;
     maxScroll_ = std::max(0.f, (total - (innerBottom - innerTop)) / k);
     scroll_ = std::clamp(scroll_, 0.f, maxScroll_);
-    lv_layer_t layer;
-    lv_canvas_init_layer(canvas, &layer);
+    {
+    TextLayer ink(r, canvas);
     lv_area_t clip{int((x0 + padX) * k), innerTop, int((x0 + padX) * k) + width, innerBottom};
-    layer._clip_area = clip;
+    ink.clip(clip);
     const int left0 = clip.x1, top0 = innerTop - int(scroll_ * k);
     lv_draw_label_dsc_t d;
     lv_draw_label_dsc_init(&d);
@@ -1140,7 +1192,7 @@ void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
     d.color = lv_color_hex(mix(0, text, opacity));
     d.text = full_.c_str();
     lv_area_t area{left0, top0, left0 + width, top0 + body.y};
-    lv_draw_label(&layer, &d, &area);
+    lv_draw_label(&ink.layer, &d, &area);
     lv_draw_label_dsc_t h;
     lv_draw_label_dsc_init(&h);
     h.font = &fredo22;
@@ -1149,8 +1201,8 @@ void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
     h.text = back;
     const int hintTop = top0 + body.y + int(hintGap * k);
     lv_area_t hintArea{left0, hintTop, left0 + width, hintTop + tip.y};
-    lv_draw_label(&layer, &h, &hintArea);
-    lv_canvas_finish_layer(canvas, &layer);
+    lv_draw_label(&ink.layer, &h, &hintArea);
+    }
     if (maxScroll_ > 0) {
         const float bx = x1 - barInset, top = y0 + padY, span = y1 - padY - top;
         const float visible = span / (span + maxScroll_), thumb = std::max(18.f, span * visible);

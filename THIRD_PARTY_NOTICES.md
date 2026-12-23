@@ -226,3 +226,11 @@ The above copyright notice and this permission notice shall be included in all c
 The Software is provided "as is", without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose and noninfringement. In no event shall the authors or copyright holders be liable for any claim, damages or other liability, whether in an action of contract, tort or otherwise, arising from, out of or in connection with the Software or the use or other dealings in the Software.
 
 ```
+
+## Board firmware dependencies
+
+`firmware/board` links these unmodified components, downloaded at build time
+(versions in `firmware/board/dependencies.lock`). Each keeps its license file.
+
+- ESP-IDF 6.0.3 and Espressif's components (`esp_lvgl_adapter`, `esp_lcd_co5300`, `esp_lcd_touch`, `esp_codec_dev` and others): Apache-2.0 for most of them. https://github.com/espressif/esp-idf
+- Waveshare BSP `esp32_s3_touch_amoled_1_75c` 3.0.1: Apache-2.0. https://github.com/waveshareteam/Waveshare-ESP32-components
