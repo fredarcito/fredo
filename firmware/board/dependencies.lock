@@ -36,7 +36,7 @@ dependencies:
       require: private
       version: '>=5.0'
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
     version: 1.7.19~2
   espressif/cmake_utilities:
@@ -242,6 +242,16 @@ dependencies:
     - esp32c61
     - esp32h4
     version: 1.0.2
+  espressif/esp_websocket_client:
+    component_hash: 5a1afd42ebf82269a50245fcc163c69e1b71b3c9d920836d8ddcc47cbadac398
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.9.0
   espressif/freetype:
     component_hash: f31808b6826df6aa58713e7fc7bcdafaa9c28fab47d2b9e9684dac6d89e3aea3
     dependencies:
@@ -280,6 +290,16 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 1.6.59~1
+  espressif/mdns:
+    component_hash: 29c9a54a0ac5bc47ef6bc6fad0e25562e93e4daba858a9742b7a8e3c3077503f
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.16.1
   espressif/qoi:
     component_hash: a6ba68ee51fabb676458c70b5203e4322b00eabaceecbc969bde360e41d4e304
     dependencies:
@@ -386,9 +406,12 @@ dependencies:
     version: 2.0.0
 direct_dependencies:
 - 78/esp-wifi-connect
+- espressif/cjson
+- espressif/esp_websocket_client
+- espressif/mdns
 - idf
 - lvgl/lvgl
 - waveshare/esp32_s3_touch_amoled_1_75c
-manifest_hash: 72807f2488d8435961db0a45ededd1adeac972368547b8c05cd0ace796ead094
+manifest_hash: 75143626a7ec1a8cda37369ff6da7f470f35c6c4b8f6875f3c864398f5624081
 target: esp32s3
 version: 3.0.0

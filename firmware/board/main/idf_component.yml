@@ -2,4 +2,7 @@ dependencies:
   idf: ">=6.0.3,<6.1"
   lvgl/lvgl: "9.5.0"
   78/esp-wifi-connect: "4.0.0"
+  espressif/esp_websocket_client: "1.9.0"
+  espressif/mdns: "1.16.1"
+  espressif/cjson: "1.7.19~2"
   waveshare/esp32_s3_touch_amoled_1_75c: "3.0.1"

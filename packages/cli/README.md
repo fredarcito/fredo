@@ -156,7 +156,12 @@ works too.
 
 - The hub listens only on `http://127.0.0.1:7777`, on your own computer. Set
   `FREDO_PORT` to change the port. It serves the browser version at `/robot/`.
-- Fredo keeps its mailbox and settings in `~/.fredo`.
+- The desk robot connects over Wi-Fi, through a separate encrypted port that
+  only paired robots can use. On the robot, open **Configuración → Conexión →
+  Computadora**, then run the `fredo pair` command it shows. `fredo unpair`
+  forgets every robot. On a Mac, allow your terminal under **System Settings →
+  Privacy & Security → Local Network**.
+- Fredo keeps its mailbox, paired robots and settings in `~/.fredo`.
 - If a hub is already running, `fredo` reuses it.
 - If you reinstall Fredo or move it, run `fredo setup` again.
 - `FREDO_LANG=en` or `FREDO_LANG=es` sets the language of Fredo's cards.

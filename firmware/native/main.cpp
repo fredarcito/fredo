@@ -427,7 +427,10 @@ static void test(bool capture, bool review, bool motion) {
     ui.soundOn = true;
     ui.action(Action::Back);
     step(600);
-    section("settings-wifi",313);
+    static std::string link;
+    ui.onHub = [](bool pairing) { link += pairing ? "P" : "D"; };
+    section("settings-network",313);
+    section("settings-wifi",190);
     tap(202,255);
     check(wifi=="S","Wi-Fi setup starts");
     ui.setWifi(Ui::Wifi::Setup,"Fredo-B9BD","abcdefgh23");
@@ -447,6 +450,27 @@ static void test(bool capture, bool review, bool motion) {
     render(ticks+17);
     check(wifi=="SJ","leaving the code closes Fredo's network once");
     ui.setWifi(Ui::Wifi::Connected,"Mi casa");
+    step(600);
+    section("settings-computer",260);
+    tap(202,255);
+    check(link=="P","pairing starts");
+    ui.setHub(Ui::Hub::Pairing,"abcde-fgh23");
+    step(600);
+    shot("settings-pairing");
+    ui.setHub(Ui::Hub::Connected,"Mi Mac");
+    step(600);
+    shot("settings-paired");
+    check(takeHeard()=="H","greets the new computer once");
+    ui.setHub(Ui::Hub::Connecting,"Mi Mac");
+    ui.setHub(Ui::Hub::Connected,"Mi Mac");
+    check(takeHeard().empty(),"a reconnection to the computer is silent");
+    ui.setHub(Ui::Hub::Pairing,"abcde-fgh23");
+    render(ticks+17);
+    ui.action(Action::Back);
+    render(ticks+17);
+    render(ticks+17);
+    check(link=="PD","leaving the code drops the pairing once");
+    ui.action(Action::Back);
     ui.action(Action::Back);
     ui.action(Action::Back);
     check(ui.screen()==Screen::Face,"Settings goes back to the face");
@@ -470,6 +494,7 @@ static void test(bool capture, bool review, bool motion) {
     }
     ui.color = 0;
     ui.onWifi = nullptr;
+    ui.onHub = nullptr;
     ui.device = false;
     ui.onSound = nullptr;
     ui.action(Action::Menu);

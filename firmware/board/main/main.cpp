@@ -7,7 +7,9 @@
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "nvs.h"
+#include "hub.hpp"
 #include "network.hpp"
+#include "robot.hpp"
 #include "speaker.hpp"
 #include "ui.hpp"
 #include <algorithm>
@@ -19,6 +21,7 @@
 using fredo::Ui;
 static const char *TAG = "fredo";
 static Ui ui;
+static fredo::Robot *robot;
 static nvs_handle_t settings;
 static bool unsaved, retuned;
 
@@ -145,6 +148,12 @@ static void frame(lv_timer_t *timer) {
 #ifdef FREDO_BENCH
     bench(now);
 #endif
+    for (int i = 0; i < 16; ++i) {
+        const auto message = hub::poll();
+        if (message.empty()) break;
+        robot->handle(message, now);
+    }
+    robot->update(now);
     // Send each frame as soon as it changes: a second clock would drop some.
     if (ui.update(now))
         lv_refr_now(static_cast<lv_display_t *>(lv_timer_get_user_data(timer)));
@@ -222,9 +231,11 @@ extern "C" void app_main() {
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
     ui.mount(screen, lv_tick_get());
+    robot = new fredo::Robot(ui, hub::send);
     lv_obj_add_event_cb(screen, touch, LV_EVENT_ALL, nullptr);
     lv_timer_create(frame, 2, display);
     bsp_display_unlock();
+    hub::start(ui);
     startNetwork(ui);
     ui.sound(fredo::Sound::Wake);
     ESP_LOGI(TAG, "Fredo is awake");

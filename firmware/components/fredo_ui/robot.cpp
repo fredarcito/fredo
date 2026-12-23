@@ -119,18 +119,39 @@ void Ui::refreshLocal() {
             p.add(key,"slider","\"label\":" + quote(label + " · %") + ",\"min\":" + std::to_string(min) +
                   R"(,"max":100,"step":10,"value":)" + std::to_string(value));
         };
+        Page rows;
+        auto row = [&](const S &key, const S &icon, const S &title, const S &now) {
+            rows.add(key,"row",R"("press":true,"icon":)" + quote(icon) + ",\"title\":" + quote(title) +
+                     ",\"subtitle\":" + quote(now));
+        };
+        const S wifiNow = wifi_ == Wifi::Off ? "Sin conectar" : wifi_ == Wifi::Connected ? wifiName_ :
+            wifi_ == Wifi::Setup ? "Configurando" : "Conectando…";
         if (section_ == Section::Main) { // four rows leave no room for a title
-            Page rows;
-            auto row = [&](const S &key, const S &icon, const S &title, const S &now) {
-                rows.add(key,"row",R"("press":true,"icon":)" + quote(icon) + ",\"title\":" + quote(title) +
-                         ",\"subtitle\":" + quote(now));
-            };
             row("character","droplet","Personaje",eyesOnly ? "Solo ojos" : "Color y forma");
             row("screen","sun","Pantalla","Brillo " + brightnessText + " %");
             row("audio","volume-2","Sonido",soundOn ? "Volumen " + volumeText + " %" : "En silencio");
-            row("network","wifi","Wi-Fi",wifi_ == Wifi::Off ? "Sin conectar" : wifi_ == Wifi::Connected ? wifiName_ :
-                wifi_ == Wifi::Setup ? "Configurando" : "Conectando…");
+            row("network","wifi","Conexión",wifiNow);
             p.group("sections",rows);
+        } else if (section_ == Section::Network) {
+            p.text("title","title","Conexión");
+            row("wifi","wifi","Wi-Fi",wifiNow);
+            row("computer","monitor","Computadora",hub_ == Hub::Connected ? hubText_ :
+                hub_ == Hub::Connecting ? "Buscando…" : "Sin emparejar");
+            p.group("sections",rows);
+        } else if (section_ == Section::Computer) {
+            p.text("title","title","Computadora");
+            if (wifi_ != Wifi::Connected) {
+                p.text("state","text","Primero conectame al Wi-Fi.");
+            } else if (hub_ == Hub::Pairing) {
+                p.text("hint","text","Escribí en tu terminal:");
+                p.text("command","label","fredo pair");
+                p.text("code","title",hubText_);
+            } else {
+                p.text("state","text",hub_ == Hub::Unpaired ? S("Emparejame para recibir avisos y permisos.") :
+                       (hub_ == Hub::Connected ? "Conectado a\n" : "Buscando a\n") + hubText_);
+                p.add("pair","buttons",S(R"("items":[{"tone":"good","label":)") +
+                      (hub_ == Hub::Unpaired ? "\"Emparejar\"" : "\"Cambiar\"") + "}]");
+            }
         } else if (section_ == Section::Character) {
             p.add("color","character","\"value\":" + std::to_string(color));
             toggle("eyes","Solo ojos",eyesOnly);
@@ -190,13 +211,20 @@ void Ui::localChange(const char *key, int index, double value) {
         nextPhase(index==0);
     } else {
         if (builtin()!=Settings) return;
-        if (name=="character" || name=="screen" || name=="audio" || name=="network") {
-            section_ = name=="character" ? Section::Character : name=="screen" ? Section::Screen : name=="audio" ? Section::Sound : Section::Wifi;
+        if (name=="character" || name=="screen" || name=="audio" || name=="network" ||
+            name=="wifi" || name=="computer") {
+            section_ = name=="character" ? Section::Character : name=="screen" ? Section::Screen :
+                name=="audio" ? Section::Sound : name=="network" ? Section::Network :
+                name=="wifi" ? Section::Wifi : Section::Computer;
             refresh_ = true;
             return;
         }
         if (name=="setup") {
             if (onWifi) onWifi(true);
+            return;
+        }
+        if (name=="pair") {
+            if (onHub) onHub(true);
             return;
         }
         if (name=="color") color = int(value);
@@ -224,6 +252,15 @@ void Ui::setWifi(Wifi state, const char *name, const char *key) {
     }
     if (view_==&local_ && builtin()==Settings) refresh_ = true;
 }
+void Ui::setHub(Hub state, const char *text) {
+    if (state == Hub::Connected && hub_ == Hub::Pairing) {
+        express("happy");
+        sound(Sound::Happy);
+    }
+    hub_ = state;
+    hubText_ = text;
+    if (view_==&local_ && builtin()==Settings) refresh_ = true;
+}
 void Ui::openWifi() {
     open(menuCount()-appCount()+Settings);
     section_ = Section::Wifi;
@@ -241,6 +278,11 @@ void Ui::tickLocal(uint32_t now) {
         wifi_ = Wifi::Off;
         setup_ = false;
         if (onWifi) onWifi(false);
+    }
+    // So does a pairing code.
+    if (hub_==Hub::Pairing && !(view_==&local_ && builtin()==Settings && section_==Section::Computer)) {
+        hub_ = Hub::Unpaired;
+        if (onHub) onHub(false);
     }
     for (auto app : {Timer, Pomodoro}) {
         auto &timer = app==Timer ? timer_ : pomodoro_;

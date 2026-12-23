@@ -234,4 +234,6 @@ The Software is provided "as is", without warranty of any kind, express or impli
 
 - ESP-IDF 6.0.3 and Espressif's components (`esp_lvgl_adapter`, `esp_lcd_co5300`, `esp_lcd_touch`, `esp_codec_dev` and others): Apache-2.0 for most of them. https://github.com/espressif/esp-idf
 - `78/esp-wifi-connect` 4.0.0: MIT. https://github.com/78/esp-wifi-connect
+- `espressif/esp_websocket_client` 1.9.0 and `espressif/mdns` 1.16.1: Apache-2.0. https://github.com/espressif/esp-protocols
+- `espressif/cjson` 1.7.19~2: MIT. https://github.com/DaveGamble/cJSON
 - Waveshare BSP `esp32_s3_touch_amoled_1_75c` 3.0.1: Apache-2.0. https://github.com/waveshareteam/Waveshare-ESP32-components

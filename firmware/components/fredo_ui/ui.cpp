@@ -416,7 +416,7 @@ void Ui::action(Action a) {
         return;
     }
     if (a == Action::Back && view_ == &local_ && section_ != Section::Main) {
-        section_ = Section::Main;
+        section_ = section_ == Section::Wifi || section_ == Section::Computer ? Section::Network : Section::Main;
         refreshLocal();
         return;
     }

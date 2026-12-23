@@ -1,4 +1,4 @@
-idf_component_register(SRCS main.cpp speaker.cpp network.cpp PRIV_REQUIRES fredo_ui nvs_flash esp_timer esp_wifi esp_netif esp_event)
+idf_component_register(SRCS main.cpp speaker.cpp network.cpp hub.cpp PRIV_REQUIRES fredo_ui nvs_flash esp_timer esp_wifi esp_netif esp_event esp-tls tcp_transport)
 # The clock's zone, in POSIX form: run.sh takes it from this computer.
 if(NOT FREDO_TZ)
   set(FREDO_TZ UTC0)

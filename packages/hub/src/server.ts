@@ -1,5 +1,6 @@
 // HTTP API for callers and WebSocket for robots, on top of the Dispatcher.
-// Listens on 127.0.0.1 only: there is no authentication yet.
+// Listens on 127.0.0.1 only: it has no authentication. Paired boards come in
+// through the local network's own server (lan.ts).
 
 import { serveStatic } from '@hono/node-server/serve-static';
 import { serve, type ServerType } from '@hono/node-server';
@@ -8,9 +9,11 @@ import {
   MESSAGES, ModuleInput, PROTOCOL_VERSION, RobotEvent, type ErrorResult, type InboxItem, type RobotCommand, type StatusState,
 } from '@fredo/protocol';
 import { Hono, type Context } from 'hono';
+import type { WSEvents } from 'hono/ws';
 import { assistant } from './assistant.ts';
 import { Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './dispatcher.ts';
 import { ConflictError, Inbox } from './inbox.ts';
+import { cleanCode, Lan, LocalNetworkError, type LanOptions } from './lan.ts';
 import { buildView, LiveModules, pendingView, type BuildView } from './live.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
 import { StatusBoard } from './status.ts';
@@ -43,6 +46,8 @@ export interface HubOptions {
    * at start and every 15 minutes (true: from Open-Meteo). Default: off.
    */
   live?: boolean | BuildView;
+  /** Lets paired boards connect from the local network. Default: off. */
+  lan?: LanOptions;
 }
 
 export interface RobotInfo {
@@ -58,6 +63,7 @@ export interface Hub {
   readonly modules: ModuleStore;
   readonly status: StatusBoard;
   readonly inbox: Inbox;
+  readonly lan: Lan | undefined;
   close(): Promise<void>;
 }
 
@@ -232,59 +238,58 @@ export function createApp(
     await next();
   });
 
-  app.get(
-    '/ws',
-    upgradeWebSocket(() => {
-      let link: RobotLink | null = null;
-      return {
-        onOpen(_event, ws) {
-          sockets.add(ws);
-        },
-        onMessage(event, ws) {
-          let data: unknown;
-          try {
-            data = JSON.parse(String(event.data));
-          } catch {
-            return;
-          }
-          const parsed = RobotEvent.safeParse(data);
-          if (!parsed.success) return;
-          const msg = parsed.data;
-          if (msg.type === 'hello') {
-            if (link) return;
-            const self: RobotLink = { send: (cmd: RobotCommand) => ws.send(JSON.stringify(cmd)) };
-            link = self;
-            robots.set(self, {
-              kind: msg.robot.kind,
-              ...(msg.robot.name !== undefined && { name: msg.robot.name }),
-              connectedAt: new Date().toISOString(),
-            });
-            dispatcher.addRobot(self);
-            void modulesCommand().then(cmd => {
-              if (link === self) self.send(cmd);
-            });
-            self.send(statusCommand(status.state));
-            self.send(inboxCommand(inbox.list()));
-          } else if (link && msg.type === 'seen') {
-            status.seen();
-          } else if (link && msg.type === 'answer') {
-            inbox.answer(msg.id, msg.approved, msg.choice);
-          } else if (link && msg.type === 'dismiss') {
-            inbox.dismiss(msg.id);
-          } else if (link && msg.type === 'priority') {
-            inbox.setPriority(msg.source, msg.on);
-          }
-        },
-        onClose(_event, ws) {
-          sockets.delete(ws);
-          if (!link) return;
-          dispatcher.removeRobot(link);
-          robots.delete(link);
-          link = null;
-        },
-      };
-    }),
-  );
+  /** One robot's conversation, here or on the local network (lan.ts). */
+  const robotSocket = (): WSEvents => {
+    let link: RobotLink | null = null;
+    return {
+      onOpen(_event, ws) {
+        sockets.add(ws);
+      },
+      onMessage(event, ws) {
+        let data: unknown;
+        try {
+          data = JSON.parse(String(event.data));
+        } catch {
+          return;
+        }
+        const parsed = RobotEvent.safeParse(data);
+        if (!parsed.success) return;
+        const msg = parsed.data;
+        if (msg.type === 'hello') {
+          if (link) return;
+          const self: RobotLink = { send: (cmd: RobotCommand) => ws.send(JSON.stringify(cmd)) };
+          link = self;
+          robots.set(self, {
+            kind: msg.robot.kind,
+            ...(msg.robot.name !== undefined && { name: msg.robot.name }),
+            connectedAt: new Date().toISOString(),
+          });
+          dispatcher.addRobot(self);
+          void modulesCommand().then(cmd => {
+            if (link === self) self.send(cmd);
+          });
+          self.send(statusCommand(status.state));
+          self.send(inboxCommand(inbox.list()));
+        } else if (link && msg.type === 'seen') {
+          status.seen();
+        } else if (link && msg.type === 'answer') {
+          inbox.answer(msg.id, msg.approved, msg.choice);
+        } else if (link && msg.type === 'dismiss') {
+          inbox.dismiss(msg.id);
+        } else if (link && msg.type === 'priority') {
+          inbox.setPriority(msg.source, msg.on);
+        }
+      },
+      onClose(_event, ws) {
+        sockets.delete(ws);
+        if (!link) return;
+        dispatcher.removeRobot(link);
+        robots.delete(link);
+        link = null;
+      },
+    };
+  };
+  app.get('/ws', upgradeWebSocket(robotSocket));
 
   /** Close every robot socket (on shutdown, so the server can stop). */
   const closeSockets = () => {
@@ -292,7 +297,7 @@ export function createApp(
     sockets.clear();
   };
 
-  return { app, injectWebSocket, closeSockets, live };
+  return { app, injectWebSocket, closeSockets, live, robotSocket };
 }
 
 let inboxSeq = 0;
@@ -318,9 +323,28 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   });
   const host = opts.host ?? DEFAULT_HOST;
   const liveBuild = opts.live === true ? buildView : opts.live || undefined;
-  const { app, injectWebSocket, closeSockets, live } =
+  const { app, injectWebSocket, closeSockets, live, robotSocket } =
     createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST, liveBuild);
   live?.start();
+  const lan = opts.lan && new Lan(robotSocket, opts.lan);
+  if (lan) {
+    // Answers once the robot that shows the code is connected.
+    app.post('/pair', async c => {
+      const body = await readJson(c) as { code?: unknown } | undefined;
+      const code = typeof body?.code === 'string' ? cleanCode(body.code) : '';
+      if (code.length !== 10) return c.json({ error: 'invalid' }, 400);
+      let id: string | null;
+      try {
+        id = await lan.pair(code);
+      } catch (err) {
+        if (err instanceof LocalNetworkError) return c.json({ error: 'local_network' }, 503);
+        throw err;
+      }
+      return id ? c.json({ id }) : c.json({ error: 'timeout' }, 408);
+    });
+    app.delete('/pair', c => c.json({ forgotten: lan.forget() }));
+    lan.start().catch(err => console.error(`Fredo no pudo abrir la red local: ${err.message}`));
+  }
   return new Promise(resolve => {
     let server: ServerType;
     server = serve({ fetch: app.fetch, port: opts.port ?? DEFAULT_PORT, hostname: host }, info => {
@@ -332,12 +356,14 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
         modules,
         status,
         inbox,
+        lan,
         close: () =>
           new Promise<void>(done => {
             inbox.close();
             status.close();
             live?.close();
             closeSockets();
+            lan?.close();
             if ('closeAllConnections' in server) server.closeAllConnections();
             server.close(() => done());
           }),

@@ -1,4 +1,6 @@
 #include "network.hpp"
+#include "hub.hpp"
+#include "mdns.h"
 #include "bsp/esp-bsp.h"
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
@@ -45,10 +47,15 @@ static void changed(WifiEvent event, const std::string &data) {
     case WifiEvent::Connected:
         ESP_LOGI(TAG, "connected");
         show(Ui::Wifi::Connected, data);
+        hub::online(true);
         if (!timed) timed = esp_netif_sntp_start() == ESP_OK;
         break;
-    case WifiEvent::Disconnected: show(Ui::Wifi::Connecting); break;
+    case WifiEvent::Disconnected:
+        hub::online(false);
+        show(Ui::Wifi::Connecting);
+        break;
     case WifiEvent::ConfigModeEnter: {
+        hub::online(false);
         const auto key = closeSetupNetwork();
         show(Ui::Wifi::Setup, WifiManager::GetInstance().GetApSsid(), key);
         break;
@@ -85,6 +92,7 @@ static void run(void *) {
     clock.start = false;
     clock.sync_cb = [](timeval *) { ESP_LOGI(TAG, "clock set"); };
     ESP_ERROR_CHECK(esp_netif_sntp_init(&clock));
+    ESP_ERROR_CHECK(mdns_init());
     // The page ends the setup, unless the phone lost it when the channel moved.
     ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
         [](void *, esp_event_base_t, int32_t, void *) { order(Command::Saved); }, nullptr, nullptr));

@@ -73,6 +73,32 @@ export async function status(env: Env & { url?: string }): Promise<Report> {
   return report;
 }
 
+/** Lets the board that shows this code connect from the local network. */
+export async function pair(code: string | undefined, log = console.log): Promise<boolean> {
+  if (!code) {
+    log('Uso: fredo pair <código>. Fredo lo muestra en Configuración → Conexión → Computadora.');
+    return false;
+  }
+  log('Buscando a Fredo en tu red…');
+  const res = await fetch(`${hubUrl()}/pair`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }),
+  }).catch(() => null);
+  if (res?.ok) log('✓ Fredo quedó emparejado. De ahora en más se conecta solo.');
+  else if (!res) log('✗ El hub está apagado. Inicialo con: fredo');
+  else if (res.status === 400) log('✗ El código tiene 10 letras y números. Fijate en la pantalla de Fredo.');
+  else if (res.status === 408) log('✗ Fredo no apareció. Revisá el código y que los dos estén en la misma red Wi-Fi.');
+  else if (res.status === 503) {
+    log('✗ Esta computadora no deja que el hub use la red local.');
+    log('  En Mac: Ajustes del Sistema → Privacidad y seguridad → Red local → activá la app de tu terminal. Después reiniciá fredo.');
+  } else log('✗ El hub que está corriendo es de una versión anterior. Reinicialo.');
+  return !!res?.ok;
+}
+
+export async function unpair(log = console.log): Promise<void> {
+  const res = await fetch(`${hubUrl()}/pair`, { method: 'DELETE' }).catch(() => null);
+  log(res?.ok ? '✓ Olvidé a los Fredo emparejados.' : '✗ El hub está apagado. Inicialo con: fredo');
+}
+
 export function hubUrl(): string {
   return process.env.FREDO_URL ?? `http://${process.env.FREDO_HOST ?? '127.0.0.1'}:${process.env.FREDO_PORT ?? '7777'}`;
 }
@@ -135,6 +161,7 @@ export async function start(env: Env & { simulator?: boolean; browser?: boolean 
       modules: new FileModuleStore(),
       inboxFile: join(fredoHome(), 'inbox.json'),
       live: true,
+      lan: { file: join(fredoHome(), 'robots.json') },
     });
     close = () => hub.close();
     log(`Hub de Fredo en ${hub.url}`);

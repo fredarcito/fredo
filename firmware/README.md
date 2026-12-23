@@ -184,11 +184,19 @@ On the board, Settings > Character picks the resting color among the emotions'
 tones (`palettes.json`) and eyes-only mode. Emotions with their own color keep it.
 
 `main/network.cpp` joins the Wi-Fi and sets the clock from `pool.ntp.org`, with
-`78/esp-wifi-connect` (the component XiaoZhi uses). Settings > Wi-Fi shows a QR
+`78/esp-wifi-connect` (the component XiaoZhi uses). Settings > Connection > Wi-Fi shows a QR
 code for Fredo's own network, closed with a new WPA2 key each time; its page, at
 192.168.4.1, asks for the home network. It opens by itself the first time only.
-`run.sh` takes the time zone from the computer that builds. The board does not
-talk to the hub yet. The microphones, sensors and OTA are also pending.
+`run.sh` takes the time zone from the computer that builds.
+
+`main/hub.cpp` links the board to the hub, with the same messages as the other
+hosts. Start `fredo` on the computer, open Settings > Connection > Computer on
+the board and type there what it shows: `fredo pair abcde-fgh23`. That happens
+once: the hub hands over a random key, and from then on the board finds the
+computer by itself (mDNS, `_fredo._tcp`) and reconnects. The connection is
+WebSocket over TLS with that shared key (ECDHE-PSK), so it is encrypted and only
+paired boards get in. On a Mac, the terminal's app needs the Local Network
+permission. The microphones, sensors and OTA are also pending.
 
 The shared menu includes Calendar, Clock, Timer, Settings and Pomodoro.
 Saved modules appear before them. Clock and Calendar use the host's local time.

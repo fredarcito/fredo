@@ -104,6 +104,11 @@ class Ui {
     // In Setup, `name` is Fredo's own network and `key` its password.
     void setWifi(Wifi state, const char *name = "", const char *key = "");
     void openWifi();
+    // The computer with the hub. Pairing: `text` is the code to type there;
+    // otherwise, the computer's name. onHub: open or drop a pairing.
+    enum class Hub { Unpaired, Pairing, Connecting, Connected };
+    void setHub(Hub state, const char *text = "");
+    void (*onHub)(bool pairing) = nullptr;
     // true starts the setup; false leaves it.
     void (*onWifi)(bool setup) = nullptr;
     View::Callback onSetting = nullptr;
@@ -138,11 +143,13 @@ class Ui {
     Countdown timer_{300000}, pomodoro_{1500000};
     int phase_ = 0; // even phases focus, odd phases rest
     bool refresh_ = false;
-    enum class Section { Main, Character, Screen, Sound, Wifi };
+    enum class Section { Main, Character, Screen, Sound, Network, Wifi, Computer };
     Section section_ = Section::Main;
     Wifi wifi_ = Wifi::Off;
     bool setup_ = false; // a setup is under way: greet the new network
     std::string wifiName_, wifiKey_;
+    Hub hub_ = Hub::Unpaired;
+    std::string hubText_;
     lv_obj_t *canvas_ = nullptr;
 #ifdef FREDO_FLOATING
     Pixel *buffer_ = nullptr;
