@@ -91,6 +91,8 @@ class Ui {
     static int appCount();
     uint32_t timerRemaining(bool pomodoro = false) const { return pomodoro ? pomodoro_.remaining : timer_.remaining; }
     bool eyesOnly = false;
+    /// The pet can connect agents itself. Not when the desktop app opened it.
+    bool agentSetup = true;
     int restSize = 140, restOpacity = 100;
     // Fredo owns the screen, speaker and network (the board): Settings has a
     // section for each. Elsewhere they belong to the computer.

@@ -151,14 +151,19 @@ fn agent(timeout: Duration) -> ureq::Agent {
         .into()
 }
 
-/// How many robots the hub on the port has, if there is a hub.
+/// How many boards the hub on the port has, if there is a hub. The pet does not count.
 fn health() -> Option<u32> {
     #[derive(Deserialize)]
-    struct Health {
-        robots: u32,
+    struct Robot {
+        kind: String,
     }
-    let mut res = agent(QUICK).get(url("/health")).call().ok()?;
-    res.body_mut().read_json::<Health>().ok().map(|h| h.robots)
+    #[derive(Deserialize)]
+    struct Robots {
+        robots: Vec<Robot>,
+    }
+    let mut res = agent(QUICK).get(url("/robots")).call().ok()?;
+    let all = res.body_mut().read_json::<Robots>().ok()?.robots;
+    Some(all.iter().filter(|r| r.kind == "device").count() as u32)
 }
 
 fn get(path: &str) -> Option<Value> {
@@ -175,13 +180,12 @@ pub fn pair(code: &str) -> Result<(), String> {
 }
 
 /// What the window shows. Nothing from a hub that is not ours.
-#[derive(Serialize)]
 pub struct View {
-    hub: State,
-    robots: Value,
+    pub hub: State,
+    pub robots: Value,
     /// macOS does not let the hub use the network.
-    blocked: bool,
-    items: Value,
+    pub blocked: bool,
+    pub items: Value,
 }
 
 impl Hub {
@@ -219,6 +223,11 @@ impl Hub {
 
     pub fn forget(&self, id: &str) -> Result<(), String> {
         done(agent(QUICK).delete(url(&format!("/pair/{}", escape(id)))).call())
+    }
+
+    /// For the pet, which may answer too.
+    pub fn key(&self) -> &str {
+        &self.key
     }
 
     pub fn ours(&self) -> bool {

@@ -47,6 +47,8 @@ h2 { font-size:22px; line-height:1.25; }
 .sw[aria-checked=true] { background:var(--aqua); }
 .sw[aria-checked=true]::after { transform:translateX(18px); background:var(--on); }
 
+input[type=range] { width:220px; flex:none; accent-color:var(--aqua); }
+
 .note { margin-top:22px; padding:16px 18px; border-radius:14px; background:#3a2a10; }
 .note p { color:#ffe2b0; font-size:15px; margin-top:2px; }
 .note .btn { margin-top:12px; background:#5a431b; } .note .btn:hover { background:#6d5223; }

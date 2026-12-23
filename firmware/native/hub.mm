@@ -7,6 +7,11 @@ namespace hub {
 static std::mutex lock;
 static std::deque<std::string> pending;
 static NSURLSessionWebSocketTask *active;
+static NSString *authorization;
+
+void setKey(const std::string &key) {
+    authorization = [@"Bearer " stringByAppendingString:@(key.c_str())];
+}
 
 void send(const std::string &json) {
     @autoreleasepool {
@@ -50,7 +55,9 @@ void connect() {
     @autoreleasepool {
         const char *port = std::getenv("FREDO_PORT");
         NSString *url = [NSString stringWithFormat:@"ws://127.0.0.1:%d/ws", port ? atoi(port) : 7777];
-        auto socket = [NSURLSession.sharedSession webSocketTaskWithURL:[NSURL URLWithString:url]];
+        auto request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+        if (authorization) [request setValue:authorization forHTTPHeaderField:@"Authorization"];
+        auto socket = [NSURLSession.sharedSession webSocketTaskWithRequest:request];
         socket.maximumMessageSize = 2 * 1024 * 1024;
         {
             std::lock_guard<std::mutex> guard(lock);

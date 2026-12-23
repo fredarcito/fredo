@@ -1,4 +1,4 @@
-// The window: Robot, Buzón and General, from design/fredo-app.html.
+// The window: Robot, Mascota, Buzón and General, from design/fredo-app.html.
 // Agents write what is in the mailbox, so everything goes in as text, never as
 // HTML: a card must not be able to draw a button here.
 
@@ -9,10 +9,13 @@ const SETTLE_MS = 600;
 
 const ICON = {
   robot: '<rect x="4" y="5" width="16" height="14" rx="6"/><path d="M9.5 11v2M14.5 11v2"/>',
+  pet: '<rect x="6" y="3.5" width="12" height="11.5" rx="5"/><path d="M10 8.5V10M14 8.5V10M8.5 19.5h7"/>',
   inbox: '<path d="M4 13l2.5-7h11L20 13v5H4zM4 13h4.5l1.5 2.5h4l1.5-2.5H20"/>',
   general: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 };
-const NAMES = { robot: 'Robot', inbox: 'Buzón', general: 'General' };
+const NAMES = { robot: 'Robot', pet: 'Mascota', inbox: 'Buzón', general: 'General' };
+/** The pet's own sizes (firmware/native/pet.mm): 80 there is 60 points. */
+const SIZES = [[80, 'Mini'], [100, 'Pequeño'], [120, 'Medio'], [140, 'Normal'], [160, 'Grande'], [180, 'Extra']];
 const FAILED = {
   invalid: 'El código tiene 10 letras y números.',
   timeout: 'No lo encontré. Revisá el código y que los dos estén en la misma red Wi-Fi.',
@@ -21,9 +24,9 @@ const FAILED = {
 };
 
 const s = {
-  tab: 'robot', view: { hub: { kind: 'starting' }, robots: [], blocked: false, items: [] },
+  tab: 'robot', view: { hub: { kind: 'starting' }, robots: [], blocked: false, items: [], pet: { available: false, shown: false, settings: null } },
   pairing: false, code: '', busy: false, blocked: false, msg: '', bad: false, sent: false,
-  version: '', login: false, movedAt: 0,
+  version: '', login: false, movedAt: 0, dragging: false,
 };
 
 /** An element. Strings become text. */
@@ -47,6 +50,7 @@ function icon(name) {
 }
 /** `key` keeps the focus on the same button when the window is drawn again. */
 const btn = (key, text, onclick, more = {}) => h('button', { class: 'btn', type: 'button', 'data-key': key, onclick, ...more }, text);
+const flip = (key, label, on, onclick) => h('button', { class: 'sw', type: 'button', role: 'switch', 'aria-checked': String(on), 'aria-label': label, 'data-key': key, onclick });
 const row = (title, text, action) => h('div', { class: 'row' }, h('div', {}, h('h3', {}, title), text && h('p', {}, text)), action ?? '');
 
 /** The robot in use: the connected one, or else the last one paired. */
@@ -89,6 +93,21 @@ const TABS = {
       robot && h('div', { class: 'rows' },
         row('Usar otro robot', 'El actual sigue emparejado.', btn('pair', 'Emparejar', start)),
         row('Olvidar este robot', 'Para volver a usarlo vas a necesitar un código nuevo.', btn('forget', 'Olvidar', () => act('forget', { id: robot.id })))),
+      ready && !robot && s.view.pet.available && h('div', { class: 'rows' }, petRow()),
+    ];
+  },
+  pet() {
+    const { shown, settings } = s.view.pet;
+    return [
+      h('h2', {}, 'Mascota'),
+      h('p', { class: 'sub' }, 'También te deja responder cuando el robot está apagado.'),
+      s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
+      h('div', { class: 'rows' }, petRow(), ...(shown && settings ? [
+        slider('size', 'Tamaño en reposo', 0, SIZES.length - 1, 1, Math.max(0, SIZES.findIndex(([size]) => size === settings.size)),
+          n => `${SIZES[n][1]} · ${SIZES[n][0] * 0.75} pt`, n => SIZES[n][0]),
+        slider('opacity', 'Opacidad en reposo', 20, 100, 10, settings.opacity, n => `${n} %`, n => n),
+        row('Solo ojos', 'Sin la cabeza alrededor.', flip('eyes', 'Solo ojos', settings.eyes, () => act('change_pet', { settings: { eyes: !settings.eyes } }))),
+      ] : [])),
     ];
   },
   inbox() {
@@ -109,11 +128,30 @@ const TABS = {
     h('h2', {}, 'General'),
     h('div', { class: 'rows' },
       row('Abrir al prender la computadora', 'Fredo queda en la barra de menú, sin abrir esta ventana.',
-        h('button', { class: 'sw', type: 'button', role: 'switch', 'aria-checked': String(s.login), 'aria-label': 'Abrir al prender la computadora', 'data-key': 'login', onclick: login })),
+        flip('login', 'Abrir al prender la computadora', s.login, login)),
       row(`Versión ${s.version}`)),
     s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
   ],
 };
+
+const petRow = () => row('Mostrar la mascota', 'El mismo Fredo, flotando en tu pantalla.',
+  flip('pet', 'Mostrar la mascota', s.view.pet.shown, () => act('show_pet', { on: !s.view.pet.shown })));
+
+/** Changes the pet while it moves. The window is not drawn again until it is let go. */
+function slider(key, title, min, max, step, value, words, send) {
+  const said = h('p', {}, words(value));
+  const change = e => {
+    said.textContent = words(+e.target.value);
+    e.target.setAttribute('aria-valuetext', words(+e.target.value));
+    invoke('change_pet', { settings: { [key]: send(+e.target.value) } }).catch(() => {});
+  };
+  return h('div', { class: 'row' }, h('div', {}, h('h3', {}, title), said),
+    h('input', { type: 'range', 'data-key': key, 'aria-label': title, 'aria-valuetext': words(value), min, max, step, value,
+      onpointerdown: () => { s.dragging = true; }, oninput: change }));
+}
+const letGo = () => { s.dragging = false; };
+addEventListener('pointerup', letGo);
+addEventListener('pointercancel', letGo);
 
 function question(i) {
   const reply = (approved, choice) => () => settled() && act('answer', { id: i.id, approved, choice });
@@ -150,7 +188,7 @@ function draw() {
   const main = document.getElementById('view');
   const top = main.scrollTop;
   const count = s.view.items.length;
-  document.getElementById('nav').replaceChildren(...Object.keys(NAMES).map(tab =>
+  document.getElementById('nav').replaceChildren(...Object.keys(NAMES).filter(tab => tab !== 'pet' || s.view.pet.available).map(tab =>
     h('button', { type: 'button', 'data-key': `tab ${tab}`, 'aria-current': s.tab === tab && 'page', onclick: () => open(tab) },
       icon(tab), NAMES[tab], tab === 'inbox' && count > 0 && h('b', {}, String(count)))));
   main.replaceChildren(...TABS[s.tab]().flat().filter(Boolean));
@@ -183,6 +221,7 @@ async function look() {
   if (connected) s.blocked = false;
   else s.sent = false;
   const print = JSON.stringify([view, s.tab === 'inbox' && Math.floor(Date.now() / 60_000)]);
+  if (s.dragging) return;
   s.view = view;
   if (print === drawn) return;
   drawn = print;

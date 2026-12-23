@@ -1,5 +1,7 @@
 // What the app carries inside: the official Node, pinned, and the same hub
-// that npm gets (packages/cli/dist). Tauri takes both from src-tauri/build.
+// that npm gets (packages/cli/dist); on a Mac, also the pet. Tauri takes them
+// from src-tauri/build. The pet stays out of Contents/MacOS: there, macOS would
+// take it for the app itself.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -46,3 +48,9 @@ for (const path of ['packages', 'chunks', 'package.json', 'LICENSE', 'THIRD_PART
   await cp(join(root, 'packages/cli/dist', path), join(hub, path), { recursive: true });
 }
 await cp(join(build, name, 'LICENSE'), join(hub, 'NODE_LICENSE'));
+
+if (process.platform === 'darwin') {
+  execFileSync('sh', [join(root, 'firmware/native/run.sh'), '--pack-pet'], { stdio: 'inherit' });
+  await mkdir(join(build, 'pet'), { recursive: true });
+  await cp(join(root, 'packages/pet-darwin/bin/fredo_pet'), join(build, 'pet/fredo_pet'));
+}

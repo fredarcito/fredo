@@ -1104,7 +1104,7 @@ static void testPet(bool capture) {
 int main(int argc, char **argv) {
 #ifdef FREDO_FLOATING
     if (argc > 1 && !strcmp(argv[1], "--test-pet-placement"))
-        return testPetPlacement();
+        return testPetPlacement(ui);
     init();
     if (argc > 1 && (!strcmp(argv[1], "--test-pet") || !strcmp(argv[1], "--capture-pet"))) {
         testPet(!strcmp(argv[1], "--capture-pet"));

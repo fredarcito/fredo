@@ -123,11 +123,15 @@ El mismo hub con instalador, para personas que no son desarrolladoras.
 3. Configuración inicial: encuentra a Fredo por Bluetooth y le pasa el Wi-Fi.
 4. Un interruptor por cada agente instalado (Claude Desktop, ChatGPT, Cursor, Claude Code) que escribe su configuración. Revisar las extensiones de Claude Desktop que se instalan con un clic.
 5. Voz a texto local y gratis (por ejemplo, whisper.cpp). Notificaciones de la PC en Windows.
-6. Sin robot, el simulador en una ventana. **Prototipo nativo en macOS** disponible con `npm run pet`. La mascota flotante adapta su cuerpo al contenido y comparte la UI C++/LVGL con el ESP32-S3. Para validar la pantalla circular se usa `npm run native`. Ya viaja por npm (`@usefredo/pet-darwin`, ver D1). Falta distribuirla con el instalador, firmada con Developer ID y notarizada.
+6. Sin robot, el simulador en una ventana. **Prototipo nativo en macOS** disponible con `npm run pet`. La mascota flotante adapta su cuerpo al contenido y comparte la UI C++/LVGL con el ESP32-S3. Para validar la pantalla circular se usa `npm run native`. Ya viaja por npm (`@usefredo/pet-darwin`, ver D1) y adentro de la app. Falta firmarla con Developer ID y notarizarla.
 
-**Estado (23 de diciembre de 2026):** en marcha, en `packages/desktop`. `npm run desktop` compila la app y la abre. Ya tiene el ícono en la barra, el hub adentro con su propio Node y la ventana con Robot, Buzón y General. En el Buzón también se responden las preguntas, con el texto completo.
+**Estado (23 de diciembre de 2026):** en marcha, en `packages/desktop`. `npm run desktop` compila la app y la abre. Ya tiene el ícono en la barra, el hub adentro con su propio Node y la ventana con Robot, Mascota, Buzón y General. En el Buzón también se responden las preguntas, con el texto completo.
 
-Falta del punto 1: la primera vez (cuatro pasos) y el menú de la barra según el diseño. La fila de la mascota aparece cuando la app sepa abrirla. Con varios robots emparejados, la ventana muestra solo uno (el conectado o el último): falta diseñar la lista.
+Falta del punto 1: la primera vez (cuatro pasos) y el menú de la barra según el diseño.
+
+La mascota va adentro de la app (`Resources/pet`, el mismo binario que npm): se enciende y se configura en su sección, arranca y se cierra con la app, y puede responder. Sus ajustes y su lugar en la pantalla los guarda ella. "Conectar agentes" está oculto ahí hasta que exista la sección Agentes. El paquete de npm sigue para quien usa la terminal.
+
+Con varios robots emparejados, la ventana muestra solo uno (el conectado o el último): falta diseñar la lista.
 
 Permiso de Red local, con firma ad-hoc en macOS 26.6:
 - Sigue después de recompilar: el hub de la app llega a la red y la placa vuelve sola.
@@ -147,7 +151,7 @@ El hub ya tiene lo que pide este diseño:
 - Responder, marcar como leída y priorizar por HTTP (`packages/hub/src/person.ts`). Se puede aprobar un permiso desde la computadora, con una clave que la app crea al abrirse y le pasa solo a su hub por stdin. Demo: `npm run demo:person`.
 - Listar los robots emparejados (`GET /pair`) y olvidar uno solo (`DELETE /pair/<id>`).
 
-Con la clave, un robot local que no la tiene (el del navegador, la mascota) muestra las preguntas pero no responde: el hub ignora lo que se toque ahí. La placa emparejada sigue igual, y un hub sin clave (el de la terminal) también. Falta que la app abra la mascota y le pase la clave.
+Con la clave, un robot local que no la tiene (el del navegador, la mascota de la terminal) muestra las preguntas pero no responde: el hub ignora lo que se toque ahí. La placa emparejada sigue igual, y un hub sin clave (el de la terminal) también. La mascota que abre la app recibe la clave por stdin.
 
 ### Paso D3 — App móvil
 1. Configuración por Bluetooth desde el teléfono, y Fredo funciona sin la compu.

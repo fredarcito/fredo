@@ -42,3 +42,4 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/gallery.hpp" CONTENT "${galler
 target_include_directories(fredo PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_include_directories(fredo_pet PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 add_test(NAME floating COMMAND fredo_pet --test-pet)
+add_test(NAME placement COMMAND fredo_pet --test-pet-placement)

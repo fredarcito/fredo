@@ -4,6 +4,8 @@
 #include "raster.hpp"
 #include "hub.hpp"
 #include "robot.hpp"
+#include <iostream>
+#include <thread>
 
 namespace {
 constexpr int side = fredo::Ui::size;
@@ -131,6 +133,40 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     ui->restOpacity = opacity;
     animatedSize = {float(restSize)};
     animatedOpacity = {float(opacity)};
+}
+
+// The desktop app shows the same settings: one line of JSON for each change.
+- (void)report {
+    if (ui->agentSetup) return;
+    printf("{\"size\":%ld,\"opacity\":%ld,\"eyes\":%s}\n", (long)restSize, (long)opacity, ui->eyesOnly ? "true" : "false");
+    fflush(stdout);
+}
+- (void)saveSettings {
+    ui->restSize = restSize;
+    ui->restOpacity = opacity;
+    [preferences setInteger:restSize forKey:@"RestSize"];
+    [preferences setInteger:opacity forKey:@"RestOpacity"];
+    [preferences setBool:ui->eyesOnly forKey:@"EyesOnly"];
+    [self report];
+}
+// From the app, in the same form. Only the values the menu offers.
+- (void)change:(NSDictionary *)settings {
+    NSNumber *size = settings[@"size"], *light = settings[@"opacity"], *eyes = settings[@"eyes"];
+    if ([size isKindOfClass:NSNumber.class] && std::find(std::begin(sizes), std::end(sizes), size.integerValue) != std::end(sizes))
+        restSize = size.integerValue;
+    if ([light isKindOfClass:NSNumber.class] && std::find(std::begin(opacities), std::end(opacities), light.integerValue) != std::end(opacities))
+        opacity = light.integerValue;
+    if ([eyes isKindOfClass:NSNumber.class])
+        ui->eyesOnly = eyes.boolValue;
+    [self saveSettings];
+}
+// Where the person left it, unless that screen is gone.
+- (void)restorePlace {
+    NSString *saved = [preferences stringForKey:@"Place"];
+    if (!saved) return;
+    const NSPoint point = NSPointFromString(saved);
+    for (NSScreen *s in NSScreen.screens)
+        if (NSPointInRect(point, s.frame)) anchor = point;
 }
 
 - (void)applyAppearance:(float)dt {
@@ -417,8 +453,10 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
         ui->pointerUp(p.x, p.y);
         return;
     }
-    if (moved)
+    if (moved) {
+        [preferences setObject:NSStringFromPoint(anchor) forKey:@"Place"];
         return;
+    }
     if (ui->screen() == fredo::Ui::Screen::Face) {
         if (event.clickCount == 2)
             ui->action(fredo::Ui::Action::Menu);
@@ -464,12 +502,12 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     [NSApp terminate:nil];
 }
 - (void)setRestSize:(NSMenuItem *)item {
-    ui->restSize = restSize = item.tag;
-    [preferences setInteger:restSize forKey:@"RestSize"];
+    restSize = item.tag;
+    [self saveSettings];
 }
 - (void)setRestOpacity:(NSMenuItem *)item {
-    ui->restOpacity = opacity = item.tag;
-    [preferences setInteger:opacity forKey:@"RestOpacity"];
+    opacity = item.tag;
+    [self saveSettings];
 }
 - (NSMenu *)settingsMenu {
     NSMenu *settings = [[NSMenu alloc] initWithTitle:@"Configuración"];
@@ -494,7 +532,8 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     for (NSInteger value : opacities)
         choice(opacityMenu, [NSString stringWithFormat:@"%ld %%", (long)value],
                @selector(setRestOpacity:), value, opacity);
-    [settings addItemWithTitle:@"Conectar agentes…" action:@selector(connectAgents) keyEquivalent:@""].target = self;
+    if (ui->agentSetup)
+        [settings addItemWithTitle:@"Conectar agentes…" action:@selector(connectAgents) keyEquivalent:@""].target = self;
     [settings addItemWithTitle:@"Inteligencia artificial" action:nullptr keyEquivalent:@""].submenu = [self agentMenu];
     return settings;
 }
@@ -543,13 +582,14 @@ static FredoPetPanel *makePetPanel() {
 }
 
 // Exercise actual AppKit placement without showing another pet or contacting the hub.
-int testPetPlacement() {
+int testPetPlacement(fredo::Ui &ui) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         const NSRect area = NSScreen.mainScreen.visibleFrame;
         auto panel = makePetPanel();
         auto surface = [[FredoPetView alloc] initWithFrame:panel.contentView.bounds];
         panel.contentView = surface;
+        surface->ui = &ui;
         surface->anchor = NSMakePoint(NSMidX(area), NSMaxY(area));
         NSString *suite = [@"com.usefredo.test." stringByAppendingString:NSUUID.UUID.UUIDString];
         NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -570,6 +610,12 @@ int testPetPlacement() {
         [surface loadSettings:[[NSUserDefaults alloc] initWithSuiteName:suite]];
         [defaults removePersistentDomainForName:suite];
         if (surface->restSize != 80 || surface->opacity != 60) return 1;
+        // What the app sends: only offered values, and the rest stays.
+        [surface change:@{@"size": @81, @"opacity": @"x", @"eyes": @YES}];
+        if (surface->restSize != 80 || surface->opacity != 60 || !surface->ui->eyesOnly) return 1;
+        [surface change:@{@"size": @120, @"eyes": @NO}];
+        if (surface->restSize != 120 || surface->ui->eyesOnly) return 1;
+        [surface change:@{@"size": @80}];
         for (float height : {140.f, 254.f, 394.f, 140.f}) {
             shape.open.value = height == 140 ? 0 : 1;
             [surface applyAppearance:0];
@@ -593,6 +639,14 @@ int runPet(fredo::Ui &ui, const fredo::Ui::Pixel *rgb, bool (*render)(uint32_t))
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         ui.setAdaptive(&shape);
+        // The desktop app writes its key on our stdin, then settings, and holds it
+        // open: when the app goes, however it goes, so does the pet.
+        ui.agentSetup = !std::getenv("FREDO_APP");
+        if (!ui.agentSetup) {
+            std::string key;
+            if (!std::getline(std::cin, key)) return 0;
+            hub::setKey(key);
+        }
         fredo::Robot robot(ui, hub::send);
         hub::connect();
         auto panel = makePetPanel();
@@ -618,16 +672,16 @@ int runPet(fredo::Ui &ui, const fredo::Ui::Pixel *rgb, bool (*render)(uint32_t))
         ui.onSetting = [](const char *key, int index, double value, void *ctx) {
             FredoPetView *view = (__bridge FredoPetView *)ctx;
             if (!strcmp(key,"size")) {
-                view->ui->restSize = view->restSize = lround(value / unit);
-                [view->preferences setInteger:view->restSize forKey:@"RestSize"];
+                view->restSize = lround(value / unit);
+                [view saveSettings];
             } else if (!strcmp(key,"opacity")) {
-                view->ui->restOpacity = view->opacity = lround(value);
-                [view->preferences setInteger:view->opacity forKey:@"RestOpacity"];
+                view->opacity = lround(value);
+                [view saveSettings];
             } else if (!strcmp(key,"eyes")) {
-                [view->preferences setBool:value!=0 forKey:@"EyesOnly"];
+                [view saveSettings];
             } else if (!strcmp(key,"settings")) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    if (!index) [view connectAgents];
+                    if (!index && view->ui->agentSetup) [view connectAgents];
                     else [[view agentMenu] popUpMenuPositioningItem:nil atLocation:view.window.mouseLocationOutsideOfEventStream inView:view];
                 });
             }
@@ -655,10 +709,23 @@ int runPet(fredo::Ui &ui, const fredo::Ui::Pixel *rgb, bool (*render)(uint32_t))
         auto area = NSScreen.mainScreen.visibleFrame;
         CGFloat inset = surface->restSize * unit / 2 + margin;
         surface->anchor = NSMakePoint(NSMaxX(area) - inset, NSMinY(area) + inset);
+        [surface restorePlace];
         [surface tick];
         [panel orderFrontRegardless];
+        if (!ui.agentSetup) {
+            [surface report];
+            std::thread([surface] {
+                for (std::string line; std::getline(std::cin, line);) @autoreleasepool {
+                    NSData *data = [NSData dataWithBytes:line.data() length:line.size()];
+                    id settings = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                    if ([settings isKindOfClass:NSDictionary.class])
+                        dispatch_async(dispatch_get_main_queue(), ^{ [surface change:settings]; });
+                }
+                dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+            }).detach();
+        }
         NSArray *args = NSProcessInfo.processInfo.arguments;
-        if (![surface->preferences boolForKey:@"Onboarded"] && ![args containsObject:@"--question"])
+        if (ui.agentSetup && ![surface->preferences boolForKey:@"Onboarded"] && ![args containsObject:@"--question"])
             [surface onboard:@[]];
         else [surface reloadAgents];
         if (args.count == 3 && [args[1] isEqual:@"--question"]) {

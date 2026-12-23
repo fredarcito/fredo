@@ -185,7 +185,7 @@ void Ui::refreshLocal() {
         p.add("opacity","slider",R"("label":"Opacidad · %","min":20,"max":100,"step":10,"value":)" + std::to_string(restOpacity));
         p.add("eyes","toggle",S(R"("label":"Solo ojos","value":)") + (eyesOnly ? "true" : "false"));
 #ifdef FREDO_FLOATING
-        p.add("settings","buttons",R"("items":[{"label":"Agentes"},{"label":"IA favorita"}])");
+        p.add("settings","buttons",agentSetup ? R"("items":[{"label":"Agentes"},{"label":"IA favorita"}])" : R"("items":[{"label":"IA favorita"}])");
 #endif
     }
     local_.load(p.build().c_str(),now_);
