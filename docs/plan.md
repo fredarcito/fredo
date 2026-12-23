@@ -125,7 +125,9 @@ El mismo hub con instalador, para personas que no son desarrolladoras.
 5. Voz a texto local y gratis (por ejemplo, whisper.cpp). Notificaciones de la PC en Windows.
 6. Sin robot, el simulador en una ventana. **Prototipo nativo en macOS** disponible con `npm run pet`. La mascota flotante adapta su cuerpo al contenido y comparte la UI C++/LVGL con el ESP32-S3. Para validar la pantalla circular se usa `npm run native`. Ya viaja por npm (`@usefredo/pet-darwin`, ver D1). Falta distribuirla con el instalador, firmada con Developer ID y notarizada.
 
-**Estado (23 de diciembre de 2026):** en marcha, en `packages/desktop`. `npm run desktop` compila la app y la abre. Ya tiene el ícono en la barra, el hub adentro con su propio Node y una ventana provisional para emparejar.
+**Estado (23 de diciembre de 2026):** en marcha, en `packages/desktop`. `npm run desktop` compila la app y la abre. Ya tiene el ícono en la barra, el hub adentro con su propio Node y la ventana con Robot, Buzón y General. En el Buzón también se responden las preguntas, con el texto completo.
+
+Falta del punto 1: la primera vez (cuatro pasos) y el menú de la barra según el diseño. La fila de la mascota aparece cuando la app sepa abrirla. Con varios robots emparejados, la ventana muestra solo uno (el conectado o el último): falta diseñar la lista.
 
 Permiso de Red local, con firma ad-hoc en macOS 26.6:
 - Sigue después de recompilar: el hub de la app llega a la red y la placa vuelve sola.

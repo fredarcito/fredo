@@ -5,24 +5,79 @@ mod hub;
 
 use std::{sync::Arc, thread, time::Duration};
 
-use hub::{Hub, State};
+use hub::{Hub, State, View};
+use serde_json::{json, Value};
 use tauri::{
     image::Image,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
     AppHandle, Manager, RunEvent, WindowEvent,
 };
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
-#[tauri::command]
-fn state(hub: tauri::State<'_, Arc<Hub>>) -> State {
-    hub.state()
+/// How the system opens Fredo at login: in the menu bar, with no window.
+const BACKGROUND: &str = "--background";
+type HubState<'a> = tauri::State<'a, Arc<Hub>>;
+
+// `async` keeps these off the window's thread: they wait for the hub.
+#[tauri::command(async)]
+fn look(hub: HubState<'_>) -> View {
+    hub.look()
+}
+
+#[tauri::command(async)]
+fn answer(hub: HubState<'_>, id: String, approved: bool, choice: Option<u8>) -> Result<(), String> {
+    let mut body = json!({ "id": id, "approved": approved });
+    if let Some(choice) = choice {
+        body["choice"] = choice.into();
+    }
+    hub.person("answer", body)
+}
+
+#[tauri::command(async)]
+fn read(hub: HubState<'_>, id: String) -> Result<(), String> {
+    hub.person("dismiss", json!({ "id": id }))
+}
+
+#[tauri::command(async)]
+fn greet(hub: HubState<'_>) -> Result<(), String> {
+    hub.greet()
+}
+
+#[tauri::command(async)]
+fn forget(hub: HubState<'_>, id: String) -> Result<(), String> {
+    hub.forget(&id)
+}
+
+#[tauri::command(async)]
+fn settings(app: AppHandle) -> Value {
+    json!({
+        "version": app.package_info().version.to_string(),
+        "login": app.autolaunch().is_enabled().unwrap_or(false),
+    })
+}
+
+#[tauri::command(async)]
+fn open_at_login(app: AppHandle, on: bool) -> Result<(), String> {
+    let login = app.autolaunch();
+    if on { login.enable() } else { login.disable() }.map_err(|e| e.to_string())
+}
+
+/// System Settings, at the list of apps that may use the local network.
+#[tauri::command(async)]
+fn open_network_settings() -> Result<(), String> {
+    std::process::Command::new("/usr/bin/open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")
+        .status()
+        .map(drop)
+        .map_err(|e| e.to_string())
 }
 
 /// Waits up to two minutes for the robot that shows this code.
 #[tauri::command]
-async fn pair(hub: tauri::State<'_, Arc<Hub>>, code: String) -> Result<(), String> {
+async fn pair(hub: HubState<'_>, code: String) -> Result<(), String> {
     // Another program's hub would use that program's network permission.
-    if !matches!(hub.state(), State::On { .. }) {
+    if !hub.ours() {
         return Err("no_hub".into());
     }
     tauri::async_runtime::spawn_blocking(move || hub::pair(&code))
@@ -49,12 +104,16 @@ fn label(state: State) -> String {
 
 fn main() {
     let app = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![state, pair])
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND])))
+        .invoke_handler(tauri::generate_handler![
+            look, pair, answer, read, greet, forget, settings, open_at_login, open_network_settings
+        ])
         .setup(|app| {
             let hub = Arc::new(Hub::new(
                 app.path().resource_dir()?.join("hub"),
                 app.path().app_log_dir()?.join("hub.log"),
-            ));
+            )?);
             app.manage(hub.clone());
 
             let status = MenuItem::with_id(app, "status", label(State::Starting), false, None::<&str>)?;
@@ -77,6 +136,9 @@ fn main() {
                 let _ = status.set_text(label(hub.state()));
                 thread::sleep(Duration::from_secs(1));
             });
+            if !std::env::args().any(|arg| arg == BACKGROUND) {
+                show(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

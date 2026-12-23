@@ -74,7 +74,7 @@ export class Lan {
 
   /** Waits for the robot that shows this code. Its id, or null if none came. */
   async pair(code: string): Promise<string | null> {
-    if (this.opts.announce !== false && !(await reachesNetwork())) throw new LocalNetworkError('local network blocked');
+    if (!(await this.reachesNetwork())) throw new LocalNetworkError('local network blocked');
     this.pending?.done(null);
     await this.open();
     return new Promise(resolve => {
@@ -90,6 +90,11 @@ export class Lan {
       };
       this.pending = pending;
     });
+  }
+
+  /** False when this computer does not let us use its network. */
+  async reachesNetwork(): Promise<boolean> {
+    return this.opts.announce === false || reachesNetwork();
   }
 
   /** Every paired robot, also the ones that are off. */

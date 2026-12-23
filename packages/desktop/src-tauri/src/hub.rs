@@ -11,9 +11,12 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
 /// Between attempts, so a hub that cannot start does not spin.
 const RETRY: Duration = Duration::from_secs(10);
+/// For what the hub answers right away.
+const QUICK: Duration = Duration::from_secs(2);
 /// The hub waits 120 s for the robot.
 const PAIR_TIMEOUT: Duration = Duration::from_secs(130);
 
@@ -37,6 +40,7 @@ fn judge(ours_runs: bool, robots: Option<u32>) -> State {
 }
 
 pub struct Hub {
+    node: PathBuf,
     dir: PathBuf,
     log: PathBuf,
     /// Lets this app answer for the person. Only its own hub gets it.
@@ -52,9 +56,16 @@ struct Inner {
 }
 
 impl Hub {
-    pub fn new(dir: PathBuf, log: PathBuf) -> Self {
+    pub fn new(dir: PathBuf, log: PathBuf) -> io::Result<Self> {
+        // Tauri puts the bundled Node next to the app's own binary.
+        let node = std::env::current_exe()?
+            .with_file_name(if cfg!(windows) { "fredo-hub.exe" } else { "fredo-hub" });
+        Ok(Self::with_node(node, dir, log))
+    }
+
+    fn with_node(node: PathBuf, dir: PathBuf, log: PathBuf) -> Self {
         let inner = Inner { child: None, tried: None, state: State::Starting, stopped: false };
-        Self { dir, log, key: new_key(), inner: Mutex::new(inner) }
+        Self { node, dir, log, key: new_key(), inner: Mutex::new(inner) }
     }
 
     pub fn state(&self) -> State {
@@ -87,10 +98,7 @@ impl Hub {
             fs::create_dir_all(dir)?;
         }
         let log = File::create(&self.log)?;
-        // Tauri puts the bundled Node next to the app's own binary.
-        let node = std::env::current_exe()?
-            .with_file_name(if cfg!(windows) { "fredo-hub.exe" } else { "fredo-hub" });
-        let mut child = Command::new(node)
+        let mut child = Command::new(&self.node)
             .arg(self.dir.join("packages/hub/src/main.js"))
             // The hub leaves when this pipe closes, even if the app crashes.
             .env("FREDO_APP", "1")
@@ -149,16 +157,88 @@ fn health() -> Option<u32> {
     struct Health {
         robots: u32,
     }
-    let mut res = agent(Duration::from_secs(2)).get(url("/health")).call().ok()?;
+    let mut res = agent(QUICK).get(url("/health")).call().ok()?;
     res.body_mut().read_json::<Health>().ok().map(|h| h.robots)
+}
+
+fn get(path: &str) -> Option<Value> {
+    let mut res = agent(QUICK).get(url(path)).call().ok()?;
+    res.status().is_success().then(|| res.body_mut().read_json().ok()).flatten()
 }
 
 pub fn pair(code: &str) -> Result<(), String> {
     let res = agent(PAIR_TIMEOUT)
         .post(url("/pair"))
-        .send_json(serde_json::json!({ "code": code }))
+        .send_json(json!({ "code": code }))
         .map_err(|_| "no_hub")?;
     outcome(res.status().as_u16()).map_err(Into::into)
+}
+
+/// What the window shows. Nothing from a hub that is not ours.
+#[derive(Serialize)]
+pub struct View {
+    hub: State,
+    robots: Value,
+    /// macOS does not let the hub use the network.
+    blocked: bool,
+    items: Value,
+}
+
+impl Hub {
+    pub fn look(&self) -> View {
+        let mut view = View { hub: self.state(), robots: json!([]), blocked: false, items: json!([]) };
+        if self.ours() {
+            if let Some(mut pair) = get("/pair") {
+                view.robots = pair["robots"].take();
+                view.blocked = pair["blocked"] == true;
+            }
+            if let Some(mut inbox) = get("/inbox") {
+                view.items = inbox["items"].take();
+            }
+        }
+        view
+    }
+
+    /// Something the person did: "answer" or "dismiss", like a robot says it.
+    pub fn person(&self, action: &str, body: Value) -> Result<(), String> {
+        // The key is only for our own hub.
+        if !self.ours() {
+            return Err("no_hub".into());
+        }
+        let res = agent(QUICK)
+            .post(url(&format!("/{action}")))
+            .header("authorization", format!("Bearer {}", self.key))
+            .send_json(body);
+        done(res)
+    }
+
+    pub fn greet(&self) -> Result<(), String> {
+        let card = json!({ "source": "Fredo", "title": "¡Hola!", "subtitle": "Ya estamos conectados." });
+        done(agent(QUICK).post(url("/show")).send_json(card))
+    }
+
+    pub fn forget(&self, id: &str) -> Result<(), String> {
+        done(agent(QUICK).delete(url(&format!("/pair/{}", escape(id)))).call())
+    }
+
+    pub fn ours(&self) -> bool {
+        matches!(self.state(), State::On { .. })
+    }
+}
+
+fn done(res: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<(), String> {
+    match res {
+        // Already gone: answered on the robot, or withdrawn.
+        Ok(res) if res.status().is_success() || res.status() == 404 => Ok(()),
+        Ok(res) => Err(format!("http_{}", res.status().as_u16())),
+        Err(_) => Err("no_hub".into()),
+    }
+}
+
+fn escape(id: &str) -> String {
+    id.bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b == b'-' { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
 }
 
 fn outcome(status: u16) -> Result<(), &'static str> {
@@ -187,6 +267,44 @@ mod tests {
     fn makes_a_different_key_each_time() {
         assert_eq!(new_key().len(), 64);
         assert_ne!(new_key(), new_key());
+    }
+
+    /// The real hub with the app's own Node, on another port and another home.
+    #[test]
+    fn talks_to_its_own_hub() {
+        let build = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("build");
+        let node = fs::read_dir(&build)
+            .expect("run `npm run prepare:app -w @fredo/desktop` first")
+            .map(|e| e.unwrap().path())
+            .find(|p| p.file_name().unwrap().to_string_lossy().starts_with("fredo-hub-"))
+            .unwrap();
+        let home = std::env::temp_dir().join(format!("fredo-test-{}", std::process::id()));
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        std::env::set_var("FREDO_PORT", port.to_string());
+        std::env::set_var("FREDO_HOME", &home);
+        let hub = Hub::with_node(node, build.join("hub"), home.join("hub.log"));
+        for _ in 0..100 {
+            hub.tend();
+            if hub.ours() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(hub.ours());
+
+        hub.greet().unwrap();
+        let view = hub.look();
+        assert_eq!(view.robots, json!([]));
+        assert_eq!(view.items[0]["title"], "¡Hola!");
+        hub.person("dismiss", json!({ "id": view.items[0]["id"] })).unwrap();
+        assert_eq!(hub.look().items, json!([]));
+        // 400, not 403: the key arrived and was right.
+        assert_eq!(hub.person("answer", json!({})), Err("http_400".into()));
+        hub.forget("nobody/else").unwrap();
+
+        hub.stop();
+        assert_eq!(health(), None);
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

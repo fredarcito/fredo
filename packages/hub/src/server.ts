@@ -355,7 +355,12 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
       }
       return id ? c.json({ id }) : c.json({ error: 'timeout' }, 408);
     });
-    app.get('/pair', c => c.json({ robots: lan.paired() }));
+    app.get('/pair', async c => {
+      const robots = lan.paired();
+      // Only when it would explain a missing robot: the first try makes macOS ask.
+      const missing = robots.length > 0 && !robots.some(r => r.connected);
+      return c.json({ robots, blocked: missing && !(await lan.reachesNetwork()) });
+    });
     app.delete('/pair', c => c.json({ forgotten: lan.forget() }));
     app.delete('/pair/:id', c => {
       const forgotten = lan.forget(c.req.param('id'));

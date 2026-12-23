@@ -1,20 +1,68 @@
-/* Colors from design/fredo-app.html. The real window comes in a later step. */
-:root { --win:#0b1c29; --side:#081520; --raise:#15303f; --ink:#fff3dd; --soft:#9dc0d3; --aqua:#12e6d9; --on:#04211f; --good:#5be3a4; --warn:#ffc566; --bad:#ff8a6b; }
+/* From design/fredo-app.html. */
+@font-face { font-family:"Space Grotesk"; font-weight:500; src:url(space-grotesk-500.woff2) format("woff2"); }
+@font-face { font-family:"Space Grotesk"; font-weight:700; src:url(space-grotesk-700.woff2) format("woff2"); }
+:root { color-scheme:dark; --win:#0b1c29; --side:#081520; --raise:#15303f; --hover:#1d3e50; --line:#1c3645;
+  --ink:#fff3dd; --soft:#9dc0d3; --aqua:#12e6d9; --on:#04211f; --good:#5be3a4; --warn:#ffc566; --bad:#ff8a6b; }
 * { box-sizing:border-box; }
-body { margin:0; padding:26px 32px; background:var(--win); color:var(--ink); font:500 16px/1.45 "Space Grotesk", system-ui, sans-serif; }
-h1, p { margin:0; }
-h1 { font-size:22px; }
-.soft { margin-top:14px; color:var(--soft); }
-.soft b { color:var(--ink); }
+body { margin:0; height:100vh; display:grid; grid-template-columns:196px 1fr; overflow:hidden; background:var(--win); color:var(--ink);
+  font:500 16px/1.45 "Space Grotesk", system-ui, sans-serif; cursor:default; -webkit-user-select:none; user-select:none; }
+button, input { font:inherit; color:inherit; }
+button { border:0; background:none; padding:0; text-align:left; }
+:focus-visible { outline:2px solid var(--aqua); outline-offset:2px; }
+h2, h3, p { margin:0; }
+
+nav { background:var(--side); padding:8px 10px; display:flex; flex-direction:column; gap:2px; }
+nav button { display:flex; align-items:center; gap:11px; min-height:42px; padding:0 12px; border-radius:10px; color:var(--soft); }
+nav button:hover { background:var(--win); }
+nav button[aria-current=page] { background:var(--raise); color:var(--ink); }
+nav b { margin-left:auto; font-weight:700; font-size:14px; background:var(--warn); color:#2c1a02; border-radius:9px; min-width:19px; padding:0 5px; text-align:center; line-height:19px; }
+svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+main { padding:26px 32px 30px; overflow:auto; }
+h2 { font-size:22px; line-height:1.25; }
+.sub { color:var(--soft); margin-top:3px; max-width:48ch; }
+
+.robot { display:flex; align-items:center; gap:26px; }
+.face { width:190px; height:190px; border-radius:50%; background:#000; flex:none; display:block; }
+.face.off { opacity:.5; }
 .state { display:flex; align-items:center; gap:8px; margin-top:8px; }
-.dot { width:9px; height:9px; border-radius:50%; background:var(--warn); }
-.dot.on { background:var(--good); }
-form { display:flex; gap:8px; align-items:center; margin-top:20px; }
-input { width:252px; height:58px; border-radius:14px; border:2px solid var(--raise); background:var(--side); color:var(--ink); text-align:center; font:700 27px "Space Grotesk", system-ui, sans-serif; letter-spacing:.05em; }
-input:focus { outline:none; border-color:var(--aqua); }
-input::placeholder { color:#48677a; }
-button { min-height:42px; padding:6px 18px; border:0; border-radius:12px; background:var(--aqua); color:var(--on); font:inherit; font-weight:700; }
-button:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
-button:disabled { background:var(--raise); color:#7394a5; }
-#msg { min-height:24px; margin-top:10px; color:var(--soft); }
-#msg.bad { color:var(--bad); }
+.dot { width:9px; height:9px; border-radius:50%; background:var(--good); flex:none; }
+.dot.wait { background:var(--warn); } .dot.no { background:#5d7a89; }
+.actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
+.btn { min-height:42px; padding:6px 18px; border-radius:12px; background:var(--raise); flex:none; }
+.btn:hover { background:var(--hover); }
+.btn.main { background:var(--aqua); color:var(--on); font-weight:700; }
+.btn.main:hover { background:#4ff0e6; }
+.btn:disabled { background:var(--raise); color:#7394a5; }
+.link { color:var(--soft); text-decoration:underline; text-underline-offset:3px; min-height:32px; }
+.link:hover { color:var(--ink); }
+
+.rows { margin-top:20px; border-top:1px solid var(--line); }
+.row { display:flex; align-items:center; gap:16px; min-height:68px; padding:11px 0; border-bottom:1px solid var(--line); }
+.row > div { flex:1; min-width:0; }
+.row p { color:var(--soft); font-size:15px; }
+/* Written by agents: all of it, however long. */
+.said { overflow-wrap:anywhere; white-space:pre-wrap; -webkit-user-select:text; user-select:text; }
+.sw { position:relative; width:46px; height:28px; border-radius:14px; background:#31505f; flex:none; }
+.sw::after { content:""; position:absolute; top:4px; left:4px; width:20px; height:20px; border-radius:50%; background:var(--ink); transition:transform .15s; }
+.sw[aria-checked=true] { background:var(--aqua); }
+.sw[aria-checked=true]::after { transform:translateX(18px); background:var(--on); }
+
+.note { margin-top:22px; padding:16px 18px; border-radius:14px; background:#3a2a10; }
+.note p { color:#ffe2b0; font-size:15px; margin-top:2px; }
+.note .btn { margin-top:12px; background:#5a431b; } .note .btn:hover { background:#6d5223; }
+.ask { margin-top:14px; background:var(--raise); border-radius:13px; padding:13px; }
+.ask p { color:var(--soft); font-size:15px; }
+.ask .actions { margin-top:11px; gap:8px; }
+.ask .btn { flex:1; text-align:center; background:var(--hover); min-height:38px; }
+.ask .btn.main { background:var(--aqua); }
+
+.code { display:flex; gap:8px; align-items:center; margin-top:20px; }
+.code input { width:252px; height:58px; border-radius:14px; border:2px solid var(--raise); background:var(--side); text-align:center; font-size:27px; font-weight:700; letter-spacing:.05em; text-transform:lowercase; }
+.code input:focus { outline:none; border-color:var(--aqua); }
+.code input::placeholder { color:#48677a; }
+.msg { min-height:24px; margin-top:10px; color:var(--soft); }
+.msg.bad { color:var(--bad); }
+.path { margin-top:14px; color:var(--soft); }
+.path b { color:var(--ink); }
+.empty { margin-top:28px; }
+@media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
