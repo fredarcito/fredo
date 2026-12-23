@@ -227,6 +227,12 @@ The Software is provided "as is", without warranty of any kind, express or impli
 
 ```
 
+## PJSIP 2.18 (`pjsua`, Mac app)
+
+- Used by: the Mac app, which runs it as a separate program to call the person's phone. Built unmodified by `packages/desktop/prepare.mjs`.
+- Source: https://github.com/pjsip/pjproject/archive/refs/tags/2.18.tar.gz
+- License: GPL 2 or later. The full text (`COPYING`) and the build options (`SOURCE.txt`) travel next to the program, in `Contents/Resources/call`.
+
 ## Board firmware dependencies
 
 `firmware/board` links these unmodified components, downloaded at build time

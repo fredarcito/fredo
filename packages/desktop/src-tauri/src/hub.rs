@@ -104,6 +104,7 @@ impl Hub {
             .arg(self.dir.join("packages/hub/src/main.js"))
             // The hub leaves when this pipe closes, even if the app crashes.
             .env("FREDO_APP", "1")
+            .env("FREDO_PJSUA", self.dir.with_file_name("call").join("pjsua"))
             .env("PATH", shell::path())
             .stdin(Stdio::piped())
             .stdout(log.try_clone()?)

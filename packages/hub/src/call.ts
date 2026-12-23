@@ -1,5 +1,5 @@
-// Calls the person's Linphone and says a sentence. `pjsua` (Homebrew's
-// pjproject) makes the call and macOS' `say` the voice. Linphone takes it with
+// Calls the person's Linphone and says a sentence. `pjsua` (the
+// desktop app has its own; else Homebrew's pjproject) makes the call and macOS' `say` the voice. Linphone takes it with
 // no account of our own; its app asks for encrypted audio (SRTP), and ICE finds
 // a way to a phone that is on another network.
 
@@ -7,11 +7,12 @@ import { execFile, spawn } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
+const pjsua = () => process.env.FREDO_PJSUA ?? 'pjsua';
 const RING_MS = 60_000;
 /** Long enough to find a way again if the phone goes from Wi-Fi to mobile data meanwhile. */
 const TALK_S = 40;
@@ -25,15 +26,20 @@ export function sipAddress(text: string): string | null {
 }
 
 export function canCall(): boolean {
-  return ['pjsua', 'say'].every(name => (process.env.PATH ?? '').split(delimiter).some(dir => {
+  const runs = (path: string) => {
     try {
-      accessSync(join(dir, name), constants.X_OK);
-      return dir !== '';
+      accessSync(path, constants.X_OK);
+      return true;
     } catch {
       return false;
     }
-  }));
+  };
+  const dirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean);
+  return [pjsua(), 'say'].every(name => (isAbsolute(name) ? runs(name) : dirs.some(dir => runs(join(dir, name)))));
 }
+
+/** What the phone shows as the caller, and can keep as a contact. Without it, our IP. */
+const FROM = '"Fredo" <sip:fredo@usefredo.com>';
 
 /** Busy, or a no: SIP's codes. */
 const DECLINED = new Set(['486', '600', '603']);
@@ -46,7 +52,8 @@ export async function call(to: string, text: string, signal: AbortSignal): Promi
     const voices = (await run('say', ['-v', '?'])).stdout;
     const voice = /^(\S+)\s+es_/m.exec(voices)?.[1];
     await run('say', [...(voice ? ['-v', voice] : []), '-o', wav, '--data-format=LEI16@16000', text]);
-    const child = spawn('pjsua', [
+    const child = spawn(pjsua(), [
+      `--id=${FROM}`,
       '--null-audio', `--play-file=${wav}`, '--auto-play', '--auto-loop', '--no-vad', `--duration=${TALK_S}`,
       '--use-srtp=2', '--srtp-secure=0', '--use-ice', '--stun-srv=stun.linphone.org', '--rtcp-mux',
       '--local-port=0', '--max-calls=1', '--log-level=4', '--app-log-level=1', `--log-file=${log}`,

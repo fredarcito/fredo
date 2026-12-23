@@ -122,7 +122,7 @@ function callRows() {
   if (!s.calls) return [];
   const { on, available } = s.calls;
   return [
-    row('Llamarme si no respondo', available ? 'Suena tu Linphone si un agente te espera y no venís. La Mac tiene que estar despierta.' : 'Falta un programa. En la terminal: brew install pjproject',
+    row('Llamarme si no respondo', available ? 'Suena tu Linphone si un agente te espera y no venís. La Mac tiene que estar despierta.' : 'Todavía no funciona en esta computadora.',
       flip('calls', 'Llamarme si no respondo', on, () => saveCalls(!on), !available && !on)),
     available && row('Esperar antes de llamar', 'Desde que el aviso aparece en Fredo.',
       h('label', { class: 'minutes' },
