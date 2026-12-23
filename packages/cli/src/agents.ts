@@ -6,15 +6,17 @@ import { join } from 'node:path';
 import { detectAgent } from '@fredo/hub';
 import { hasHooks, hookCommands, readSettings } from './claude.ts';
 import { codexFile, configureCodex, setup, uninstall } from './commands.ts';
+import { connectHermes, disconnectHermes, hermesState, repairHermes } from './hermes.ts';
 import { codexReady } from './onboard.ts';
 
-const NAMES = ['claude', 'codex'] as const;
+const HOOKED = ['claude', 'codex'] as const;
+const NAMES = [...HOOKED, 'hermes'] as const;
 export type AgentName = (typeof NAMES)[number];
 export interface AgentState {
   installed: boolean;
   /** Fredo's hooks are in its settings. */
   connected: boolean;
-  /** Codex runs a hook only after the person trusts it, in /hooks. */
+  /** Something is left to the person: trust the hooks (Codex, in /hooks) or restart it (Hermes). */
   review: boolean;
 }
 
@@ -23,11 +25,14 @@ const defaults = {
   files: { claude: join(homedir(), '.claude', 'settings.json'), codex: codexFile() },
   detect: detectAgent,
   codexReady,
-  connect: { claude: (root: string) => setup({ root, log: quiet }), codex: (root: string) => configureCodex(root, true, undefined, quiet) },
-  disconnect: { claude: (root: string) => uninstall({ root, log: quiet }), codex: (root: string) => configureCodex(root, false, undefined, quiet) },
+  hermesState,
+  repairHermes,
+  connect: { claude: (root: string) => setup({ root, log: quiet }), codex: (root: string) => configureCodex(root, true, undefined, quiet), hermes: connectHermes },
+  disconnect: { claude: (root: string) => uninstall({ root, log: quiet }), codex: (root: string) => configureCodex(root, false, undefined, quiet), hermes: disconnectHermes },
 };
 
 async function state(agent: AgentName, actions: typeof defaults): Promise<AgentState> {
+  if (agent === 'hermes') return actions.hermesState();
   const [found, settings] = await Promise.all([actions.detect(agent), readSettings(actions.files[agent])]);
   const installed = found !== 'missing';
   const connected = hasHooks(settings);
@@ -45,12 +50,13 @@ export async function agents(root: string, args: string[], actions = defaults, n
     if (!agent) throw new Error(`Agente desconocido: ${name}`);
     await actions[verb][agent](root);
   } else if (verb === 'repair') {
-    for (const agent of NAMES) {
+    for (const agent of HOOKED) {
       const ours = hookCommands(await readSettings(actions.files[agent])).filter(c => /[\\/]fredo-hub(\.exe)?" /.test(c));
       // Only what an app connected: hooks of a terminal's Fredo are not ours to move.
       if (ours.length && !ours.every(c => c.startsWith(`"${node}" `))) await actions.connect[agent](root);
     }
+    await actions.repairHermes(root);
   } else if (verb) throw new Error(`Uso: fredo agents [connect|disconnect <agente>]`);
-  const [claude, codex] = await Promise.all(NAMES.map(a => state(a, actions)));
-  return { claude: claude!, codex: codex! };
+  const [claude, codex, hermes] = await Promise.all(NAMES.map(a => state(a, actions)));
+  return { claude: claude!, codex: codex!, hermes: hermes! };
 }

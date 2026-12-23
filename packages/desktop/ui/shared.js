@@ -53,7 +53,7 @@ export function now(view, blocked = false) {
 }
 
 /** The agents whose hooks we know (packages/hooks): their source is "claude-code:<session>". */
-const AGENTS = { 'claude-code': 'Claude Code', codex: 'Codex' };
+const AGENTS = { 'claude-code': 'Claude Code', codex: 'Codex', hermes: 'Hermes' };
 
 /** An item in the parts the window shows: who, where, and what they say. */
 export function parts(i) {

@@ -650,9 +650,10 @@ void Robot::showMail() {
     auto &item = inbox[i];
     Page p;
     // Who, and which of how many. The agents' source carries the session: only their name shows.
-    const bool claude = item.source.rfind("claude-code:",0)==0, codex = item.source.rfind("codex:",0)==0;
     const bool choices = item.ask && item.options.size() >= 2;
-    S who = claude ? "Claude Code" : codex ? "Codex" : first(item.label.empty()?item.source:item.label,20);
+    S who = first(item.label.empty()?item.source:item.label,20);
+    for (auto &[source,name] : {std::pair{"claude-code:","Claude Code"},{"codex:","Codex"},{"hermes:","Hermes"}})
+        if (item.source.rfind(source,0)==0) who = name;
     if (inbox.size()>1) who += (who.empty()?"":" · ") + std::to_string(i+1) + "/" + std::to_string(unread());
     p.align = "center";
     p.text("source","label",who);

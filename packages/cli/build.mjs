@@ -37,6 +37,8 @@ for (const entry of entries) {
   await chmod(path, 0o755);
 }
 
+// Hermes runs it from its own folder: Python, as it is.
+await cp(join(root, 'packages/hooks/hermes'), join(outdir, 'packages/hooks/hermes'), { recursive: true, filter: path => !path.includes('__pycache__') });
 await cp(join(root, 'packages/virtual/dist'), join(outdir, 'packages/virtual/dist'), { recursive: true });
 
 const { version, description } = JSON.parse(await readFile(join(root, 'packages/cli/package.json'), 'utf8'));

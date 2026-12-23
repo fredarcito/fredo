@@ -18,8 +18,10 @@ beforeEach(async () => {
   actions = {
     files, detect: vi.fn(async (a: string) => a === 'claude' ? 'ready' as const : 'missing' as const),
     codexReady: vi.fn(async () => false),
-    connect: { claude: vi.fn(put('claude')), codex: vi.fn(put('codex')) },
-    disconnect: { claude: vi.fn(async () => {}), codex: vi.fn(async () => {}) },
+    hermesState: vi.fn(async () => ({ installed: true, connected: false, review: false })),
+    repairHermes: vi.fn(async () => {}),
+    connect: { claude: vi.fn(put('claude')), codex: vi.fn(put('codex')), hermes: vi.fn(async () => {}) },
+    disconnect: { claude: vi.fn(async () => {}), codex: vi.fn(async () => {}), hermes: vi.fn(async () => {}) },
   };
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -28,6 +30,7 @@ it('tells how each agent is without changing anything', async () => {
   expect(await agents('/r', [], actions)).toEqual({
     claude: { installed: true, connected: false, review: false },
     codex: { installed: false, connected: false, review: false },
+    hermes: { installed: true, connected: false, review: false },
   });
   expect(await readFile(files.claude, 'utf8')).toBe('{"model":"opus"}');
   expect(actions.codexReady).not.toHaveBeenCalled();

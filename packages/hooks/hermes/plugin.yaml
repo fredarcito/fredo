@@ -1,0 +1,9 @@
+name: fredo
+version: 0.1.0
+description: "Asks for Hermes' approvals on Fredo, the desk robot, and tells you there when a turn ends. Hermes keeps asking where it always does."
+author: Fredo (usefredo.com)
+provides_hooks:
+  - pre_approval_request
+  - pre_llm_call
+  - post_llm_call
+  - on_session_end

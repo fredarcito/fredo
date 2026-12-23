@@ -45,7 +45,7 @@ Todo habla **un único contrato de mensajes**: `show`, `ask`, `ring`, `list`, `r
 - `packages/hub`: el servicio local en Node. Recibe mensajes y los reparte al robot virtual o a la placa; sirve la API HTTP.
 - `packages/sdk`: cliente TypeScript (`robot.show()`, `robot.ask()`…), publicado como `@fredo/sdk`.
 - `packages/mcp`: servidor MCP con las mismas acciones como tools (`fredo_show`, `fredo_ask`…). `ask` es bloqueante: el agente espera la respuesta en el robot.
-- `packages/hooks`: integraciones listas, empezando por el hook `PermissionRequest` de Claude Code.
+- `packages/hooks`: integraciones listas, empezando por el hook `PermissionRequest` de Claude Code. `hermes/` es el plugin de Hermes Agent (Python, sin dependencias).
 - `packages/pet-darwin`: la mascota de Mac para npm, un binario universal de `firmware/native` (`npm run pack:pet`). Dependencia opcional de `usefredo`; no es un workspace.
 - `packages/cli`: el comando `fredo` (levantar el hub, `setup`, `uninstall`, `status`). Por ahora se usa con `npm link`.
 - `firmware/`: la placa. Es un terminal sin inteligencia propia: muestra, toca, escucha y graba. Lo que piensa vive en el hub o en la nube.

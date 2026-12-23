@@ -13,3 +13,4 @@ dist/
 /packages/desktop/src-tauri/build/
 /packages/desktop/src-tauri/target/
 /packages/desktop/src-tauri/gen/
+__pycache__/

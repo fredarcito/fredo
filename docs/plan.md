@@ -143,7 +143,7 @@ Decidido:
 
 Orden de trabajo:
 1. **App en la Mac:** ícono en la barra, hub adentro, emparejar con código (`POST /pair`, ya existe), buzón e inicio automático. Lo primero es probar que macOS pida el permiso de Red local a nombre de Fredo y no de la terminal, y que no se pierda con cada compilación (la app no va a estar firmada).
-2. **Agentes:** hecho para Claude Code y Codex (`fredo agents`). Los hooks y el MCP que conecta la app usan su propio Node, y si la app cambia de lugar los corrige al abrirse. La app le pide el `PATH` a la shell, porque Finder no lo da. Faltan Hermes, OpenClaw, Claude Desktop, ChatGPT y Cursor.
+2. **Agentes:** hecho para Claude Code, Codex y Hermes (`fredo agents`). Hermes usa un plugin propio (`packages/hooks/hermes`): el permiso espera en Hermes y en Fredo, y vale la primera respuesta. Los hooks y el MCP que conecta la app usan su propio Node, y si la app cambia de lugar los corrige al abrirse. La app le pide el `PATH` a la shell, porque Finder no lo da. Faltan OpenClaw, Claude Desktop, ChatGPT y Cursor.
 3. **Windows y Linux:** instaladores generados en GitHub Actions y probados en máquinas reales. Ahí la mascota es el robot virtual en una ventana.
 4. **Repartirla:** cuenta de desarrollador de Apple (unos 99 USD por año) y certificado de Windows, para que no salgan advertencias.
 
