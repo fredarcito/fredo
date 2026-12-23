@@ -1,3 +1,4 @@
+#include "character.hpp"
 #include "view.hpp"
 #include "raster.hpp"
 #include <src/libs/thorvg/rapidjson/document.h>
@@ -60,7 +61,8 @@ constexpr const char *types[] = {
     "stack",        "center",    "ring",     "list",    "title",     "label",    "text",     "number",
     "delta",        "sparkline", "tag",      "buttons", "icon",      "monogram", "row",      "panel",
     "progressRing", "gauge",     "counter",  "timer",   "toggle",    "slider",   "barChart", "donutChart",
-    "calendar",     "timeline",  "carousel", "qrCode",  "checklist", "waveform"};
+    "calendar",     "timeline",  "carousel", "qrCode",  "checklist", "waveform",
+    "character"};
 enum Kind {
     Stack,
     Center,
@@ -91,7 +93,8 @@ enum Kind {
     Carousel,
     QR,
     Checklist,
-    Wave
+    Wave,
+    Character // Settings only: the portrait and its colors
 };
 struct Box {
     float x, y, w, h;
@@ -113,9 +116,15 @@ struct Node {
     bool running = false;
     int code = -1;
 };
+// Two centered rows of colors, wide enough apart for a finger.
+Box swatch(const Box &b, int i) {
+    const int first = (characterColors() + 1) / 2, row = i >= first;
+    const int count = row ? characterColors() - first : first;
+    return {b.x + ((row ? i - first : i) - (count - 1) * .5f) * 64, b.y + b.h / 2 - 90 + row * 60, 48, 48};
+}
 constexpr int qrBytes = qrcodegen_BUFFER_LEN_FOR_VERSION(6);
 constexpr int heights[] = {0,   0,   244, 0,  37,  26, 48, 70,  29,  77,  32,  49,  48,  48,  65,
-                           174, 126, 170, 91, 158, 60, 78, 150, 172, 221, 182, 165, 188, 182, 109};
+                           174, 126, 170, 91, 158, 60, 78, 150, 172, 221, 182, 165, 188, 182, 109, 230};
 static_assert(std::size(types) == std::size(heights));
 } // namespace
 } // namespace fredo
@@ -1039,6 +1048,18 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         }
         break;
     }
+    case Character: {
+        bool eyesOnly = false; // follows the switch below it
+        for (int i = 0; i < used; ++i)
+            if (nodes[i].type == Toggle) eyesOnly = nodes[i].value != 0;
+        drawCharacter(g.r, x, y - h / 2 + 56, .4f, int(node.value), eyesOnly);
+        for (int i = 0; i < characterColors(); ++i) {
+            const auto at = swatch(b, i);
+            if (i == int(node.value)) g.dot(at.x, at.y, 24, white);
+            g.dot(at.x, at.y, i == int(node.value) ? 20 : 19, characterSwatch(i));
+        }
+        break;
+    }
     case QR: {
         auto *q = qr[node.code];
         const int cells = qrcodegen_getSize(q), scale = std::max(1, int(std::min(w, h) * k) / (cells + 8));
@@ -1255,6 +1276,7 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
             case Checklist:
             case Calendar:
             case Carousel:
+            case Character:
                 v.held = i;
                 break;
             case List:
@@ -1344,6 +1366,14 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
             if (std::abs(x-cx)>bw/2 || std::abs(v.pressX-cx)>bw/2 ||
                 std::abs(y-b.y)>23 || std::abs(v.pressY-b.y)>23) return true;
         }
+        n.value = index;
+        break;
+    case Character:
+        for (index = 0; index < characterColors(); ++index) {
+            const auto at = swatch(b, index);
+            if (std::hypot(at.x - x, at.y - y) < 30) break;
+        }
+        if (index == characterColors()) return true;
         n.value = index;
         break;
     case Carousel:

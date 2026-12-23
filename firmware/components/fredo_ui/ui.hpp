@@ -97,6 +97,9 @@ class Ui {
     bool device = false;
     bool soundOn = true;
     int volume = 70, brightness = 100; // 10 to 100
+    // The resting color (character.hpp). Emotions with a color of their own keep it.
+    int color = 0;
+    static int colors();
     enum class Wifi { Off, Connecting, Connected, Setup };
     // In Setup, `name` is Fredo's own network and `key` its password.
     void setWifi(Wifi state, const char *name = "", const char *key = "");
@@ -135,7 +138,7 @@ class Ui {
     Countdown timer_{300000}, pomodoro_{1500000};
     int phase_ = 0; // even phases focus, odd phases rest
     bool refresh_ = false;
-    enum class Section { Main, Screen, Sound, Wifi };
+    enum class Section { Main, Character, Screen, Sound, Wifi };
     Section section_ = Section::Main;
     Wifi wifi_ = Wifi::Off;
     bool setup_ = false; // a setup is under way: greet the new network

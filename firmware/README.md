@@ -180,6 +180,9 @@ styles come from `design/fredo-sonidos.html`. `Ui::onSound` says when; on the
 board `main/speaker.cpp` plays them. Settings has a
 switch and a volume there. The desktop hosts are still silent.
 
+On the board, Settings > Character picks the resting color among the emotions'
+tones (`palettes.json`) and eyes-only mode. Emotions with their own color keep it.
+
 `main/network.cpp` joins the Wi-Fi and sets the clock from `pool.ntp.org`, with
 `78/esp-wifi-connect` (the component XiaoZhi uses). Settings > Wi-Fi shows a QR
 code for Fredo's own network, closed with a new WPA2 key each time; its page, at

@@ -112,6 +112,9 @@ lines.push('enum class Mood { '+names.join(',')+' };');
   lines.push('constexpr struct { uint32_t minMs, maxMs, microMin, microMax; int count; Mood moves['+picks.length+']; int weights['+picks.length+']; Mood back; uint32_t sleepAfterMs; } idleMotion = {'+
     [idle.everyMs[0], idle.everyMs[1], microMin, microMax, picks.length, '{'+picks.map(([n])=>'Mood::'+n)+'}', '{'+picks.map(([,w])=>w)+'}', 'Mood::'+idle.back, idle.sleepAfterMs]+'};');
 }
+// The character's colors: the original, then every tone. Top, core, base, rim, glint.
+lines.push('constexpr Color characterTones[][5] = {{'+[...head.fill.stops.map(s => hex(s.color)),'0x265567','popAqua']+'},'+
+  Object.values(palettes.tones).map(t=>'{'+[t.top,t.core,t.base,t.rim,t.light].map(hex)+'}').join(',')+'};');
 lines.push('constexpr Expression expressions[] = {');
 for (const name of names) {
   const e = face.emotions[name] ?? face.emotions.neutral;

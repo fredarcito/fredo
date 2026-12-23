@@ -32,17 +32,19 @@ static void loadSettings() {
     ESP_ERROR_CHECK(nvs_open("ui", NVS_READWRITE, &settings));
     int32_t opacity = 100;
     int32_t volume = ui.volume, brightness = ui.brightness;
-    uint8_t eyes = 0, sound = 1;
+    uint8_t eyes = 0, sound = 1, color = 0;
     nvs_get_i32(settings, "opacity", &opacity);
     nvs_get_u8(settings, "eyes", &eyes);
     nvs_get_i32(settings, "volume", &volume);
     nvs_get_i32(settings, "brightness", &brightness);
     nvs_get_u8(settings, "sound", &sound);
+    nvs_get_u8(settings, "color", &color);
     ui.restOpacity = std::clamp<int>(opacity, 20, 100);
     ui.eyesOnly = eyes != 0;
     ui.volume = std::clamp<int>(volume, 10, 100);
     ui.brightness = std::clamp<int>(brightness, 10, 100);
     ui.soundOn = sound != 0;
+    if (color < Ui::colors()) ui.color = color;
     setVolume(ui.soundOn ? ui.volume : 0);
     ui.onSetting = [](const char *key, int, double, void *) {
         if (!strcmp(key, "volume") || !strcmp(key, "sound")) {
@@ -66,6 +68,7 @@ static void saveSettings() {
     nvs_set_i32(settings, "volume", ui.volume);
     nvs_set_i32(settings, "brightness", ui.brightness);
     nvs_set_u8(settings, "sound", ui.soundOn);
+    nvs_set_u8(settings, "color", uint8_t(ui.color));
     if (nvs_commit(settings) != ESP_OK) ESP_LOGW(TAG, "settings not saved");
 }
 

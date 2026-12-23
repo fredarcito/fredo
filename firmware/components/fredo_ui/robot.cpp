@@ -119,23 +119,25 @@ void Ui::refreshLocal() {
             p.add(key,"slider","\"label\":" + quote(label + " · %") + ",\"min\":" + std::to_string(min) +
                   R"(,"max":100,"step":10,"value":)" + std::to_string(value));
         };
-        if (section_ == Section::Main) {
-            p.text("title","title","Configuración");
+        if (section_ == Section::Main) { // four rows leave no room for a title
             Page rows;
             auto row = [&](const S &key, const S &icon, const S &title, const S &now) {
                 rows.add(key,"row",R"("press":true,"icon":)" + quote(icon) + ",\"title\":" + quote(title) +
                          ",\"subtitle\":" + quote(now));
             };
+            row("character","droplet","Personaje",eyesOnly ? "Solo ojos" : "Color y forma");
             row("screen","sun","Pantalla","Brillo " + brightnessText + " %");
             row("audio","volume-2","Sonido",soundOn ? "Volumen " + volumeText + " %" : "En silencio");
             row("network","wifi","Wi-Fi",wifi_ == Wifi::Off ? "Sin conectar" : wifi_ == Wifi::Connected ? wifiName_ :
                 wifi_ == Wifi::Setup ? "Configurando" : "Conectando…");
-            p.group("sections",rows,"list");
+            p.group("sections",rows);
+        } else if (section_ == Section::Character) {
+            p.add("color","character","\"value\":" + std::to_string(color));
+            toggle("eyes","Solo ojos",eyesOnly);
         } else if (section_ == Section::Screen) {
             p.text("title","title","Pantalla");
             percent("brightness","Brillo",10,brightness);
             percent("opacity","Opacidad",20,restOpacity);
-            toggle("eyes","Solo ojos",eyesOnly);
         } else if (section_ == Section::Sound) {
             p.text("title","title","Sonido");
             toggle("sound","Activado",soundOn);
@@ -188,8 +190,8 @@ void Ui::localChange(const char *key, int index, double value) {
         nextPhase(index==0);
     } else {
         if (builtin()!=Settings) return;
-        if (name=="screen" || name=="audio" || name=="network") {
-            section_ = name=="screen" ? Section::Screen : name=="audio" ? Section::Sound : Section::Wifi;
+        if (name=="character" || name=="screen" || name=="audio" || name=="network") {
+            section_ = name=="character" ? Section::Character : name=="screen" ? Section::Screen : name=="audio" ? Section::Sound : Section::Wifi;
             refresh_ = true;
             return;
         }
@@ -197,6 +199,7 @@ void Ui::localChange(const char *key, int index, double value) {
             if (onWifi) onWifi(true);
             return;
         }
+        if (name=="color") color = int(value);
         if (name=="brightness") brightness = int(value);
         if (name=="opacity") restOpacity = int(value);
         if (name=="eyes") eyesOnly = value!=0;

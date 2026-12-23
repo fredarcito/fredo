@@ -1,3 +1,4 @@
+#include "character.hpp"
 #include "view.hpp"
 #include "robot.hpp"
 #include "raster.hpp"
@@ -1127,13 +1128,13 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
 
 // A narrow, antialiased fold. Follow the circular rim in pixels.
 // Restrict shading to the band itself, without a blur buffer or a second mask.
-static void foldColumn(Raster &r, int x, float edge, float strength) {
+static void foldColumn(Raster &r, int x, float edge, float strength, Color ink = gelEdge) {
     if (strength <= 0) return;
     for (int j = std::max(r.clip.y0, int(edge - 13*k)); j < r.clip.y1 && j <= edge + 10*k; ++j) {
         const float dy = j - edge;
         const float falloff = sat(1 - std::abs(dy) / ((dy < 0 ? 13 : 10)*k));
         const float line = sat(.5f + .54f*k - std::abs(dy));
-        r.pixel(x, j, gelEdge, strength * (.13f*falloff*falloff + .85f*line));
+        r.pixel(x, j, ink, strength * (.13f*falloff*falloff + .85f*line));
     }
 }
 
@@ -1175,10 +1176,18 @@ static void crest(Raster &r, float x, float top, float span, float reveal, float
 
 #endif
 
+static Expression tinted(Expression e, int color) {
+    if (color && e.top == expressions[0].top) {
+        const auto &tone = characterTones[color];
+        e.top = tone[0], e.core = tone[1], e.base = tone[2], e.rim = tone[3], e.glint = tone[4];
+    }
+    return e;
+}
 template <typename Features>
 static void drawFace(Raster &r, const Expression &e, const Expression &prev, Mood mood, Pose pose, float t,
                      float phase, float m, float angle, float pull, float gazeX, float gazeY, float blink,
-                     float reaction, float clockWink, float menuSpread, Color accent, float blush, const Features &start, Features &face) {
+                     float reaction, float clockWink, float menuSpread, Color accent, float blush, const Features &start, Features &face,
+                     [[maybe_unused]] Color skin, [[maybe_unused]] Color edge) {
     const float breath = std::sin(phase) * (r.layout ? .25f : 1.f);
     float progress = smooth(t / 260);
     float s = lerp(1.f + .012f * breath, .18f, m);
@@ -1289,7 +1298,7 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         }
     }
     const Color faceColor = mix(mix(prev.top, e.top, progress), mix(prev.core, e.core, progress), .36f);
-    const Color body = mix(faceColor, gel, blend);
+    const Color body = mix(faceColor, skin, blend);
     const auto solid = pack(body);
     if (!r.layout && r.bodyOpacity > 0 && m <= .34f) {
         const float blue = lerp(prev.top == expressions[0].top ? 1.f : 0.f,
@@ -1339,10 +1348,10 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
             }
             paint(first - 1, run.fill, first - left);
             paint(last + 1, run.fill, right - last);
-            paint(last, gelEdge, run.ink * (1 - (right - last)));
-            paint(last + 1, gelEdge, run.ink * (right - last));
+            paint(last, edge, run.ink * (1 - (right - last)));
+            paint(last + 1, edge, run.ink * (right - last));
             if (run.light > 0)
-                foldColumn(r, j, right, run.light);
+                foldColumn(r, j, right, run.light, edge);
         };
 #ifdef FREDO_FLOATING
         constexpr bool cached = false;
@@ -1863,9 +1872,12 @@ void Ui::paint(Raster &r, bool staticContent) {
         features.glint = 1 - gearsIn();
         r.bodyOpacity = eyesOnly ? smooth((r.layout ? r.layout->open.value : m) / .34f) : 1;
         features.badge = robot_ && robot_->badgeOutside();
-        drawFace(r, expressions[mood_], expressions[previous_], Mood(mood_), pose_, now_ - started_,
+        const auto &tone = characterTones[color];
+        drawFace(r, tinted(expressions[mood_], color), tinted(expressions[previous_], color), Mood(mood_), pose_, now_ - started_,
                  (now_ % 8000) * pi / 4000, m, o * pi / 2 - .082f * wave, pull_, gazeX_, gazeY_, blink * (1-wink), react, wink, 2.2f * smooth(m) * (1 - smooth(o)), accent,
-                 blush_, startFeatures_, features);
+                 blush_, startFeatures_, features,
+                 // Beside the menu and over an app the head keeps the character's color.
+                 color ? mix(tone[0], tone[1], .36f) : gel, color ? tone[3] : gelEdge);
         if (r.dry || r.layout)
             features_ = features;
     };
@@ -1956,4 +1968,21 @@ void Ui::paint(Raster &r, bool staticContent) {
         if (light < 1) dim(r, light);
     }
 }
+int characterColors() { return int(std::size(characterTones)); }
+int Ui::colors() { return characterColors(); }
+Color characterSwatch(int color) { return color ? characterTones[color][3] : popAqua; }
+#ifdef FREDO_FLOATING
+void drawCharacter(Raster &, float, float, float, int, bool) {} // the pet has no such section yet
+#else
+void drawCharacter(Raster &r, float x, float y, float s, int color, bool eyesOnly) {
+    const auto e = tinted(expressions[0], color);
+    if (!eyesOnly) {
+        litHead(r, x, y, s, s, 1, 0, mix(e.top, e.core, .36f), e.rim, color ? 0.f : 1.f, 1);
+        drawGlint(r, {x + 85.5f * s, y - 107.5f * s}, s, s, 1, 0, e.glint, 1);
+    }
+    for (const auto &side : e.eyes)
+        eye(r, x + (side.x - 202) * s, y + (side.y - 188) * s, side.w * s, side.h * s, side.r * s, 0, 6 * s,
+            0, 0, 0, 0, paper, true);
+}
+#endif
 } // namespace fredo
