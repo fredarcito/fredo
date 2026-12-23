@@ -118,12 +118,30 @@ Pendiente de decisión de publicación en npm. Las siguientes tareas quedan para
 
 ### Paso D2 — App de escritorio
 El mismo hub con instalador, para personas que no son desarrolladoras.
-1. Instalador `.dmg` y `.exe` con Electron, que trae Node y corre el hub sin reescribirlo.
+1. App con Tauri 2 (Rust) para Mac, Windows y Linux. Lleva adentro el hub y su propio Node, sin reescribirlo. Diseño: `design/fredo-app.html`.
 2. Ícono en la barra de menú (Mac) o en la bandeja del sistema (Windows); arranca con la compu.
 3. Configuración inicial: encuentra a Fredo por Bluetooth y le pasa el Wi-Fi.
 4. Un interruptor por cada agente instalado (Claude Desktop, ChatGPT, Cursor, Claude Code) que escribe su configuración. Revisar las extensiones de Claude Desktop que se instalan con un clic.
 5. Voz a texto local y gratis (por ejemplo, whisper.cpp). Notificaciones de la PC en Windows.
 6. Sin robot, el simulador en una ventana. **Prototipo nativo en macOS** disponible con `npm run pet`. La mascota flotante adapta su cuerpo al contenido y comparte la UI C++/LVGL con el ESP32-S3. Para validar la pantalla circular se usa `npm run native`. Ya viaja por npm (`@usefredo/pet-darwin`, ver D1). Falta distribuirla con el instalador, firmada con Developer ID y notarizada.
+
+**Estado (23 de diciembre de 2026):** en pausa. El diseño está hecho (`design/fredo-app.html`) y falta que la persona lo confirme. Todavía no hay código de la app.
+
+Decidido:
+- Tauri 2 en lugar de Electron. El hub no se reescribe en Rust: va adentro con su propio Node (unos 100 MB sin comprimir).
+- Ventana con Robot, Agentes, Buzón y General, más el menú de la barra. La primera vez son cuatro pasos: agentes, buscar el robot, código y listo.
+
+Orden de trabajo:
+1. **App en la Mac:** ícono en la barra, hub adentro, emparejar con código (`POST /pair`, ya existe), buzón e inicio automático. Lo primero es probar que macOS pida el permiso de Red local a nombre de Fredo y no de la terminal, y que no se pierda con cada compilación (la app no va a estar firmada).
+2. **Agentes:** conectarlos desde la app. Los hooks se registran hoy como `node …`: tienen que usar el Node de la app.
+3. **Windows y Linux:** instaladores generados en GitHub Actions y probados en máquinas reales. Ahí la mascota es el robot virtual en una ventana.
+4. **Repartirla:** cuenta de desarrollador de Apple (unos 99 USD por año) y certificado de Windows, para que no salgan advertencias.
+
+Le falta al hub para este diseño:
+- Leer una tarjeta y responder una pregunta por HTTP: hoy solo lo hace un robot conectado.
+- Listar los robots emparejados aunque estén apagados, y olvidar uno solo (`DELETE /pair` los olvida a todos).
+
+Por decidir: si se puede aprobar un permiso desde la computadora (está en el diseño, es nuevo).
 
 ### Paso D3 — App móvil
 1. Configuración por Bluetooth desde el teléfono, y Fredo funciona sin la compu.
