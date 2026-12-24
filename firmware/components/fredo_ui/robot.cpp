@@ -39,6 +39,20 @@ S json(const J &v) {
     v.Accept(writer);
     return b.GetString();
 }
+template <class V, class F> size_t eraseIf(V &all, F gone) {
+    const auto end = std::remove_if(all.begin(),all.end(),gone);
+    const size_t n = size_t(all.end()-end);
+    all.erase(end,all.end());
+    return n;
+}
+template <class R> R reminderFrom(const J &v) {
+    R r;
+    r.id = str(v,"id"), r.source = str(v,"source"), r.title = str(v,"title");
+    r.due = int64_t(number(v,"due"));
+    if (auto &options = field(v,"options"); options.IsArray())
+        for (auto &o : options.GetArray()) if (o.IsString()) r.options.push_back(o.GetString());
+    return r;
+}
 S quote(const S &s) { return json(J(fredo_wire_json::StringRef(s.c_str()))); }
 S emotion(const J &cmd) {
     if (field(cmd,"mood").IsString()) return str(cmd,"mood");
@@ -702,6 +716,7 @@ void Robot::home() {
 }
 void Robot::listen(bool on) {
     if (on == hearing) return;
+    if (on && ringing()) postpone();
     hearing = on;
     if (on) {
         if (reading()) closeMail();
@@ -782,9 +797,13 @@ bool Robot::handle(const S &raw, uint32_t now) {
     if (d.HasParseError() || !d.IsObject()) return false;
     const S type = str(d,"type");
     if (type == "offline") {
-        if (reading()) closeMail();
-        inbox.clear();
-        remindAt = 0;
+        // What the board reminds of does not need the computer.
+        const int open = current();
+        if (reading() && (open<0 || !reminder(opened))) closeMail();
+        eraseIf(inbox,[&](auto &item){ return !reminder(item.id); });
+        for (auto &item : inbox) item.own = true;
+        if (reading()) showMail();
+        schedule(now);
         status.clear();
         working = false;
         ui.setAssistants({},"");
@@ -871,6 +890,34 @@ bool Robot::handle(const S &raw, uint32_t now) {
         ui.dirty_ = true;
         return true;
     }
+    if (type == "reminders") {
+        auto &all = field(d,"items");
+        if (!all.IsArray()) return false;
+        std::vector<Reminder> next;
+        for (auto &v : all.GetArray()) {
+            Reminder r = reminderFrom<Reminder>(v);
+            if (r.id.empty() || r.due <= 0) continue;
+            // The same one, as it was: how many times it rang.
+            if (auto *old = reminder(r.id); old && old->due==r.due) r.rings = old->rings, r.quiet = old->quiet;
+            next.push_back(std::move(r));
+        }
+        // What they answered here stands until the computer has it too.
+        eraseIf(settled,[&](auto &s){
+            auto it = std::find_if(next.begin(),next.end(),[&](auto &r){ return r.id==s.id; });
+            if (it==next.end() || (s.due && it->due>=s.due)) return true;
+            if (!s.due) next.erase(it);
+            else {
+                it->due = s.due;
+                if (auto *old = reminder(s.id)) it->rings = old->rings;
+            }
+            return false;
+        });
+        reminders.swap(next);
+        for (auto &s : settled) tell(s);
+        store();
+        dropOwn();
+        return true;
+    }
     if (type == "inbox") {
         auto &all = field(d,"items");
         if (!all.IsArray()) return false;
@@ -885,12 +932,18 @@ bool Robot::handle(const S &raw, uint32_t now) {
                 for (auto &o : options.GetArray())
                     if (o.IsString() && next.back().options.size() < 4) next.back().options.push_back(o.GetString());
         }
+        // The computer may not know yet what they answered here, nor what is already ringing.
+        eraseIf(next,[&](auto &item){
+            return std::any_of(settled.begin(),settled.end(),[&](auto &s){ return s.id==item.id && (!s.due || s.due>time()); });
+        });
+        for (auto &item : inbox)
+            if (item.own && std::none_of(next.begin(),next.end(),[&](auto &n){ return n.id==item.id; })) next.insert(next.begin(),item);
         bool arrived = next.size() > inbox.size();
         // A new question (an approval from Claude or another agent) opens by itself;
         // cards, like a chat message, wait behind the badge.
         S question;
         for (auto &item : next)
-            if (item.ask && std::none_of(inbox.begin(),inbox.end(),[&](auto &old){ return old.id==item.id; })) {
+            if (item.ask && !reminder(item.id) && std::none_of(inbox.begin(),inbox.end(),[&](auto &old){ return old.id==item.id; })) {
                 question = item.id;
                 break;
             }
@@ -991,7 +1044,135 @@ int Robot::current() const {
         if (inbox[i].id == opened) return i;
     return -1;
 }
+int64_t Robot::time() const {
+    const auto now = int64_t(wall());
+    return now > 1700000000 ? now : 0;
+}
+Robot::Reminder *Robot::reminder(const S &id) {
+    for (auto &r : reminders) if (r.id==id) return &r;
+    return nullptr;
+}
+void Robot::remember(const S &text) {
+    fredo_wire_json::Document d;
+    d.Parse(text.c_str());
+    if (d.HasParseError()) return;
+    auto &items = field(d,"items"), &done = field(d,"done");
+    if (!items.IsArray() || !done.IsArray()) return;
+    for (auto &v : items.GetArray()) reminders.push_back(reminderFrom<Reminder>(v));
+    for (auto &v : done.GetArray()) settled.push_back({str(v,"id"),int64_t(number(v,"due"))});
+    kept = text;
+}
+void Robot::store() {
+    S text = R"({"items":[)";
+    for (auto &r : reminders) {
+        S options;
+        for (auto &o : r.options) options += (options.empty()?"":",")+quote(o);
+        text += S(&r==&reminders.front()?"":",")+"{\"id\":"+quote(r.id)+",\"source\":"+quote(r.source)+",\"title\":"+quote(r.title)+
+                ",\"options\":["+options+"],\"due\":"+std::to_string(r.due)+"}";
+    }
+    text += R"(],"done":[)";
+    for (auto &s : settled)
+        text += S(&s==&settled.front()?"":",")+"{\"id\":"+quote(s.id)+",\"due\":"+std::to_string(s.due)+"}";
+    text += "]}";
+    if (text == kept) return;
+    kept = text;
+    if (keep) keep(kept);
+}
+void Robot::tell(const Settled &one) {
+    send("{\"type\":\"reminder\",\"id\":"+quote(one.id)+",\"due\":"+(one.due?std::to_string(one.due):S("null"))+"}");
+}
+// They answered it here. `due` 0: read. It leaves the screen now, with or without the computer.
+void Robot::settle(S id, int64_t due) {
+    if (ring==id) ring.clear();
+    if (due) {
+        if (auto *r = reminder(id)) r->due = due, r->quiet = false;
+    } else eraseIf(reminders,[&](auto &r){ return r.id==id; });
+    eraseIf(settled,[&](auto &s){ return s.id==id; });
+    settled.push_back({id,due});
+    store();
+    eraseIf(inbox,[&](auto &item){ return item.id==id; });
+    if (opened==id) {
+        opened = before;
+        if (current()<0) closeMail();
+        else showMail();
+    } else if (reading()) showMail();
+    else schedule(ui.now_);
+    before.clear();
+    tell(settled.back());
+    ui.settled_ = false;
+    ui.dirty_ = true;
+}
+void Robot::postpone() {
+    auto *r = reminder(ring);
+    if (!r) return;
+    r->rings = 0;
+    if (time()) settle(ring,time()+snoozeSeconds);
+    else { // he has no clock, so the computer rang: it knows when
+        r->quiet = true;
+        send("{\"type\":\"answer\",\"id\":"+quote(ring)+",\"approved\":true,\"choice\":0}");
+        ring.clear();
+    }
+}
+// What only the board had put in the mailbox leaves with its reminder.
+void Robot::dropOwn() {
+    const auto gone = eraseIf(inbox,[&](auto &item){
+        auto *r = item.own ? reminder(item.id) : nullptr;
+        return item.own && (!r || r->due>time());
+    });
+    if (!gone) return;
+    if (reading()) {
+        if (current()<0) closeMail();
+        else showMail();
+    }
+    ui.settled_ = false;
+    ui.dirty_ = true;
+}
+// Like a phone's alarm: it rings until a button, or for a minute, and then it comes back later.
+void Robot::alarms(uint32_t now) {
+    if (hearing) return;
+    const auto clock = time();
+    for (auto &r : reminders)
+        if (clock && r.due<=clock && std::none_of(inbox.begin(),inbox.end(),[&](auto &item){ return item.id==r.id; })) {
+            inbox.insert(inbox.begin(),{r.id,r.source,r.title,"","",true,false,r.options,true});
+            if (reading()) showMail();
+            schedule(now);
+        }
+    if (ringing() && (!reminder(ring) || std::none_of(inbox.begin(),inbox.end(),[&](auto &item){ return item.id==ring; }))) ring.clear();
+    if (!ringing())
+        for (auto &item : inbox)
+            if (auto *r = reminder(item.id); r && !r->quiet) {
+                ring = item.id;
+                ringSince = ringAt = now;
+                before = opened;
+                ++r->rings;
+                break;
+            }
+    if (!ringing()) return;
+    // Nothing but its buttons takes it off the screen: not what an agent shows, for one.
+    if (!reading() || ringSince==now) {
+        if (!reading()) {
+            under = ui.view_;
+            origin = ui.screen_;
+        }
+        opened = ring;
+        showMail();
+    }
+    if (now-ringSince >= ringMs) {
+        auto *r = reminder(ring);
+        if (r->rings<mostRings && clock) settle(ring,clock+snoozeSeconds);
+        else {
+            r->quiet = true;
+            ring.clear();
+        }
+        return;
+    }
+    ui.use();
+    if (int32_t(now-ringAt) < 0) return;
+    ringAt = now + 2200;
+    ui.sound(Sound::Alarm);
+}
 void Robot::mailbox() {
+    if (ringing()) { postpone(); return; }
     if (reading()) { closeMail(); return; }
     if (inbox.empty()) return;
     under = ui.view_;
@@ -1098,7 +1279,7 @@ void Robot::showMail() {
         p.add("answer","buttons",R"("items":[{"label":"Rechazar","tone":"neutral"},{"label":"Aprobar","tone":"info","solid":true}])");
     else
         p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"info"}])");
-    if (!item.source.empty())
+    if (!item.source.empty() && !reminder(item.id))
         p.add("priority","label",S(R"("text":)")+(item.priority?"\"Desfijar\"":"\"Priorizar\"")+R"(,"press":true)");
     if (!mail.load(p.build().c_str(),ui.now_)) { closeMail(); return; }
     // An update keeps the open panel on the same item; another item closes it.
@@ -1146,6 +1327,16 @@ void Robot::changed(const char *key, int index) {
     } else if ((name=="answer" || name=="answer2") && item.ask && !item.options.empty()) {
         const size_t choice = size_t(index) + (name=="answer2" ? 2 : 0);
         if (index < 0 || index > 1 || choice >= item.options.size()) return;
+        // A reminder's: later, or read.
+        if (auto *r = reminder(item.id); r && time()) {
+            ui.sound(Sound::Approve);
+            r->rings = 0;
+            settle(item.id,choice ? 0 : time()+snoozeSeconds);
+            return;
+        } else if (r) {
+            r->quiet = true;
+            if (ring==item.id) ring.clear();
+        }
         waiting = true;
         ui.sound(Sound::Approve);
         send("{\"type\":\"answer\",\"id\":"+quote(item.id)+",\"approved\":true,\"choice\":"+std::to_string(choice)+"}");
@@ -1163,6 +1354,7 @@ bool Robot::action(Action a) {
     if (reading()) {
         if (a==Action::Back) {
             if (mail.expanded()) mail.collapse();
+            else if (ringing()) postpone();
             else closeMail();
         }
         else if (mail.expanded()) {
@@ -1226,6 +1418,7 @@ void Robot::update(uint32_t now) {
         late.swap(held);
         for (auto &message : late) handle(message,now);
     }
+    alarms(now);
     if (remindAt && !reading() && !inbox.empty() && int32_t(now-remindAt)>=0) {
         ui.attend();
         ++reminded;

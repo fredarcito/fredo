@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <vector>
 #include <string>
+#include <optional>
 
 using fredo::Ui;
 using Action = Ui::Action;
@@ -77,7 +78,7 @@ static void check(bool ok, const char *what) {
 static std::string heard;
 static std::string takeHeard() { return std::exchange(heard, {}); }
 static void listen() {
-    ui.onSound = [](fredo::Sound sound) { heard += "WTHUDSQAYLtkB"[int(sound)]; };
+    ui.onSound = [](fredo::Sound sound) { heard += "WTHUDSQAYLtkBR"[int(sound)]; };
 }
 // Lines and arcs paint each pixel once. They have to look like the row of dots they stand for.
 static void testStrokes() {
@@ -134,6 +135,130 @@ static void testVoice() {
         }
         check(takes[0] != takes[1], "a sound is never twice the same");
     }
+}
+// Reminders: the board rings by itself, and what they answer reaches the computer later.
+static std::time_t wallNow;
+template <class Snapshot> static void testAlarm(Snapshot snapshot) {
+    static std::vector<std::string> sent;
+    static std::string saved;
+    sent.clear();
+    saved.clear();
+    wallNow = 1798200000;
+    std::optional<fredo::Robot> robot;
+    auto boot = [&] {
+        robot.reset();
+        robot.emplace(ui, [](const std::string &message) { sent.push_back(message); });
+        robot->wall = [] { return wallNow; };
+        robot->keep = [](const std::string &text) { saved = text; };
+        robot->remember(saved);
+    };
+    boot();
+    listen();
+    takeHeard();
+    auto run = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot->update(ticks);
+            render(ticks + 17);
+        }
+    };
+    auto tap = [&](int x) {
+        run(300);
+        ui.pointerDown(int(x * fredo::k), int(250 * fredo::k));
+        ui.pointerUp(int(x * fredo::k), int(250 * fredo::k));
+        run(34);
+    };
+    auto list = [&](const char *id, long long due) {
+        return std::string(R"({"type":"reminders","items":[{"id":")") + id + R"(","source":"Recordatorio","title":"Llamar a Ana","options":["Posponer","Leído"],"due":)" + std::to_string(due) + "}]}";
+    };
+    const std::string none = R"({"type":"reminders","items":[]})", empty = R"({"type":"inbox","items":[]})";
+    const long long due = wallNow + 100;
+    check(robot->handle(list("r1", due), ticks), "reminders");
+    robot->handle(R"({"type":"offline"})", ticks);
+    boot(); // turned off and on, with no computer in sight
+    run(1000);
+    check(!robot->reading() && takeHeard().empty(), "not yet");
+    wallNow = due;
+    run(400);
+    snapshot("alarm");
+    check(robot->ringing() && robot->reading() && takeHeard() == "R", "it rings without the computer");
+    run(10000);
+    check(takeHeard().size() >= 4 && !ui.resting(ticks), "again and again, with the screen on");
+    robot->handle(R"({"type":"clear"})", ticks);
+    run(100);
+    check(robot->ringing() && robot->reading(), "an agent cannot take it away");
+    ui.napOnBattery = ui.napOnCable = 30;
+    run(50000);
+    check(!robot->ringing() && !robot->reading() && robot->unread() == 0, "after a minute it puts itself off");
+    takeHeard();
+    for (int again = 2; again <= 3; ++again) {
+        wallNow += 599;
+        run(100);
+        check(!robot->ringing(), "not before ten minutes");
+        ++wallNow;
+        run(100);
+        check(robot->ringing(), "and it comes back");
+        run(61000);
+    }
+    check(!robot->ringing() && robot->unread() == 1, "the third time it stays, in silence");
+    takeHeard();
+    run(5000);
+    check(takeHeard().empty(), "in silence");
+    // Read, still without the computer: it hears of it when it comes back with its old list.
+    sent.clear();
+    tap(268);
+    check(!robot->reading() && robot->unread() == 0, "read");
+    boot();
+    sent.clear();
+    robot->handle(list("r1", due), ticks);
+    robot->handle(R"({"type":"inbox","items":[{"id":"r1","kind":"ask","title":"Llamar a Ana","source":"Recordatorio","options":["Posponer","Leído"]}]})", ticks);
+    run(100);
+    check(!robot->ringing() && robot->unread() == 0, "what was read does not ring again");
+    check(sent == std::vector<std::string>{R"({"type":"reminder","id":"r1","due":null})"}, "the computer hears of it");
+    robot->handle(none, ticks);
+    robot->handle(empty, ticks);
+    check(saved == R"({"items":[],"done":[]})", "and then it is forgotten");
+    // With the computer: its question and the board's are one, and an agent's waits below.
+    robot->handle(R"({"type":"inbox","items":[{"id":"q","kind":"ask","title":"npm test","source":"codex:1"}]})", ticks);
+    robot->handle(list("r2", wallNow), ticks);
+    run(100);
+    check(robot->ringing() && robot->unread() == 2, "it comes before a question");
+    robot->handle(R"({"type":"inbox","items":[{"id":"q","kind":"ask","title":"npm test","source":"codex:1"}]})", ticks);
+    run(100);
+    check(robot->ringing() && robot->unread() == 2, "a mailbox without it does not stop it");
+    robot->handle(R"({"type":"inbox","items":[{"id":"q","kind":"ask","title":"npm test","source":"codex:1"},{"id":"r2","kind":"ask","title":"Llamar a Ana","source":"Recordatorio","options":["Posponer","Leído"]}]})", ticks);
+    run(100);
+    check(robot->ringing() && robot->unread() == 2, "nor does it come twice");
+    sent.clear();
+    robot->postpone(); // the small button
+    check(sent == std::vector<std::string>{R"({"type":"reminder","id":"r2","due":)" + std::to_string(wallNow + 600) + "}"}, "put off");
+    check(!robot->ringing() && robot->reading() && robot->unread() == 1, "back to the question");
+    robot->handle(R"({"type":"inbox","items":[{"id":"q","kind":"ask","title":"npm test","source":"codex:1"}]})", ticks);
+    robot->handle(list("r2", wallNow + 600), ticks);
+    check(saved.find(R"("done":[]})") != std::string::npos, "both agree");
+    robot->handle(empty, ticks);
+    wallNow += 600;
+    run(100);
+    check(robot->ringing(), "the put off one rings");
+    // Deleted by voice, or read on the computer.
+    robot->handle(none, ticks);
+    run(100);
+    check(!robot->ringing() && !robot->reading() && robot->unread() == 0, "and stops if it is gone");
+    // Without a clock only the computer knows when.
+    wallNow = 100;
+    robot->handle(list("r3", 1798300000), ticks);
+    run(100);
+    check(!robot->ringing(), "no clock, no alarm");
+    robot->handle(R"({"type":"inbox","items":[{"id":"r3","kind":"ask","title":"Llamar a Ana","source":"Recordatorio","options":["Posponer","Leído"]}]})", ticks);
+    run(100);
+    check(robot->ringing(), "the computer rings it");
+    sent.clear();
+    robot->postpone();
+    check(!robot->ringing() && sent == std::vector<std::string>{R"({"type":"answer","id":"r3","approved":true,"choice":0})"}, "and the computer puts it off");
+    robot->handle(none, ticks);
+    robot->handle(empty, ticks);
+    run(600);
+    ui.napOnCable = 300;
+    ui.onSound = nullptr;
 }
 // Capture the actual idle schedule, skipping only the quiet gaps between gestures.
 template<class Snapshot>
@@ -1569,6 +1694,7 @@ static void test(bool capture, bool review, bool motion) {
     testLongText(shot);
     testMaze(shot);
     testPotato(shot);
+    testAlarm(shot);
     testBattery(shot);
     std::printf("PASS %zu gallery pages and interactive controls\n", std::size(gallery));
     std::sort(draws.begin(), draws.end());

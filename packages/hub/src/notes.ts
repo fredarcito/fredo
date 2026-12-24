@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { z } from 'zod';
+import type { RobotCommand } from '@fredo/protocol';
 import type { Inbox } from './inbox.ts';
 
 const TICK_MS = 1000;
@@ -15,6 +16,9 @@ const SNOOZE_MS = 10 * 60_000;
 /** The agent takes a moment: "in one minute" may be over when its answer comes. */
 const LATE_MS = 5 * 60_000;
 const MAX = 500;
+/** What a board keeps in its settings memory, which is small: the next ones, up to this many bytes. */
+const BOARD_BYTES = 4000;
+const BOARD_TITLE = 120;
 
 const text = z.string().trim().min(1).max(500);
 /** What the agent makes of their words. `when` is local time, without a zone. */
@@ -70,6 +74,8 @@ export class Notes {
   /** Reminders that wait in the mailbox now. */
   private readonly waiting = new Set<string>();
   private readonly inbox: Inbox;
+  /** They changed: for the boards. */
+  changed: () => void = () => {};
   private readonly file: string | undefined;
   private readonly now: () => number;
   private readonly timer: ReturnType<typeof setInterval>;
@@ -122,6 +128,36 @@ export class Notes {
       this.waiting.add(note.id);
       void this.remind(note);
     }
+  }
+
+  /** For the boards, which ring by themselves. */
+  next(): Extract<RobotCommand, { type: 'reminders' }>['items'] {
+    const items = [];
+    let bytes = 0;
+    for (const { id, text, due, lang } of this.list()) {
+      if (!due) break; // the notes come after
+      const say = WORDS[lang] ?? WORDS.en!;
+      const title = [...text];
+      const item = {
+        id: REMINDER + id, source: say.source, title: title.length > BOARD_TITLE ? `${title.slice(0, BOARD_TITLE - 1).join('')}…` : text,
+        options: [say.later, say.done], due: Math.floor(Date.parse(due) / 1000),
+      };
+      bytes += Buffer.byteLength(JSON.stringify(item)) + 1;
+      if (bytes > BOARD_BYTES) break;
+      items.push(item);
+    }
+    return items;
+  }
+
+  /** Answered on a board: put off until `due`, in seconds, or read. */
+  settle(id: string, due: number | null): void {
+    const note = this.notes.find(one => one.due && REMINDER + one.id === id);
+    if (!note) return;
+    if (due === null) return this.remove(note.id);
+    const later = new Date(due * 1000).toISOString();
+    if (note.due === later) return;
+    this.save(this.notes.map(one => (one === note ? { ...one, due: later } : one)));
+    this.inbox.cancel(id);
   }
 
   close(): void {
@@ -177,6 +213,7 @@ export class Notes {
       renameSync(tmp, this.file);
     }
     this.notes = next;
+    this.changed();
   }
 }
 

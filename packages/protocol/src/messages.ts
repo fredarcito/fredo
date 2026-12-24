@@ -320,13 +320,19 @@ export const RobotCommand = z.discriminatedUnion('type', [
     .object({ type: z.literal('relay'), ...envelope, url: z.string().nullable() })
     .describe('EXPERIMENTAL. Where the board finds this computer when it is away from home (packages/relay), or null if the person does not want that. Not a screen message.'),
   z
+    .object({
+      type: z.literal('reminders'), ...envelope,
+      items: z.array(z.object({ id: text, source: text, title: text, options: z.array(text).length(2), due: z.number().int() })),
+    })
+    .describe('EXPERIMENTAL. The next reminders, so that the board rings by itself, also without the computer: `due` in seconds since 1970, `options` later and read, `id` the one of its question in the mailbox. Sent to boards on connect and whenever they change. Not a screen message.'),
+  z
     .object({ type: z.literal('voice'), ...envelope, state: z.enum(['start', 'end']) })
     .describe('EXPERIMENTAL. Fredo reads an answer aloud: its sound comes in binary messages between start and end, each one an Opus packet. Only to the robot someone talked to. Not a screen message.'),
 ]);
 export type RobotCommand = z.output<typeof RobotCommand>;
 export type RobotCommandOf<T extends MessageType> = Extract<RobotCommand, { type: T }>;
-/** Commands that change the screen (everything but `voice`, `working`, `relay` and the `modules`, `status`, `inbox` and `assistants` syncs). */
-export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' | 'voice' | 'working' | 'relay' }>;
+/** Commands that change the screen (everything but `voice`, `working`, `relay`, `reminders` and the `modules`, `status`, `inbox` and `assistants` syncs). */
+export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' | 'voice' | 'working' | 'relay' | 'reminders' }>;
 
 // ── Robot → hub ───────────────────────────────────────────────────────────────
 
@@ -362,7 +368,10 @@ export const TalkEvent = z.object({ type: z.literal('talk'), state: z.enum(['end
 /** EXPERIMENTAL. The person chose on the robot who answers what they say. */
 export const AssistantEvent = z.object({ type: z.literal('assistant'), id: text });
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent]);
+/** EXPERIMENTAL. The person answered a reminder on a board, perhaps a while ago, without the computer: put off until `due` (seconds since 1970), or read (null). The board says it again until `reminders` agrees. */
+export const ReminderEvent = z.object({ type: z.literal('reminder'), id: text, due: z.number().int().positive().max(8.64e12).nullable() });
+
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────

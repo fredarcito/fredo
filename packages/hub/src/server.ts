@@ -122,12 +122,16 @@ export function createApp(
   speaker?: Voice,
   /** Where a board finds this computer from another network (relay.ts). Undefined: nowhere to tell. */
   away?: () => string | null | undefined,
+  notes?: Notes,
 ) {
   const app = new Hono();
   const live = liveBuild &&
     new LiveModules(modules, () => void modulesCommand().then(cmd => dispatcher.sync(cmd)), liveBuild);
   const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
   const robots = new Map<RobotLink, RobotInfo>();
+  /** The ones that ring by themselves. */
+  const boards = new Set<RobotLink>();
+  if (notes) notes.changed = () => { for (const board of boards) board.send(remindersCommand(notes)); };
   const sockets = new Set<{ close(code?: number, reason?: string): void }>();
 
   // JSON only: forces a CORS preflight, so other websites cannot post to the hub.
@@ -337,6 +341,11 @@ export function createApp(
             if (link === self) self.send(cmd);
           });
           self.send(statusCommand(status.state));
+          // Before the mailbox: it says which of its questions are reminders.
+          if (notes && answers && msg.robot.kind === 'device') {
+            boards.add(self);
+            self.send(remindersCommand(notes));
+          }
           self.send(inboxCommand(inbox.list()));
           const url = msg.robot.kind === 'device' ? away?.() : undefined;
           if (url !== undefined) self.send(relayCommand(url));
@@ -346,6 +355,12 @@ export function createApp(
           link.send(inboxCommand(inbox.list())); // it may have taken the item off its screen
         } else if (link && msg.type === 'answer') {
           inbox.answer(msg.id, msg.approved, msg.choice);
+        } else if (link && msg.type === 'reminder') {
+          try {
+            notes?.settle(msg.id, msg.due);
+          } catch (err) {
+            console.error('notes:', (err as Error).message); // the board says it again
+          }
         } else if (link && msg.type === 'dismiss') {
           inbox.dismiss(msg.id);
         } else if (link && msg.type === 'priority') {
@@ -367,6 +382,7 @@ export function createApp(
         if (!link) return;
         dispatcher.removeRobot(link);
         robots.delete(link);
+        boards.delete(link);
         link = null;
       },
     };
@@ -403,6 +419,13 @@ const inboxCommand = (items: InboxItem[]): RobotCommand => ({
 
 const relayCommand = (url: string | null): RobotCommand => ({ type: 'relay', id: `relay-${Date.now().toString(36)}`, url });
 
+let remindersSeq = 0;
+const remindersCommand = (notes: Notes): RobotCommand => ({
+  type: 'reminders',
+  id: `reminders-${Date.now().toString(36)}-${++remindersSeq}`,
+  items: notes.next(),
+});
+
 let statusSeq = 0;
 const statusCommand = (state: StatusState): RobotCommand => ({
   type: 'status',
@@ -424,7 +447,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const voice = opts.voice && new Voice(opts.voice);
   let relay: Relay | undefined;
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
-    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined);
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes);
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey));
   if (voice && opts.appKey) app.route('/', voice.routes(opts.appKey));

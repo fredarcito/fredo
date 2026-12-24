@@ -1,6 +1,8 @@
 #pragma once
 #include "ui.hpp"
 #include "view.hpp"
+#include <cstdint>
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -29,6 +31,16 @@ class Robot {
     // The person holds the button to talk: back to his face, listening, until they let go.
     void listen(bool on);
     bool listening() const { return hearing || status == "listening"; }
+    // Reminders. The board keeps the next ones and rings by itself, also without the computer;
+    // what the person answers meanwhile is told when it comes back. keep() gets all of it as
+    // text each time it changes, and remember() takes it back when he starts.
+    void (*keep)(const std::string &) = nullptr;
+    void remember(const std::string &json);
+    bool ringing() const { return !ring.empty(); }
+    void postpone();
+    std::time_t (*wall)() = [] { return std::time(nullptr); };
+    static constexpr uint32_t ringMs = 60000;
+    static constexpr int snoozeSeconds = 600, mostRings = 3;
     // A tap on a button of a view (mode "view"): the host may act on it, such as
     // the Mac pet's "Responder" on an agent's answer. Index is the button's.
     using Tap = void (*)(const char *key, int index, void *context);
@@ -39,7 +51,22 @@ class Robot {
     friend class Ui;
     using S = std::string;
     struct Module { S id, icon, initials, view, mood; };
-    struct Item { S id, source, title, detail, label; bool ask, priority; std::vector<S> options; };
+    struct Item { S id, source, title, detail, label; bool ask, priority; std::vector<S> options; bool own = false; };
+    // `due` in seconds since 1970. Quiet: it rang enough, and only waits in the mailbox.
+    struct Reminder { S id, source, title; std::vector<S> options; int64_t due = 0; int rings = 0; bool quiet = false; };
+    // Answered here, and the computer has not said that it knows. `due` 0: read.
+    struct Settled { S id; int64_t due; };
+    std::vector<Reminder> reminders;
+    std::vector<Settled> settled;
+    S ring, before, kept; // the one that rings; the item it covered; the last text for keep()
+    uint32_t ringSince = 0, ringAt = 0;
+    int64_t time() const; // 0: he does not know it yet
+    Reminder *reminder(const S &id);
+    void store();
+    void tell(const Settled &one);
+    void settle(S id, int64_t due);
+    void dropOwn();
+    void alarms(uint32_t now);
     Ui &ui;
     Sender send;
     View content, mail;

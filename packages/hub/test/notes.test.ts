@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { assistant } from '../src/assistant.ts';
 import { Inbox } from '../src/inbox.ts';
 import { clock, Notes, REMINDER } from '../src/notes.ts';
+import { startHub } from '../src/server.ts';
+import { waitFor } from '../src/testing.ts';
 import { Watch } from '../src/watch.ts';
 
 let dir: string, file: string, now: number, inbox: Inbox;
@@ -149,4 +151,63 @@ it('says it is a reminder when it calls the phone', async () => {
   watch.tick(0);
   watch.tick(60_000);
   expect(call.mock.calls[0]?.[1]).toBe('Hola, soy Fredo. Tenés un recordatorio.');
+});
+
+it('gives a board the next ones, as many as it can keep', () => {
+  const notes = start();
+  notes.apply({ do: 'note', text: 'solo una nota' }, 'es');
+  for (let i = 40; i > 0; i--) notes.apply({ do: 'remind', text: `${i} ${'ñ'.repeat(400)}`, when: `2027-01-01T10:${String(i).padStart(2, '0')}` }, 'es');
+  const next = notes.next();
+  expect(next.length).toBeGreaterThan(5);
+  expect(Buffer.byteLength(JSON.stringify(next))).toBeLessThan(4100);
+  expect(next[0]).toMatchObject({ source: 'Recordatorio', options: ['Posponer', 'Leído'], due: at('2027-01-01T10:01:00') / 1000 });
+  expect(next[0]!.title).toMatch(/^1 ñ+…$/);
+});
+
+it('takes what was answered on a board, also what it no longer has', () => {
+  const notes = start();
+  notes.apply({ do: 'remind', text: 'Llamar a Ana', when: '2026-12-24T14:00' }, 'es');
+  notes.tick();
+  const { id } = notes.next()[0]!;
+  expect(inbox.size).toBe(1);
+  const later = at('2026-12-24T14:10:00') / 1000;
+  notes.settle(id, later);
+  expect(inbox.size).toBe(0);
+  expect(notes.next()[0]!.due).toBe(later);
+  notes.settle(id, null);
+  notes.settle(id, null);
+  notes.settle(id, later);
+  expect(notes.list()).toEqual([]);
+});
+
+it('only tells the boards that may answer, and keeps them up to date', async () => {
+  const saved = [{ id: 'a', text: 'Llamar a Ana', at: '2026-01-01T00:00:00.000Z', due: '2099-01-01T10:00:00.000Z', lang: 'es' }];
+  await writeFile(file, JSON.stringify(saved));
+  const hub = await startHub({ port: 0, appKey: 'the-key', notesFile: file });
+  const connect = async (kind: string, key?: string) => {
+    const ws = new WebSocket(`${hub.url.replace('http', 'ws')}/ws`, (key && { headers: { authorization: `Bearer ${key}` } }) as never);
+    const got: { type: string; items: { id: string }[] }[] = [];
+    ws.addEventListener('message', e => { got.push(JSON.parse(String(e.data))); });
+    await new Promise(r => ws.addEventListener('open', r, { once: true }));
+    ws.send(JSON.stringify({ type: 'hello', protocol: 1, robot: { kind } }));
+    await waitFor(() => got.some(m => m.type === 'inbox'));
+    return { ws, lists: () => got.filter(m => m.type === 'reminders').map(m => m.items.map(i => i.id)) };
+  };
+  try {
+    const board = await connect('device', 'the-key');
+    const stranger = await connect('device');
+    const pet = await connect('virtual', 'the-key');
+    expect(board.lists()).toEqual([['reminder-a']]);
+    const read = JSON.stringify({ type: 'reminder', id: 'reminder-a', due: null });
+    stranger.ws.send(read);
+    await new Promise(r => setTimeout(r, 50));
+    expect(JSON.parse(await readFile(file, 'utf8'))).toHaveLength(1);
+    board.ws.send(read);
+    await waitFor(() => board.lists().length === 2);
+    expect(board.lists()[1]).toEqual([]);
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual([]);
+    expect([...stranger.lists(), ...pet.lists()]).toEqual([]);
+  } finally {
+    await hub.close();
+  }
 });

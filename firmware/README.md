@@ -216,6 +216,14 @@ himself off with the battery at 2 % for a minute. Two traps, both seen on the bo
 
 Every 10 seconds the log says how warm the processor and the power chip are.
 
+### The reminders
+
+The hub sends the next ones (`reminders`, about 4 KB of them) and the board keeps them in its
+settings, so it rings on time without the computer or the Wi-Fi (`Robot::alarms`). What the person
+answers meanwhile is kept too, and told again until the hub's list agrees. He needs the time of day,
+which comes from the internet once he is on: just turned on without Wi-Fi, he may not know it, and
+then only the hub makes him ring. Turned off with the small button, he does not ring.
+
 ### The gestures
 
 Swiping down on the face opens the panel: battery, sound, sleep, brightness and volume.

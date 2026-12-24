@@ -1208,6 +1208,69 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "reminders"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "source": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "options": {
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "due": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "id",
+                  "source",
+                  "title",
+                  "options",
+                  "due"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "items"
+          ],
+          "additionalProperties": false,
+          "description": "EXPERIMENTAL. The next reminders, so that the board rings by itself, also without the computer: `due` in seconds since 1970, `options` later and read, `id` the one of its question in the mailbox. Sent to boards on connect and whenever they change. Not a screen message."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "voice"
             },
             "id": {

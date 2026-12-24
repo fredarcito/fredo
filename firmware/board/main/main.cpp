@@ -97,6 +97,19 @@ static void saveSettings() {
     if (nvs_commit(settings) != ESP_OK) ESP_LOGW(TAG, "settings not saved");
 }
 
+// The next reminders, and what was answered without the computer. Up to twice what the hub
+// sends (notes.ts), for the answers.
+static void loadReminders() {
+    robot->keep = [](const std::string &text) {
+        if (nvs_set_blob(settings, "reminders", text.data(), text.size()) != ESP_OK || nvs_commit(settings) != ESP_OK)
+            ESP_LOGW(TAG, "reminders not saved");
+    };
+    size_t length = 0;
+    if (nvs_get_blob(settings, "reminders", nullptr, &length) != ESP_OK || !length) return;
+    std::string text(length, 0);
+    if (nvs_get_blob(settings, "reminders", text.data(), &length) == ESP_OK) robot->remember(text);
+}
+
 static void tell(const char *title, const char *text, uint32_t now) {
     robot->handle(std::string(R"({"type":"view","view":{"root":"all","elements":{)") +
                       R"("all":{"type":"center","props":{},"children":["title","text"]},)" +
@@ -151,6 +164,7 @@ static void turnOff(uint32_t now) {
     static uint32_t since;
     static bool ready; // the press that woke him does not count
     static bool held, silenced;
+    static bool rang; // a press while a reminder rings only puts it off, like a phone's
     if (!leaving) {
         const bool down = buttons::small();
         const bool released = held && !down && ready && !woken;
@@ -158,9 +172,11 @@ static void turnOff(uint32_t now) {
         if (down) {
             ui.use();
             silenced = hush() || (held && silenced);
+            rang = robot->ringing() || (held && rang);
         }
         held = down;
         if (released && ui.hot()) ui.action(Ui::Action::Back); // the way out of a round
+        else if (released && rang) robot->postpone();
         else if (released && !silenced && !talking) {
             ui.sleepNow();
             atOnce = true;
@@ -418,6 +434,7 @@ extern "C" void app_main() {
     ESP_ERROR_CHECK(bsp_display_lock(-1));
     ui.mount(nullptr, uint32_t(esp_timer_get_time() / 1000));
     robot = new fredo::Robot(ui, hub::send);
+    loadReminders();
     auto *glass = lv_screen_active();
     lv_obj_remove_flag(glass, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(glass, touch, LV_EVENT_ALL, nullptr);
