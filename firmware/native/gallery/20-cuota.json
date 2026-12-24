@@ -1,0 +1,127 @@
+{
+  "root": "root",
+  "elements": {
+    "h0": {
+      "type": "label",
+      "props": {
+        "text": "Queda"
+      },
+      "children": []
+    },
+    "h1": {
+      "type": "label",
+      "props": {
+        "text": "5 horas"
+      },
+      "children": []
+    },
+    "h2": {
+      "type": "label",
+      "props": {
+        "text": "Semana"
+      },
+      "children": []
+    },
+    "head": {
+      "type": "stack",
+      "props": {
+        "direction": "row",
+        "gap": "sm"
+      },
+      "children": [
+        "h0",
+        "h1",
+        "h2"
+      ]
+    },
+    "n0": {
+      "type": "text",
+      "props": {
+        "text": "Claude"
+      },
+      "children": []
+    },
+    "d0": {
+      "type": "progressRing",
+      "props": {
+        "value": 82,
+        "label": "16:40"
+      },
+      "children": []
+    },
+    "w0": {
+      "type": "progressRing",
+      "props": {
+        "value": 15,
+        "label": "lun 14",
+        "tone": "bad"
+      },
+      "children": []
+    },
+    "a0": {
+      "type": "stack",
+      "props": {
+        "direction": "row",
+        "gap": "sm"
+      },
+      "children": [
+        "n0",
+        "d0",
+        "w0"
+      ]
+    },
+    "n1": {
+      "type": "text",
+      "props": {
+        "text": "Codex"
+      },
+      "children": []
+    },
+    "d1": {
+      "type": "progressRing",
+      "props": {
+        "value": 100,
+        "label": " "
+      },
+      "children": []
+    },
+    "w1": {
+      "type": "progressRing",
+      "props": {
+        "value": 64,
+        "label": "mié 16"
+      },
+      "children": []
+    },
+    "a1": {
+      "type": "stack",
+      "props": {
+        "direction": "row",
+        "gap": "sm"
+      },
+      "children": [
+        "n1",
+        "d1",
+        "w1"
+      ]
+    },
+    "table": {
+      "type": "stack",
+      "props": {
+        "gap": "sm"
+      },
+      "children": [
+        "head",
+        "a0",
+        "a1"
+      ]
+    },
+    "root": {
+      "type": "center",
+      "props": {},
+      "children": [
+        "table"
+      ]
+    }
+  }
+}

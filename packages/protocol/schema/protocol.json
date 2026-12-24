@@ -820,31 +820,50 @@
                     ]
                   },
                   "source": {
-                    "type": "object",
-                    "properties": {
-                      "weather": {
+                    "anyOf": [
+                      {
                         "type": "object",
                         "properties": {
-                          "city": {
-                            "description": "Default: located by the hub's IP address.",
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 60
-                          },
-                          "country": {
-                            "description": "ISO country code that narrows the city, e.g. \"UY\".",
-                            "type": "string",
-                            "pattern": "^[A-Z]{2}$"
+                          "weather": {
+                            "type": "object",
+                            "properties": {
+                              "city": {
+                                "description": "Default: located by the hub's IP address.",
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 60
+                              },
+                              "country": {
+                                "description": "ISO country code that narrows the city, e.g. \"UY\".",
+                                "type": "string",
+                                "pattern": "^[A-Z]{2}$"
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "Current weather from Open-Meteo: temperature, sky, high and low, humidity."
                           }
                         },
-                        "additionalProperties": false,
-                        "description": "Current weather from Open-Meteo: temperature, sky, high and low, humidity."
+                        "required": [
+                          "weather"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "usage": {
+                            "type": "object",
+                            "properties": {},
+                            "additionalProperties": false,
+                            "description": "What is left of this computer's Claude and Codex plans: the 5-hour window and the week. Suggested icon: \"gauge\"."
+                          }
+                        },
+                        "required": [
+                          "usage"
+                        ],
+                        "additionalProperties": false
                       }
-                    },
-                    "required": [
-                      "weather"
                     ],
-                    "additionalProperties": false,
                     "description": "EXPERIMENTAL. Live data: the hub rebuilds the view every 15 minutes."
                   },
                   "view": {
@@ -1203,31 +1222,50 @@
           ]
         },
         "source": {
-          "type": "object",
-          "properties": {
-            "weather": {
+          "anyOf": [
+            {
               "type": "object",
               "properties": {
-                "city": {
-                  "description": "Default: located by the hub's IP address.",
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 60
-                },
-                "country": {
-                  "description": "ISO country code that narrows the city, e.g. \"UY\".",
-                  "type": "string",
-                  "pattern": "^[A-Z]{2}$"
+                "weather": {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "description": "Default: located by the hub's IP address.",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "country": {
+                      "description": "ISO country code that narrows the city, e.g. \"UY\".",
+                      "type": "string",
+                      "pattern": "^[A-Z]{2}$"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Current weather from Open-Meteo: temperature, sky, high and low, humidity."
                 }
               },
-              "additionalProperties": false,
-              "description": "Current weather from Open-Meteo: temperature, sky, high and low, humidity."
+              "required": [
+                "weather"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "usage": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false,
+                  "description": "What is left of this computer's Claude and Codex plans: the 5-hour window and the week. Suggested icon: \"gauge\"."
+                }
+              },
+              "required": [
+                "usage"
+              ],
+              "additionalProperties": false
             }
-          },
-          "required": [
-            "weather"
           ],
-          "additionalProperties": false,
           "description": "EXPERIMENTAL. Live data: the hub rebuilds the view every 15 minutes."
         },
         "view": {
@@ -1323,31 +1361,50 @@
           ]
         },
         "source": {
-          "type": "object",
-          "properties": {
-            "weather": {
+          "anyOf": [
+            {
               "type": "object",
               "properties": {
-                "city": {
-                  "description": "Default: located by the hub's IP address.",
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 60
-                },
-                "country": {
-                  "description": "ISO country code that narrows the city, e.g. \"UY\".",
-                  "type": "string",
-                  "pattern": "^[A-Z]{2}$"
+                "weather": {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "description": "Default: located by the hub's IP address.",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "country": {
+                      "description": "ISO country code that narrows the city, e.g. \"UY\".",
+                      "type": "string",
+                      "pattern": "^[A-Z]{2}$"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Current weather from Open-Meteo: temperature, sky, high and low, humidity."
                 }
               },
-              "additionalProperties": false,
-              "description": "Current weather from Open-Meteo: temperature, sky, high and low, humidity."
+              "required": [
+                "weather"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "usage": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false,
+                  "description": "What is left of this computer's Claude and Codex plans: the 5-hour window and the week. Suggested icon: \"gauge\"."
+                }
+              },
+              "required": [
+                "usage"
+              ],
+              "additionalProperties": false
             }
-          },
-          "required": [
-            "weather"
           ],
-          "additionalProperties": false,
           "description": "EXPERIMENTAL. Live data: the hub rebuilds the view every 15 minutes."
         },
         "view": {
@@ -1460,31 +1517,50 @@
                 ]
               },
               "source": {
-                "type": "object",
-                "properties": {
-                  "weather": {
+                "anyOf": [
+                  {
                     "type": "object",
                     "properties": {
-                      "city": {
-                        "description": "Default: located by the hub's IP address.",
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 60
-                      },
-                      "country": {
-                        "description": "ISO country code that narrows the city, e.g. \"UY\".",
-                        "type": "string",
-                        "pattern": "^[A-Z]{2}$"
+                      "weather": {
+                        "type": "object",
+                        "properties": {
+                          "city": {
+                            "description": "Default: located by the hub's IP address.",
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 60
+                          },
+                          "country": {
+                            "description": "ISO country code that narrows the city, e.g. \"UY\".",
+                            "type": "string",
+                            "pattern": "^[A-Z]{2}$"
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "Current weather from Open-Meteo: temperature, sky, high and low, humidity."
                       }
                     },
-                    "additionalProperties": false,
-                    "description": "Current weather from Open-Meteo: temperature, sky, high and low, humidity."
+                    "required": [
+                      "weather"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "usage": {
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": false,
+                        "description": "What is left of this computer's Claude and Codex plans: the 5-hour window and the week. Suggested icon: \"gauge\"."
+                      }
+                    },
+                    "required": [
+                      "usage"
+                    ],
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "weather"
                 ],
-                "additionalProperties": false,
                 "description": "EXPERIMENTAL. Live data: the hub rebuilds the view every 15 minutes."
               },
               "view": {

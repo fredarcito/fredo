@@ -2,17 +2,22 @@
 // the hub at start and every 15 minutes, so the robot keeps receiving plain views.
 // A failed refresh keeps the last good view.
 
+import { isDeepStrictEqual } from 'node:util';
 import type { Module, ModuleSource } from '@fredo/protocol';
 import type { ModuleStore } from './modules.ts';
-import { weatherView, type WeatherView } from './weather.ts';
+import { Usage } from './usage.ts';
+import { weatherView, type BuiltView } from './weather.ts';
 
 export const LIVE_EVERY_MS = 15 * 60 * 1000;
+/** Asking the agents for their usage starts their programs: while they work, not more often than this. */
+const USAGE_EVERY_MS = 5 * 60 * 1000;
 
-export type BuildView = (source: ModuleSource) => Promise<WeatherView>;
-export const buildView: BuildView = source => weatherView(source.weather);
+export type BuildView = (source: ModuleSource) => Promise<BuiltView>;
+const usage = new Usage();
+export const buildView: BuildView = source => ('usage' in source ? usage.view() : weatherView(source.weather));
 
 /** Shown until the first refresh of a module saved with only a source. */
-export const pendingView = (name: string): WeatherView => ({
+export const pendingView = (name: string): BuiltView => ({
   root: 'root',
   elements: {
     root: { type: 'center', props: {}, children: ['n0', 'n1'] },
@@ -24,6 +29,7 @@ export const pendingView = (name: string): WeatherView => ({
 export class LiveModules {
   private timer: NodeJS.Timeout | undefined;
   private queue: Promise<void> = Promise.resolve();
+  private usageAt = -Infinity;
 
   private readonly store: ModuleStore;
   /** Called after any view changed: the hub sends the dial again. */
@@ -49,14 +55,21 @@ export class LiveModules {
     clearInterval(this.timer);
   }
 
-  /** Rebuild every live module, or only `id`. Calls run one after another. */
-  refresh(id?: string): Promise<void> {
+  /** An agent finished a turn: less is left of its plan. */
+  worked(): void {
+    if (Date.now() - this.usageAt >= USAGE_EVERY_MS) void this.refresh((_, source) => 'usage' in source);
+  }
+
+  /** Rebuild every live module, or only some. Calls run one after another. */
+  refresh(only: (id: string, source: ModuleSource) => boolean = () => true): Promise<void> {
     const run = async () => {
       let any = false;
       for (const m of await this.store.list()) {
-        if (!m.source || (id && m.id !== id)) continue;
+        if (!m.source || !only(m.id, m.source)) continue;
+        if ('usage' in m.source) this.usageAt = Date.now();
         try {
           const view = await this.build(m.source);
+          if (isDeepStrictEqual(view, m.view)) continue;
           await this.store.save(inputOf(m, view));
           any = true;
         } catch {
@@ -70,6 +83,6 @@ export class LiveModules {
   }
 }
 
-function inputOf({ createdAt: _c, updatedAt: _u, ...m }: Module, view: WeatherView) {
+function inputOf({ createdAt: _c, updatedAt: _u, ...m }: Module, view: BuiltView) {
   return { ...m, view: view as Module['view'] };
 }

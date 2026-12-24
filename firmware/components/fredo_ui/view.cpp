@@ -845,10 +845,14 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     }
     case Progress: {
         if (w < 160) {
-            g.arc(x,y,36,-pi/2,1.5f*pi,2,track);
-            g.arc(x,y,36,-pi/2,2*pi*ratio-pi/2,2,accent);
+            // Its label goes under the ring, in the room it leaves.
+            const char *caption = str(p,"label");
+            const float cy = *caption ? y-14 : y;
+            g.arc(x,cy,36,-pi/2,1.5f*pi,2,track);
+            g.arc(x,cy,36,-pi/2,2*pi*ratio-pi/2,2,accent);
             Write(buf).fixed(100*pct, 0) << '%';
-            g.text(buf,x,y,64,white);
+            g.text(buf,x,cy,64,white);
+            g.text(caption,x,y+42,w,grey);
             break;
         }
         const float left = x-w/2, cx=x+w/2-37;

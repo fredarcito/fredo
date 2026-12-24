@@ -213,7 +213,7 @@ export function createApp(
     const module = await modules.save({ ...input, view: view ?? pendingView(input.name) });
     dispatcher.sync(await modulesCommand());
     // A live module gets its real view right away, then every 15 minutes.
-    if (module.source) void live?.refresh(module.id);
+    if (module.source) void live?.refresh(id => id === module.id);
     return c.json(module, 201);
   });
 
@@ -230,6 +230,7 @@ export function createApp(
     const parsed = MESSAGES.status.safeParse(await readJson(c));
     if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
     const state = status.set(parsed.data.source ?? '', parsed.data.state);
+    if (parsed.data.state === 'answering') live?.worked();
     return c.json({ state }, 202);
   });
   app.get('/status', c => c.json({ state: status.state }));

@@ -137,20 +137,27 @@ const moduleId = z
  * start and every 15 minutes; the robot only ever receives views.
  */
 export const ModuleSource = z
-  .object({
-    weather: z
-      .object({
-        city: z.string().min(1).max(60).optional().describe('Default: located by the hub\'s IP address.'),
-        country: z
-          .string()
-          .regex(/^[A-Z]{2}$/, 'ISO 3166-1 alpha-2 code, e.g. "UY"')
-          .optional()
-          .describe('ISO country code that narrows the city, e.g. "UY".'),
-      })
-      .strict()
-      .describe('Current weather from Open-Meteo: temperature, sky, high and low, humidity.'),
-  })
-  .strict()
+  .union([
+    z.object({
+      weather: z
+        .object({
+          city: z.string().min(1).max(60).optional().describe('Default: located by the hub\'s IP address.'),
+          country: z
+            .string()
+            .regex(/^[A-Z]{2}$/, 'ISO 3166-1 alpha-2 code, e.g. "UY"')
+            .optional()
+            .describe('ISO country code that narrows the city, e.g. "UY".'),
+        })
+        .strict()
+        .describe('Current weather from Open-Meteo: temperature, sky, high and low, humidity.'),
+    }).strict(),
+    z.object({
+      usage: z
+        .object({})
+        .strict()
+        .describe('What is left of this computer\'s Claude and Codex plans: the 5-hour window and the week. Suggested icon: "gauge".'),
+    }).strict(),
+  ])
   .describe('EXPERIMENTAL. Live data: the hub rebuilds the view every 15 minutes.');
 export type ModuleSource = z.output<typeof ModuleSource>;
 

@@ -4,7 +4,8 @@
 
 export interface Place { name: string; latitude: number; longitude: number }
 type Node = { type: string; props: Record<string, unknown> };
-export interface WeatherView {
+/** A view the hub builds by itself. */
+export interface BuiltView {
   root: string;
   elements: Record<string, Node & { children: string[] }>;
 }
@@ -16,7 +17,7 @@ const get = async (url: string) => {
 };
 
 /** Same keys as the assistant's cards: a center with n0, n1… */
-export function weatherCard(...nodes: Node[]): WeatherView {
+export function weatherCard(...nodes: Node[]): BuiltView {
   const entries = nodes.map((node, i) => ['n' + i, { ...node, children: [] as string[] }] as const);
   return { root: 'root', elements: { root: { type: 'center', props: {}, children: entries.map(([key]) => key) }, ...Object.fromEntries(entries) } };
 }
@@ -83,7 +84,7 @@ export const notFound = (lang: string): Node[] => [
 ];
 
 /** A live weather module's view: the given city, or the hub's place by IP. Throws when offline. */
-export async function weatherView(source: { city?: string | undefined; country?: string | undefined }, lang = 'es'): Promise<WeatherView> {
+export async function weatherView(source: { city?: string | undefined; country?: string | undefined }, lang = 'es'): Promise<BuiltView> {
   const place = source.city ? await geocode(source.city, source.country, lang) : await locateByIp();
   return weatherCard(...(place ? await forecast(place, lang) : notFound(lang)));
 }
