@@ -72,7 +72,7 @@ void Ui::showView(View &view) {
     play(0);
 }
 int Ui::appCount() const {
-    return device ? count : count - 2; // the last two need its motion sensor and its own Wi-Fi
+    return device ? count : count - 3; // the last ones need its motion sensor and its own Wi-Fi
 }
 int Ui::duration(int i) {
     return i >= 0 && i < moods ? expressions[i].duration : 0;
@@ -150,7 +150,7 @@ void Ui::paint(lv_layer_t *piece) {
     r.layer = piece;
     paint(r, false);
 }
-float Ui::light() const { return lerp(restOpacity, 100, smooth(morph_)) / 100; }
+float Ui::light() const { return hot() ? 1 : lerp(restOpacity, 100, smooth(morph_)) / 100; }
 #endif
 void Ui::begin(uint32_t now) {
     local_.context = this;
@@ -320,7 +320,7 @@ float Ui::attentionBlink() const {
 // The eyes hold the look while the status lasts, then return to where they were,
 // unless something else moved them meanwhile. The mailbox's look wins while it runs.
 void Ui::applyThinking() {
-    const bool on = robot_ && (robot_->status == "thinking" || robot_->working) && !robot_->hearing;
+    const bool on = robot_ && !hot() && (robot_->status == "thinking" || robot_->working) && !robot_->hearing;
     if (on && !thinking_) {
         thinkBackX_ = aimX_;
         thinkBackY_ = aimY_;
@@ -397,6 +397,7 @@ void Ui::open(int i, int dir) {
     if (builtin() == Timer) timer_.alarm = false;
     if (builtin() == Pomodoro) pomodoro_.alarm = false;
     maze.home();
+    potato.home();
     tickLocal(now_);
     if (builtin() != Clock) {
         view_ = &local_;
@@ -421,6 +422,10 @@ void Ui::action(Action a) {
     idle_ = activity_ = used_ = now_;
     dirty_ = true;
     settled_ = false;
+    if (hot()) {
+        if (a == Action::Back) showPotato();
+        return;
+    }
     if (view_ == &power_) {
         if (a == Action::Back) closePower();
         return;
@@ -497,9 +502,10 @@ void Ui::rub(float x, float y) {
     sound(Sound::Laugh);
 }
 bool Ui::shakable() const {
-    return screen_ == Screen::Face && !view_ && !thinking_ && !connecting() && !(robot_ && (robot_->listening() || robot_->reading()));
+    return hot() || (screen_ == Screen::Face && !view_ && !thinking_ && !connecting() && !(robot_ && (robot_->listening() || robot_->reading())));
 }
 void Ui::shake(float x, float y, float z) {
+    if (hot()) return potato.feel(now_, x, y, z);
     const float now[3] = {x, y, z};
     // The first measure in a while: nothing to compare it with.
     const bool fresh = !shookAt_ || now_ - shookAt_ > 500;
@@ -526,6 +532,27 @@ void Ui::shake(float x, float y, float z) {
     use();
     play(dizzy);
     sound(Sound::Dizzy);
+}
+// A round, frame by frame: he starts out enjoying it, then he is startled, then afraid.
+void Ui::warm(uint32_t now) {
+    if (!hot()) return;
+    const auto event = potato.advance(now);
+    if (event == Potato::Event::Tick) sound(Sound::Tick);
+    if (event == Potato::Event::Tock) sound(Sound::Tock);
+    if (event == Potato::Event::Boom) sound(Sound::Boom);
+    if (event == Potato::Event::Finished) {
+        play(0);
+        screen_ = Screen::App;
+        morph_ = orbit_ = 1;
+        direction_ = 0;
+        view_ = &local_;
+        paged_ = now;
+        refreshLocal();
+        return;
+    }
+    const float heat = potato.heat();
+    const int mood = int(heat < .4f ? Mood::playful : heat < .72f ? Mood::surprised : Mood::worried);
+    if (mood_ != mood && (mood_ || now - started_ > 350)) play(mood);
 }
 bool Ui::inApp() const {
     if (screen_ != Screen::App || playing() || (robot_ && robot_->reading())) return false;
@@ -621,6 +648,9 @@ FREDO_HOT void Ui::drawCard(Raster &r) const {
 void Ui::pointerDown(int x, int y) {
     if (x < 0 || y < 0 || x >= size || y >= size)
         return;
+    // Hands are all over the glass while he goes around, and for a moment after it.
+    if (hot() || (potato.moment() == Potato::Moment::Over && now_ - paged_ < 700))
+        return;
     settled_ = false;
     down_ = true;
     dragging_ = false;
@@ -640,6 +670,7 @@ void Ui::pointerDown(int x, int y) {
     speed_ = 0;
 }
 void Ui::pointerMove(int x, int y) {
+    if (hot()) return;
     float px = x / k, py = y / k;
     used_ = now_;
     if (!sleeping_) activity_ = now_; // hovering keeps it awake, but does not wake it
@@ -807,12 +838,12 @@ bool Ui::update(uint32_t now) {
     }
     const auto elapsed = now - last_;
     const bool listening = robot_ && robot_->listening();
-    if (leaning() || thinking_ || listening || connecting()) used_ = now;
+    if (leaning() || hot() || thinking_ || listening || connecting()) used_ = now;
     // A clip may already have ended while its eyes and lighting still return to neutral.
     const bool settling = previous_ != mood_ && now - started_ < 260;
     bool active = settling || card_ != Card::None || (view_ && view_->scrolling()) || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
                   orbit_ != (screen_ == Screen::App ? 1 : 0) || std::abs(target_ - offset_) > .05f ||
-                  playing() || down_ || now - scrolled_ < 800 || now - paged_ < 1000 || micro_ != Micro::None || mood_ || attending_ || thinking_ || listening || restingBlink() > 0 ||
+                  playing() || hot() || down_ || now - scrolled_ < 800 || now - paged_ < 1000 || micro_ != Micro::None || mood_ || attending_ || thinking_ || listening || restingBlink() > 0 ||
                   std::abs(gazeX_ - aimX_) + std::abs(gazeY_ - aimY_) > .02f;
     if (!dirty_ && elapsed < (active && !sleeping_ ? 16u : 33u))
         return false;
@@ -830,6 +861,7 @@ bool Ui::update(uint32_t now) {
             refreshLocal();
         }
     }
+    warm(now);
     // Ease out from the displayed position in either direction, including reversals.
     auto advance = [dt](float value, bool forward, float duration) {
         const float remaining = forward ? 1 - value : value;
@@ -866,13 +898,13 @@ bool Ui::update(uint32_t now) {
     // plain face, at a random moment, never while something waits in the mailbox.
     if (!idleWait_) restAgain();
     // Away from the plain face, busy or with mail, it stays awake; else it dozes off.
-    const bool calm = screen_ == Screen::Face && !thinking_ && !listening && (!robot_ || robot_->inbox.empty());
+    const bool calm = screen_ == Screen::Face && !hot() && !thinking_ && !listening && (!robot_ || robot_->inbox.empty());
     if (!calm) activity_ = now;
     if (calm && !mood_ && !sleeping_ && now - activity_ > idleMotion.sleepAfterMs) {
         play(int(Mood::sleepy));
         sound(Sound::Sleep);
     }
-    if (screen_ == Screen::Face && !mood_ && !sleeping_ && !listening && (!robot_ || robot_->inbox.empty()) &&
+    if (calm && !mood_ && !sleeping_ &&
         now - idle_ > idleWait_) {
         int total = 0;
         for (int i = 0; i < idleMotion.count; i++)
@@ -937,6 +969,11 @@ bool Ui::update(uint32_t now) {
     applyMicro(calm && !mood_ && !sleeping_ && !attending_ && !down_ && !morph_ &&
                    now - pointerAt_ > 650 && now - idle_ < idleWait_, dt);
     applyAttention(now);
+    if (hot() && potato.heat() > .72f) { // he trembles
+        const float much = (potato.heat() - .72f) / .28f;
+        pose_.x += (2 + 4 * much) * std::sin(now * .071f);
+        pose_.y += (1 + 2 * much) * std::sin(now * .097f);
+    }
     // Carry the color through interrupted clips instead of switching it on and off.
     const auto feeling = Mood(mood_);
     const float warmth = feeling == Mood::shy                           ? 1.f
@@ -2215,7 +2252,16 @@ void Ui::paint(Raster &r, bool staticContent) {
         r.bodyOpacity = eyesOnly ? smooth((r.layout ? r.layout->open.value : m) / .34f) : 1;
         features.badge = robot_ && robot_->badgeOutside();
         const auto &tone = characterTones[color];
-        drawFace(r, tinted(expressions[mood_], color), tinted(expressions[previous_], color), Mood(mood_), pose_, now_ - started_,
+        auto look = [&](int mood) {
+            auto e = tinted(expressions[mood], color);
+            if (hot()) {
+                Color hue[5];
+                potato.tone(hue);
+                e.top = hue[0], e.core = hue[1], e.base = hue[2], e.rim = hue[3], e.glint = hue[4];
+            }
+            return e;
+        };
+        drawFace(r, look(mood_), look(previous_), Mood(mood_), pose_, now_ - started_,
                  (now_ % 8000) * pi / 4000, m, o * pi / 2 - .082f * wave, pull_, gazeX_, gazeY_, blink * (1-wink), react, wink, 2.2f * smooth(m) * (1 - smooth(o)), accent,
                  blush_, startFeatures_, features,
                  // Beside the menu and over an app the head keeps the character's color.
@@ -2291,7 +2337,11 @@ void Ui::paint(Raster &r, bool staticContent) {
     } else if (!staticContent && appAlpha > 0 && sample==Clock) {
         clockCard(r, canvas_, date_, 202 + direction_ * 300 * (1-page), appAlpha * (direction_ ? page : 1.f));
     }
-    if (playing()) {
+    if (potato.moment() == Potato::Moment::Boom) {
+        potato.paint(r);
+        if (r.dry) faceBox_ = {};
+        else label(r, canvas_, "¡Bum!", &fredo48, 202, 202, 0x3a0d08, 1);
+    } else if (playing()) {
         maze.paint(r, color, eyesOnly);
         if (r.dry) faceBox_ = {};
     } else if (r.dry) {
@@ -2303,6 +2353,7 @@ void Ui::paint(Raster &r, bool staticContent) {
     } else if (!r.layout && !snapping_ && r.clip.y0 < faceBox_.y1 && r.clip.y1 > faceBox_.y0) {
         face(); // the strips of an open app are mostly below it
     }
+    if (potato.moment() == Potato::Moment::Burning) potato.paint(r);
     // The handle to change the app, along the rim.
     if (!r.dry && !r.layout && !carried && appAlpha > 0 && inApp()) {
         constexpr float half = 11 * pi / 180;
@@ -2311,7 +2362,7 @@ void Ui::paint(Raster &r, bool staticContent) {
     }
     // The panel's handle: it closes upwards.
     if (!r.dry && showing(Over::Quick) && appAlpha > 0) r.line(182, 356, 222, 356, 2.5f, mix(0, 0x294251, appAlpha));
-    if (robot_ && !snapping_) {
+    if (robot_ && !snapping_ && !hot()) {
         robot_->decorate(r);
         if (!robot_->badge.empty() && !r.dry) {
             label(r, canvas_, robot_->badge.c_str(), robot_->badgeSmall ? &fredo14 : &fredo22, robot_->badgeX, robot_->badgeY, 0x000000, 1);

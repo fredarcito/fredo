@@ -43,6 +43,10 @@ constexpr Phrase phrases[] = {
                {.32f, .10f, 3, {1350, 1600, 1400}, 3, {.2f, .9f, .4f}, .95f},
                {.48f, .10f, 3, {1200, 1450, 1250}, 3, {.2f, .8f, .3f}, .85f},
                {.64f, .22f, 3, {1100, 1300, 950}, 3, {.2f, .7f, .1f}, .7f, 14, .03f}}},
+    // The hot potato's: two taps on wood, and the blow.
+    {.62f, 1, {{0, .18f, 2, {1900, 1850}, 2, {1, 1}, 1}}},
+    {.66f, 1, {{0, .18f, 2, {1350, 1300}, 2, {1, 1}, 1}}},
+    {.80f, 1, {{0, 1.3f, 5, {420, 210, 130, 90, 70}, 5, {1, .45f, .2f, .1f, .05f}, 1}}},
 };
 static_assert(std::size(phrases) == Voice::sounds);
 constexpr float pi = 3.14159265f;
@@ -120,6 +124,20 @@ int Voice::render(int16_t *out, int count) {
             if (phase_ >= 2) phase_ -= 2;
             envelope *= .22f + .78f * std::min(1.f, bubble_ / .08f) * (1 - smooth(bubble_));
             v = wave(phase_) + .28f * wave(phase_ * .5f) + .12f * mouth_ * wave(phase_ * 3);
+        } else if (sound_ == int(Sound::Tick) || sound_ == int(Sound::Tock)) {
+            const float s = float(sample_) / rate;
+            low1_ = sample_ ? low1_ * .99811f : 1; // fades in 22 ms
+            phase_ = turn(phase_ + pitch_ / rate);
+            wobble_ = turn(wobble_ + pitch_ * 2.76f / rate);
+            envelope = std::min(1.f, s / .0015f) * smooth(std::min(1.f, (1 - t) / .28f)) * low1_ * 1.5f;
+            v = .75f * wave(phase_) + .25f * wave(wobble_);
+        } else if (sound_ == int(Sound::Boom)) {
+            // Noise that gets duller, over a low note that falls.
+            low2_ = sample_ ? low2_ * .99986f : 1; // fades in 0.3 s
+            phase_ = turn(phase_ + pitch_ / rate);
+            low1_ += (.03f + .55f * mouth_) * (2 * random() - 1 - low1_);
+            envelope = std::min(1.f, sample_ / (.003f * rate)) * smooth(std::min(1.f, (1 - t) / .28f)) * low2_;
+            v = squash(2.2f * low1_ + 1.1f * wave(phase_));
         } else {
             // A buzz through two resonances that move with the mouth.
             phase_ = turn(phase_ + pitch_ * .5f / rate);

@@ -77,7 +77,7 @@ static void check(bool ok, const char *what) {
 static std::string heard;
 static std::string takeHeard() { return std::exchange(heard, {}); }
 static void listen() {
-    ui.onSound = [](fredo::Sound sound) { heard += "WTHUDSQAYL"[int(sound)]; };
+    ui.onSound = [](fredo::Sound sound) { heard += "WTHUDSQAYLtkB"[int(sound)]; };
 }
 // Lines and arcs paint each pixel once. They have to look like the row of dots they stand for.
 static void testStrokes() {
@@ -484,6 +484,133 @@ template <class Snapshot> static void testMaze(Snapshot snapshot) {
     run(600);
     ui.maze.saved = {};
     ui.onSetting = nullptr;
+    ui.onSound = nullptr;
+    ui.device = false;
+}
+// The board: Fredo goes from hand to hand until he blows up.
+template <class Snapshot> static void testPotato(Snapshot snapshot) {
+    using Moment = fredo::Potato::Moment;
+    using Event = fredo::Potato::Event;
+    // How long a round lasts, how it ticks, and what the sensor does to it.
+    auto burn = [](uint32_t seed, float shake, bool sensor, bool faster = false) {
+        fredo::Potato p;
+        uint32_t now = 1000, beat = now, first = 0, last = 0;
+        p.play(now, seed);
+        for (;; now += 17) {
+            if (sensor) p.feel(now, shake * std::sin(now * .02f), 0, 1000);
+            const auto event = p.advance(now);
+            check(p.heat() >= 0 && p.heat() <= 1, "heat");
+            if (event == Event::Boom) break;
+            if (event == Event::None) continue;
+            last = now - beat;
+            if (!first) first = last;
+            beat = now;
+        }
+        check(first > (faster ? 400u : 800u) && last < 260, "it ticks faster and faster");
+        return now - 1000;
+    };
+    uint32_t least = UINT32_MAX, most = 0;
+    for (uint32_t seed = 1; seed <= 300; ++seed) {
+        const auto took = burn(seed * 2654435761u, 400, true);
+        least = std::min(least, took), most = std::max(most, took);
+    }
+    check(least >= 14900 && least < 17000 && most > 43000 && most <= 45100, "a round lasts from 15 to 45 s, never the same");
+    const auto passed = burn(7, 400, true);
+    check(burn(7, 0, false) == passed, "without a sensor it burns as always");
+    check(burn(7, 5, true) < passed * 3 / 4, "kept still, it hurries");
+    check(burn(7, 2500, true, true) < passed / 2, "and shaken too");
+
+    fredo::Robot robot(ui, [](const std::string &) {});
+    ui.device = true;
+    listen();
+    auto run = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot.update(ticks);
+            if (ui.shakable()) ui.shake(400 * std::sin(ticks * .02f), 0, 1000);
+            render(ticks + 17);
+        }
+    };
+    auto tap = [&](int x, int y) {
+        ui.pointerDown(int(x * fredo::k), int(y * fredo::k));
+        ui.pointerUp(int(x * fredo::k), int(y * fredo::k));
+        run(34);
+    };
+    auto mood = [] { return std::string(Ui::expressionName(ui.expression())); };
+    ui.action(Action::Menu);
+    run(600);
+    for (int i = 0; i < 9 && ui.selected() != 6; ++i) ui.action(ui.selected() < 6 ? Action::Next : Action::Previous);
+    snapshot("potato-menu");
+    ui.action(Action::Select);
+    run(1200);
+    snapshot("potato-home");
+    takeHeard();
+    tap(202, 290);
+    check(ui.hot() && ui.screen() == Ui::Screen::Face && mood() == "playful", "the round starts on his face");
+    run(900);
+    snapshot("potato-warm");
+    // Hands, messages and questions wait.
+    tap(202, 202);
+    ui.pointerDown(230, 400);
+    ui.pointerMove(230, 200);
+    ui.pointerUp(230, 200);
+    robot.handle(R"({"type":"status","state":"thinking"})", ticks);
+    robot.handle(R"({"type":"status","state":"idle"})", ticks);
+    robot.handle(R"({"type":"inbox","items":[{"id":"q","kind":"ask","title":"npm test","source":"codex:1"}]})", ticks);
+    run(300);
+    check(ui.hot() && ui.screen() == Ui::Screen::Face && !ui.showingView() && !robot.reading(), "nothing cuts a round");
+    std::string sounds;
+    bool startled = false, afraid = false;
+    size_t sent = 0;
+    int frames = 0;
+    static Ui::Pixel kept[Ui::pixels];
+    while (ui.potato.moment() == Moment::Burning && frames < 60 * 50) {
+        const auto before = flushedPixels;
+        run(17);
+        sent += flushedPixels - before;
+        ++frames;
+        sounds += takeHeard();
+        if (!startled && ui.potato.heat() > .55f) startled = mood() == "surprised", snapshot("potato-hot");
+        if (!afraid && ui.potato.heat() > .9f) {
+            afraid = mood() == "worried";
+            snapshot("potato-red");
+        }
+        if (frames % 97 == 0) {
+            std::copy(std::begin(panel), std::end(panel), kept);
+            lv_obj_invalidate(lv_screen_active());
+            lv_refr_now(nullptr);
+            int left = 0; // of the rim, outside his head
+            for (int i = 0; i < Ui::pixels; ++i)
+                left += panel[i] != kept[i] && std::hypot(i % Ui::size - Ui::size / 2, i / Ui::size - Ui::size / 2) > Ui::size * .48f;
+            check(!left, "nothing of the rim stays behind");
+        }
+    }
+    check(startled && afraid, "he is startled, then afraid");
+    check(sent / frames < Ui::pixels * 7 / 10, "mostly only his head is painted");
+    check(sounds.rfind("tktk", 0) == 0 || sounds.rfind("ktkt", 0) == 0, "tick, tock");
+    check(ui.potato.moment() == Moment::Boom && sounds.back() == 'B', "he blows up");
+    run(80);
+    snapshot("potato-burst");
+    run(420);
+    snapshot("potato-boom");
+    run(1200);
+    check(ui.potato.moment() == Moment::Over && ui.showingView() && ui.selected() == 6 && !robot.reading(), "whose turn it was");
+    snapshot("potato-over");
+    check(ui.potato.seconds() >= 14 && ui.potato.seconds() <= 46, "how long he lasted");
+    run(2500);
+    check(robot.reading(), "then the question that waited");
+    robot.handle(R"({"type":"inbox","items":[]})", ticks);
+    run(900);
+    check(ui.showingView() && ui.selected() == 6, "back to the result");
+    takeHeard();
+    tap(268, 290);
+    check(ui.hot(), "another round");
+    run(600);
+    ui.action(Action::Back);
+    run(900);
+    check(!ui.hot() && ui.showingView() && ui.potato.moment() == Moment::Home, "the button leaves it");
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    run(600);
     ui.onSound = nullptr;
     ui.device = false;
 }
@@ -1150,16 +1277,16 @@ static void test(bool capture, bool review, bool motion) {
     const auto guests = [&](const char *name) {
         ui.action(Action::Menu);
         step(600);
-        for (int i = 0; i < 9 && ui.selected() != 6; ++i) ui.action(ui.selected() < 6 ? Action::Next : Action::Previous);
+        for (int i = 0; i < 9 && ui.selected() != 7; ++i) ui.action(ui.selected() < 7 ? Action::Next : Action::Previous);
         ui.action(Action::Select);
         step(600);
         shot(name);
     };
     const auto codeShows = [&] { return std::count(std::begin(panel),std::end(panel),fredo::pack(0xffffff)) > 12000; };
-    check(ui.appCount()==7,"the board has two apps more");
+    check(ui.appCount()==8,"the board has three apps more");
     ui.setWifi(Ui::Wifi::Connected,"Casa; de \"Ana\"","una:clave,con\\marcas");
     guests("guests");
-    check(ui.selected()==6 && codeShows(),"visitors scan the code");
+    check(ui.selected()==7 && codeShows(),"visitors scan the code");
     ui.setWifi(Ui::Wifi::Connected,std::string(32,'n').c_str(),std::string(63,'k').c_str());
     step(600);
     shot("guests-long");
@@ -1441,6 +1568,7 @@ static void test(bool capture, bool review, bool motion) {
     testTalk(shot);
     testLongText(shot);
     testMaze(shot);
+    testPotato(shot);
     testBattery(shot);
     std::printf("PASS %zu gallery pages and interactive controls\n", std::size(gallery));
     std::sort(draws.begin(), draws.end());

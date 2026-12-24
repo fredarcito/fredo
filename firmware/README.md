@@ -228,6 +228,14 @@ ball and the painting; `motion.cpp` reads the motion sensor (QMI8658), which is 
 game is played. The ball follows real gravity, as on a tray: there is nothing to calibrate. The level and the best times
 stay in the board. The drawing is `design/fredo-laberinto.html`.
 
+### The hot potato
+
+Also only on the board: Fredo goes from hand to hand and blows up at a random moment, between 15
+and 45 seconds. `potato.cpp` has the fuse, the colors and the burst; the face is the usual one.
+Kept still for 3 seconds, or shaken, the fuse burns faster, and the ticking tells. During a round
+touches do nothing, whatever the computer sends waits for the end, and a press of the small button
+leaves. The drawing is `design/fredo-papa.png`.
+
 ### How a frame is painted
 
 The round UI has no canvas. A dry run of `Ui::paint` first works out what changed and

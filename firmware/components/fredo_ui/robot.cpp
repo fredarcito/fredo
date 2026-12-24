@@ -243,6 +243,18 @@ void Ui::refreshLocal() {
         p.group("words",words);
         p.add("maze","buttons",won ? R"("items":[{"label":"Salir","tone":"neutral"},{"tone":"good","label":"Nivel )" +
               std::to_string(std::min(level+1,MazeGame::lastLevel)) + "\"}]" : S(R"("items":[{"label":"Jugar","tone":"good"}])"));
+    } else if (builtin() == HotPotato) {
+        const bool over = potato.moment() == Potato::Moment::Over;
+        p.align = "center";
+        p.gap = "lg";
+        Page words;
+        words.align = "center";
+        words.text("title","title",over ? "¡Bum!" : "Papa caliente");
+        words.add("what","title",over ? R"("size":"lg","text":"Te tocó")" : R"("size":"lg","text":"Pásenselo")");
+        words.text("hint","label",over ? "Aguantó " + std::to_string(potato.seconds()) + " segundos" : S("Que no te explote en la mano"));
+        p.group("words",words);
+        p.add("potato","buttons",over ? R"("items":[{"label":"Salir","tone":"neutral"},{"tone":"good","label":"Otra ronda"}])" :
+              R"("items":[{"label":"Jugar","tone":"good"}])");
     } else if (builtin() == Guests && wifi_ == Wifi::Connected) {
         p.align = "center";
         p.text("title","label","Escaneá para conectarte");
@@ -300,6 +312,18 @@ void Ui::localChange(const char *key, int index, double value) {
         }
         maze.play(now_,random());
         view_ = nullptr; // the game paints itself
+        return;
+    } else if (name=="potato") {
+        if (potato.moment() == Potato::Moment::Over && !index) {
+            showPotato();
+            return;
+        }
+        potato.play(now_,random());
+        view_ = nullptr; // he plays it with his own face
+        screen_ = Screen::Face;
+        aimX_ = aimY_ = 0;
+        attending_ = looking_ = false;
+        express("playful");
         return;
     } else if (name=="setup") {
         // Its code shows in Settings.
@@ -519,6 +543,16 @@ void Ui::showMaze() {
     refresh_ = true;
 }
 
+void Ui::showPotato() {
+    potato.home();
+    play(0);
+    screen_ = Screen::App;
+    direction_ = 0;
+    view_ = &local_;
+    paged_ = now_;
+    refresh_ = true;
+}
+
 void Ui::nextPhase(bool reset) {
     phase_ = reset ? 0 : (phase_+1)%8;
     pomodoro_ = Countdown{(phase_==7 ? 15u : phase_%2 ? 5u : 25u)*60000};
@@ -541,7 +575,7 @@ void Ui::tickLocal(uint32_t now) {
         settled_ = false;
     }
     if (view_==&power_ && powerUntil_ && int32_t(now-powerUntil_) >= 0 && !down_) closePower();
-    if ((plugged_ || low_) && screen_!=Screen::App && !down_) {
+    if ((plugged_ || low_) && screen_!=Screen::App && !down_ && !hot()) {
         const bool low = !plugged_;
         plugged_ = low_ = false;
         showPower(low);
@@ -555,11 +589,13 @@ void Ui::tickLocal(uint32_t now) {
                 if (app==Pomodoro) nextPhase(false);
                 timer.alarm = true;
                 use();
-                attend();
-                sound(Sound::Happy);
+                if (!hot()) {
+                    attend();
+                    sound(Sound::Happy);
+                }
             }
         }
-        if (timer.alarm && screen_==Screen::Face && !down_) {
+        if (timer.alarm && screen_==Screen::Face && !down_ && !hot()) {
             timer.alarm = false;
             open(menuCount()-appCount()+app);
             return;
@@ -651,6 +687,7 @@ Robot::~Robot() {
     if (ui.view_ == &content || ui.view_ == &mail) ui.action(Action::Back);
 }
 void Robot::home() {
+    ui.potato.home();
     opened.clear();
     under = nullptr;
     mode.clear();
@@ -734,6 +771,11 @@ void Robot::clock(uint32_t now) {
 
 bool Robot::handle(const S &raw, uint32_t now) {
     screenCommand = false;
+    if (ui.hot() || !held.empty()) { // a round is short: everything waits for its end, in order
+        if (held.size() == 64) held.erase(held.begin());
+        held.push_back(raw);
+        return true;
+    }
     fredo_wire_json::MemoryPoolAllocator<> pool(4096);
     fredo_wire_json::Document d(&pool);
     d.Parse<fredo_wire_json::kParseIterativeFlag | fredo_wire_json::kParseValidateEncodingFlag>(raw.c_str());
@@ -1177,6 +1219,13 @@ bool Robot::tap(float x,float y) {
     return false;
 }
 void Robot::update(uint32_t now) {
+    if (ui.hot()) return;
+    // The result stays a moment before what waited may cover it.
+    if (!held.empty() && now-ui.paged_ > 2500) {
+        std::vector<S> late;
+        late.swap(held);
+        for (auto &message : late) handle(message,now);
+    }
     if (remindAt && !reading() && !inbox.empty() && int32_t(now-remindAt)>=0) {
         ui.attend();
         ++reminded;

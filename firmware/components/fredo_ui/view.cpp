@@ -470,6 +470,7 @@ struct View::Impl {
             return -1;
         if (type == Row && !*str(p, "title"))
             return -1;
+        if (type == Title && eq(str(p, "size"), "lg")) node.height = 51;
         if (type == Number) {
             node.height = eq(str(p, "size"), "sm") ? 36 : eq(str(p, "size"), "md") ? 51 : 70;
             skyVisible |= node.height >= 60 && *str(p, "sky");
@@ -790,7 +791,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         } else
             // "expand": a cut text ends with "… Ver más" and opens the full text when tapped.
             node.cut = g.text(str(p, "text"), x, y, w, node.type == Title || skyVisible ? white : tone(p, grey),
-                              node.type == Title ? 34 : 22, alignment, node.type == Text ? textLines(p) : 1, false,
+                              node.type != Title ? 22 : eq(str(p, "size"), "lg") ? 48 : 34, alignment, node.type == Text ? textLines(p) : 1, false,
                               flag(p, "expand") ? str(p, "moreLabel", "Ver más") : nullptr) &&
                        flag(p, "expand");
         break;

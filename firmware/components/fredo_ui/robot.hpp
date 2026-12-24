@@ -48,6 +48,7 @@ class Robot {
     std::vector<Module> modules;
     std::vector<Item> inbox;
     std::vector<S> rows;
+    std::vector<S> held; // what came during a round of hot potato
     S opened, module, status, mode, caption, back, mood;
     int listPage = 0;
     S full, fullId; // the open item's whole text, for "Ver más"

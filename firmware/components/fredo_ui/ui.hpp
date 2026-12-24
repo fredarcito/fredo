@@ -5,6 +5,7 @@
 #include <cstdint>
 #include "voice.hpp"
 #include "maze.hpp"
+#include "potato.hpp"
 #include "motion.hpp"
 #include "view.hpp"
 #include <ctime>
@@ -102,6 +103,10 @@ class Ui {
     // points, and it keeps `maze.saved` when onSetting says "maze".
     MazeGame maze;
     bool leaning() const { return playing() && maze.moment() == MazeGame::Moment::Play; }
+    // The hot potato, only on the board. While a round lasts nothing else gets the screen:
+    // no touches, and messages wait (Robot::handle). Action::Back leaves it.
+    Potato potato;
+    bool hot() const { return potato.running(); }
     // Shaken on his face, he gets dizzy. While shakable() is true, the host tells it once per
     // frame what the motion sensor measures, in thousandths of gravity, on any axes.
     bool shakable() const;
@@ -173,10 +178,12 @@ class Ui {
     float scrollLimit() const;
     View *view_ = nullptr;
     View local_;
-    enum Builtin { Calendar, Clock, Timer, Settings, Pomodoro, Labyrinth, Guests };
+    enum Builtin { Calendar, Clock, Timer, Settings, Pomodoro, Labyrinth, HotPotato, Guests };
     int builtin() const { return selected_ - (menuCount() - appCount()); }
     bool playing() const { return screen_ == Screen::App && !view_ && builtin() == Labyrinth && maze.running(); }
     void showMaze();
+    void showPotato();
+    void warm(uint32_t now);
     void refreshLocal();
     void localChange(const char *key, int index, double value);
     void nextPhase(bool reset);

@@ -124,7 +124,7 @@ static void talk(uint32_t now) {
     constexpr uint32_t tap = 300, longest = 60000;
     static uint32_t since;
     static bool held = true; // the press that turned him on does not count
-    held = held || woken;
+    held = held || woken || ui.hot(); // whoever has the hot potato may be squeezing it
     const bool down = buttons::big(), pressed = down && !held && !ui.connecting();
     held = down;
     if (pressed) hush();
@@ -160,7 +160,8 @@ static void turnOff(uint32_t now) {
             silenced = hush() || (held && silenced);
         }
         held = down;
-        if (released && !silenced && !talking) {
+        if (released && ui.hot()) ui.action(Ui::Action::Back); // the way out of a round
+        else if (released && !silenced && !talking) {
             ui.sleepNow();
             atOnce = true;
         }
@@ -170,6 +171,7 @@ static void turnOff(uint32_t now) {
         since = now;
         stopTalking(false);
         hub::online(false); // the computer sees him go
+        if (ui.hot()) ui.action(Ui::Action::Back);
         robot->handle(R"({"type":"face","emotion":"sleepy","ms":10000})", now);
         ui.sound(fredo::Sound::Sleep);
     }
