@@ -20,5 +20,8 @@ fi
 rm -rf "$app"
 mv "$built" "$app"
 # For example, `npm run desktop -- --welcome` shows the first run again.
-if [ $# -gt 0 ]; then open "$app" --args "$@"; else open "$app"; fi
+# As Finder opens it: npm's PATH has folders inside Documents, and macOS would
+# stop everything to ask whether Fredo may read them.
+opened() { env -i HOME="$HOME" USER="$USER" SHELL="$SHELL" PATH=/usr/bin:/bin:/usr/sbin:/sbin open "$app" "$@"; }
+if [ $# -gt 0 ]; then opened --args "$@"; else opened; fi
 echo "Fredo está en la barra de menú. Registro del hub: ~/Library/Logs/com.usefredo.desktop/hub.log"
