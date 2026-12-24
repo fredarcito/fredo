@@ -32,7 +32,7 @@ it('keeps notes and reminders after a restart, only for the person', async () =>
   expect((await stat(file)).mode & 0o777).toBe(0o600);
 });
 
-it('reminds at its time, once, until it is done', async () => {
+it('reminds at its time, once, until it is read', async () => {
   const notes = start();
   notes.apply({ do: 'remind', text: 'Llamar a Ana', when: '2026-12-25T15:00:00' }, 'es');
   now = at('2026-12-25T14:59:59');
@@ -41,15 +41,15 @@ it('reminds at its time, once, until it is done', async () => {
   now += 1000;
   notes.tick();
   notes.tick();
-  expect(inbox.list()).toMatchObject([{ kind: 'ask', source: 'Recordatorio', title: 'Llamar a Ana', options: ['Hecho', 'En 10 min'] }]);
-  inbox.answer(inbox.list()[0]!.id, true, 1);
+  expect(inbox.list()).toMatchObject([{ kind: 'ask', source: 'Recordatorio', title: 'Llamar a Ana', options: ['Posponer', 'Leído'] }]);
+  inbox.answer(inbox.list()[0]!.id, true, 0);
   await settled();
   now += 9 * 60_000;
   notes.tick();
   expect(inbox.size).toBe(0);
   now += 60_000;
   notes.tick();
-  inbox.answer(inbox.list()[0]!.id, true, 0);
+  inbox.answer(inbox.list()[0]!.id, true, 1);
   await settled();
   expect(notes.list()).toEqual([]);
   expect(JSON.parse(await readFile(file, 'utf8'))).toEqual([]);

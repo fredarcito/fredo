@@ -2,7 +2,7 @@
 // day and time. The agent only turns their words into an order (`Memo`); this keeps
 // them on this computer, and nothing goes back to the agent, so listing and deleting
 // happen here too. A reminder waits in the mailbox as a question, which turns the
-// robot's screen on, and stays saved until the person says it is done.
+// robot's screen on, and stays saved until the person taps that they read it; "Posponer" brings it back in 10 minutes.
 
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -42,9 +42,9 @@ export type Outcome =
   | { did: 'past' | 'none' | 'full' };
 
 const WORDS: Record<string, { source: string; done: string; later: string }> = {
-  es: { source: 'Recordatorio', done: 'Hecho', later: 'En 10 min' },
-  en: { source: 'Reminder', done: 'Done', later: 'In 10 min' },
-  pt: { source: 'Lembrete', done: 'Feito', later: 'Em 10 min' },
+  es: { source: 'Recordatorio', done: 'Leído', later: 'Posponer' },
+  en: { source: 'Reminder', done: 'Read', later: 'Snooze' },
+  pt: { source: 'Lembrete', done: 'Lido', later: 'Adiar' },
 };
 /** Its question in the mailbox; watch.ts tells it from an agent's. */
 export const REMINDER = 'reminder-';
@@ -131,7 +131,7 @@ export class Notes {
   private async remind({ id, text, lang }: Note): Promise<void> {
     const say = WORDS[lang] ?? WORDS.en!;
     try {
-      const { result } = this.inbox.ask({ id: REMINDER + id, source: say.source, title: text, options: [say.done, say.later] });
+      const { result } = this.inbox.ask({ id: REMINDER + id, source: say.source, title: text, options: [say.later, say.done] });
       const { choice } = await result;
       // Not answered: the hub closes, and it comes back with the next one.
       if (choice === say.done) this.remove(id);
