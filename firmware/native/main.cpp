@@ -895,6 +895,38 @@ template <class Snapshot> static void testOrbit(Snapshot snapshot) {
             lean(-.25f * std::cos(in), -.25f * std::sin(in), 200);
             check(o.lane() == 0, "away from it, inwards");
         }
+        // One gesture, one change: the ship turns under a lean that is held, and a hand
+        // that comes back to level goes a little past it.
+        int again = 0, rebound = 0, back = 0;
+        for (uint32_t seed = 1; seed <= 12; ++seed) {
+            for (const bool hold : {true, false}) {
+                Orbit o;
+                o.play(now, seed);
+                auto lean = [&](float amount, float to, uint32_t ms) {
+                    for (const uint32_t end = now + ms; now < end;) {
+                        const float right = amount * std::cos(to), down = amount * std::sin(to);
+                        o.lean(right, down, std::sqrt(1 - right * right - down * down));
+                        go(o, now, 17);
+                    }
+                };
+                lean(0, 0, 1850 + seed * 40);
+                const float to = o.angle() + .2f;
+                lean(.3f, to, 200);
+                check(o.lane() == 1, "the gesture changes the orbit");
+                if (hold) {
+                    lean(.3f, to, 1600);
+                    again += o.lane() != 1;
+                } else {
+                    lean(-.15f, to, 120);
+                    lean(0, 0, 300);
+                    rebound += o.lane() != 1;
+                    lean(-.3f, o.angle() + .2f, 200);
+                    back += o.lane() == 0;
+                }
+            }
+        }
+        std::printf("ORBIT: of 12, %d change again while held, %d with the rebound, %d come back when asked\n", again, rebound, back);
+        check(!again && !rebound && back == 12, "one gesture, one change");
     }
     {
         // Fair: whoever looks ahead lasts. And it always ends.

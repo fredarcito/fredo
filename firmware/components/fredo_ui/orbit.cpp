@@ -25,12 +25,27 @@ void Tilt::advance(float dt) {
         v = {v.x + (raw_.x - v.x) * t, v.y + (raw_.y - v.y) * t, v.z + (raw_.z - v.z) * t};
     };
     follow(now_, .045f); // a hand trembles faster than this
-    if (learning_ || fresh_) follow(level_, .25f);
+    follow(level_, learning_ ? .25f : 8); // a hand settles into another posture little by little
     fresh_ = false;
 }
 float Tilt::right() const { return now_.x - level_.x; }
 // As a turn away from how it was held: it answers the same flat on a table or upright.
 float Tilt::down() const { return level_.z * now_.y - level_.y * now_.z; }
+
+int Tilt::gesture(float angle, float dt) {
+    const float x = right(), y = down(), out = x * std::cos(angle) + y * std::sin(angle);
+    calm_ += dt;
+    if (held_) {
+        if (x * heldX_ + y * heldY_ > level) return 0;
+        held_ = false;
+        calm_ = 0;
+    }
+    // Coming back, a hand goes a little past level.
+    if (std::abs(out) <= (calm_ < .35f ? firm : dead)) return 0;
+    const float length = std::hypot(x, y);
+    held_ = true, heldX_ = x / length, heldY_ = y / length;
+    return out > 0 ? 1 : -1;
+}
 
 float Orbit::random() {
     seed_ ^= seed_ << 13, seed_ ^= seed_ >> 17, seed_ ^= seed_ << 5;
@@ -133,8 +148,7 @@ unsigned Orbit::tick() {
     // Leaning so that the ship's outer side goes down lets it fall outwards, and the other way
     // in. It needs a real lean to change, and none to stay.
     if (!touching()) {
-        const float out = tilt_.right() * std::cos(angle_) + tilt_.down() * std::sin(angle_);
-        if (std::abs(out) > Tilt::dead) lane_ = out > 0;
+        if (const int to = tilt_.gesture(angle_, step)) lane_ = to > 0;
     }
     constexpr float stiff = 260, damp = 32.2f; // there in a quarter of a second, without going past
     slide_ += ((lane_ - place_) * stiff - slide_ * damp) * step;

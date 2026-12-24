@@ -12,10 +12,14 @@ struct Raster;
 class Tilt {
   public:
     static constexpr float dead = .10f; // about 6 degrees: under this it is still
+    static constexpr float level = .05f, firm = .20f; // back to level; a lean right after another
     // Where gravity points, in the screen's axes: right, down and into it. Any length.
     void feel(float x, float y, float z);
     void learn(bool on) { learning_ = on; }
     void advance(float dt);
+    // The lean seen from the ship: 1 outwards, -1 inwards, once for each gesture. The next one
+    // waits until the board is level again or leans the other way.
+    int gesture(float angle, float dt);
     void forget() { *this = Tilt{}; }
     bool sensed() const { return sensed_; }
     float right() const;
@@ -24,7 +28,8 @@ class Tilt {
   private:
     struct Vector { float x = 0, y = 0, z = 1; };
     Vector raw_, now_, level_;
-    bool sensed_ = false, learning_ = false, fresh_ = true;
+    bool sensed_ = false, learning_ = false, fresh_ = true, held_ = false;
+    float heldX_ = 0, heldY_ = 0, calm_ = 1; // where the gesture went, and the time since it ended
 };
 
 class Orbit {
