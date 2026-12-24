@@ -72,7 +72,7 @@ void Ui::showView(View &view) {
     play(0);
 }
 int Ui::appCount() const {
-    return device ? count : count - 1; // the last one shares the board's own Wi-Fi
+    return device ? count : count - 2; // the last two need its motion sensor and its own Wi-Fi
 }
 int Ui::duration(int i) {
     return i >= 0 && i < moods ? expressions[i].duration : 0;
@@ -396,6 +396,7 @@ void Ui::open(int i, int dir) {
     checkedAt_ = now_ - 1000;
     if (builtin() == Timer) timer_.alarm = false;
     if (builtin() == Pomodoro) pomodoro_.alarm = false;
+    maze.home();
     tickLocal(now_);
     if (builtin() != Clock) {
         view_ = &local_;
@@ -421,6 +422,10 @@ void Ui::action(Action a) {
     dirty_ = true;
     settled_ = false;
     if (robot_ && robot_->action(a)) return;
+    if (playing()) {
+        if (a == Action::Back) showMaze();
+        return;
+    }
     if (view_ && view_ != &local_ && a != Action::Back) {
         if (a == Action::Next || a == Action::Down)
             view_->navigation = 1;
@@ -533,6 +538,12 @@ void Ui::pointerUp(int x, int y) {
     if (!down_)
         return;
     down_ = false;
+    if (playing()) {
+        // Fingers touch the glass while they lean it: only a tap on him leaves.
+        if (!dragging_ && now_ - pressed_ < 600 && std::hypot(downX_ - 202, downY_ - 202) < Maze::core)
+            action(Action::Back);
+        return;
+    }
     float px = x / k, py = y / k, dx = px - downX_, dy = py - downY_;
     if (robot_ && robot_->reading() && !dragging_ && now_ - pressed_ >= 600) {
         action(Action::Back);
@@ -613,13 +624,24 @@ bool Ui::update(uint32_t now) {
     const bool settling = previous_ != mood_ && now - started_ < 260;
     bool active = settling || (view_ && view_->scrolling()) || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
                   orbit_ != (screen_ == Screen::App ? 1 : 0) || std::abs(target_ - offset_) > .05f ||
-                  down_ || now - scrolled_ < 800 || now - paged_ < 1000 || micro_ != Micro::None || mood_ || attending_ || thinking_ || listening || restingBlink() > 0 ||
+                  playing() || down_ || now - scrolled_ < 800 || now - paged_ < 1000 || micro_ != Micro::None || mood_ || attending_ || thinking_ || listening || restingBlink() > 0 ||
                   std::abs(gazeX_ - aimX_) + std::abs(gazeY_ - aimY_) > .02f;
     if (!dirty_ && elapsed < (active && !sleeping_ ? 16u : 33u))
         return false;
     last_ = now;
     dirty_ = false;
     float dt = float(elapsed);
+    if (playing()) {
+        const auto event = maze.advance(now);
+        if (event == MazeGame::Event::Arrived) {
+            sound(Sound::Happy);
+            if (onSetting) onSetting("maze", 0, 0, settingContext);
+        } else if (event == MazeGame::Event::Finished) {
+            view_ = &local_;
+            paged_ = now;
+            refreshLocal();
+        }
+    }
     // Ease out from the displayed position in either direction, including reversals.
     auto advance = [dt](float value, bool forward, float duration) {
         const float remaining = forward ? 1 - value : value;
@@ -730,7 +752,7 @@ bool Ui::update(uint32_t now) {
     gazeX_ = lerp(gazeX_, aimX_, follow);
     gazeY_ = lerp(gazeY_, aimY_, follow);
     // Hold the app and grid pixels in the canvas when only the rim is alive.
-    const bool stable = morph_ == 1 && ((screen_ == Screen::Menu && orbit_ == 0 && !down_ &&
+    const bool stable = !playing() && morph_ == 1 && ((screen_ == Screen::Menu && orbit_ == 0 && !down_ &&
                                          offset_ == target_ && now - focusChanged_ > 180 && now - scrolled_ > 760 && !pull_) ||
                                         (screen_ == Screen::App && orbit_ == 1 && now - paged_ > 500));
 #ifdef FREDO_FLOATING
@@ -1893,7 +1915,8 @@ void Ui::draw(bool staticContent) {
     }
     // The plain face leaves most of the round screen black: send only what it paints.
     // Anything else takes the whole circle, in steps that skip the hidden corners.
-    if (screen_ != Screen::Face || morph_ != 0 || orbit_ != 0 || view_)
+    // The maze says what moves in it.
+    if ((screen_ != Screen::Face || morph_ != 0 || orbit_ != 0 || view_) && !(playing() && orbit_ == 1 && morph_ == 1))
         r.box = {0, 0, size, size};
     const Box before = painted_;
     painted_ = r.box;
@@ -1940,7 +1963,7 @@ void Ui::paint(Raster &r, bool staticContent) {
     // Behind an open app. While it fades in, the board follows it on every other frame:
     // a whole new screen on each is more than the panel's bus can carry. All of it at
     // once, or the strips would show.
-    auto backdrop = pack(!r.layout && top && view_ && !view_->hasSky() ? mix(0, surface, smooth(orbit_)) : 0);
+    auto backdrop = pack(!r.layout && top && (view_ ? !view_->hasSky() : playing()) ? mix(0, surface, smooth(orbit_)) : 0);
 #ifndef FREDO_FLOATING
     if (!canvas_) {
         odd_ ^= r.dry;
@@ -2064,11 +2087,14 @@ void Ui::paint(Raster &r, bool staticContent) {
     } else if (!staticContent && appAlpha > 0 && sample==Clock) {
         clockCard(r, canvas_, date_, 202 + direction_ * 300 * (1-page), appAlpha * (direction_ ? page : 1.f));
         const float position = lerp(oldApp_, selected_, direction_ ? page : 1);
-        float a = 1.998f - .768f * (position-extra) / (count - 1);
+        float a = 1.998f - .768f * (position-extra) / (own - 1);
         if (!r.layout) r.arc(202, 202, 191, 1.144f, 1.998f, 1.4f, mix(0, 0x222932, appAlpha));
         if (!r.layout) r.arc(202, 202, 191, a - .0854f, a, 1.6f, mix(0, apps[selected_-extra].fg, appAlpha));
     }
-    if (r.dry) {
+    if (playing()) {
+        maze.paint(r, color, eyesOnly);
+        if (r.dry) faceBox_ = {};
+    } else if (r.dry) {
         const Box before = r.box;
         r.box = {};
         face();
@@ -2095,21 +2121,27 @@ int characterColors() { return int(std::size(characterTones)); }
 int Ui::colors() { return characterColors(); }
 Color characterSwatch(int color) { return color ? characterTones[color][3] : popAqua; }
 #ifdef FREDO_FLOATING
-void drawCharacter(Raster &, float, float, float, int, bool) {} // the pet has no such section yet
+void drawCharacter(Raster &, float, float, float, int, bool, const Look &) {} // the pet has no such section yet
 #else
-void drawCharacter(Raster &r, float x, float y, float s, int color, bool eyesOnly) {
+void drawCharacter(Raster &r, float x, float y, float s, int color, bool eyesOnly, const Look &look) {
     const auto e = tinted(expressions[0], color);
+    const float sx = s * (1 + look.squash), sy = s * (1 - look.squash);
     if (!eyesOnly) {
-        litHead(r, x, y, s, s, 1, 0, mix(e.top, e.core, .36f), e.rim, color ? 0.f : 1.f, 1);
-        drawGlint(r, {x + 85.5f * s, y - 107.5f * s}, s, s, 1, 0, e.glint, 1);
+        litHead(r, x, y, sx, sy, 1, 0, mix(e.top, e.core, .36f), e.rim, color ? 0.f : 1.f, 1);
+        drawGlint(r, {x + 85.5f * sx, y - 107.5f * sy}, sx, sy, 1, 0, e.glint, 1);
     }
     static EyeShape::Column columns[2][48];
     static EyeShape shapes[2]{EyeShape(columns[0]), EyeShape(columns[1])};
     for (int i = 0; i < 2; ++i) {
         const auto &side = e.eyes[i];
+        const float ex = x + (side.x - 202) * sx, ey = y + (side.y - 188) * sy;
+        if (look.stars >= 0) {
+            symbol(r, ex, ey, 50 * s * (1 + .1f * std::sin(look.stars * 9 + side.x)), false, i);
+            continue;
+        }
         if (r.dry)
-            shapes[i].build(x + (side.x - 202) * s, y + (side.y - 188) * s, side.w * s, side.h * s, side.r * s, 0, 6 * s,
-                0, 0, 0, 0, paper, true);
+            shapes[i].build(ex, ey, side.w * s, side.h * s, side.r * s, look.x * 17 * s, look.y * 20 * s,
+                look.closed, -.28f, 0, 0, paper, true);
         shapes[i].paint(r);
     }
 }

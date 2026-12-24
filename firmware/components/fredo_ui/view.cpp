@@ -753,7 +753,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             g.text(line, x, y, w, grey, 22, alignment, node.type == Text ? textLines(p) : 1, true);
         } else
             // "expand": a cut text ends with "… Ver más" and opens the full text when tapped.
-            node.cut = g.text(str(p, "text"), x, y, w, node.type == Title || skyVisible ? white : grey,
+            node.cut = g.text(str(p, "text"), x, y, w, node.type == Title || skyVisible ? white : tone(p, grey),
                               node.type == Title ? 34 : 22, alignment, node.type == Text ? textLines(p) : 1, false,
                               flag(p, "expand") ? str(p, "moreLabel", "Ver más") : nullptr) &&
                        flag(p, "expand");

@@ -11,6 +11,7 @@
 #include "nvs.h"
 #include "hub.hpp"
 #include "microphone.hpp"
+#include "motion.hpp"
 #include "network.hpp"
 #include "power.hpp"
 #include "robot.hpp"
@@ -54,6 +55,10 @@ static void loadSettings() {
     ui.brightness = std::clamp<int>(brightness, 10, 100);
     ui.soundOn = sound != 0;
     if (color < Ui::colors()) ui.color = color;
+    size_t length = sizeof ui.maze.saved;
+    if (nvs_get_blob(settings, "maze", &ui.maze.saved, &length) != ESP_OK || length != sizeof ui.maze.saved ||
+        ui.maze.saved.level < 1 || ui.maze.saved.level > fredo::MazeGame::lastLevel)
+        ui.maze.saved = {};
     setVolume(ui.soundOn ? ui.volume : 0);
     ui.onSetting = [](const char *key, int, double, void *) {
         if (!strcmp(key, "volume") || !strcmp(key, "sound")) {
@@ -77,6 +82,7 @@ static void saveSettings() {
     nvs_set_i32(settings, "brightness", ui.brightness);
     nvs_set_u8(settings, "sound", ui.soundOn);
     nvs_set_u8(settings, "color", uint8_t(ui.color));
+    nvs_set_blob(settings, "maze", &ui.maze.saved, sizeof ui.maze.saved);
     if (nvs_commit(settings) != ESP_OK) ESP_LOGW(TAG, "settings not saved");
 }
 
@@ -139,6 +145,7 @@ static void turnOff(uint32_t now) {
     const uint32_t t = now - since;
     if (t > asleep) ui.brightness = brightness * int(dark - std::min(t, dark)) / int(dark - asleep);
     if (t < dark) return;
+    saveSettings();
     screen::off();
     esp_wifi_stop();
     buttons::sleep();
@@ -214,6 +221,7 @@ static void frame(lv_timer_t *) {
         robot->handle(message, now);
     }
     robot->update(now);
+    motion::update(ui);
     if (ui.update(now)) screen::present();
 #ifndef FREDO_BENCH
     static uint32_t since;
@@ -250,6 +258,7 @@ extern "C" void app_main() {
     loadSettings();
     startDisplay();
     power::start();
+    motion::start();
     buttons::start();
     ESP_ERROR_CHECK(bsp_audio_init(nullptr)); // the speaker and the microphones share it
     startSpeaker();

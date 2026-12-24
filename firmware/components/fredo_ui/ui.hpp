@@ -4,6 +4,7 @@
 #include <lvgl.h>
 #include <cstdint>
 #include "voice.hpp"
+#include "maze.hpp"
 #include "motion.hpp"
 #include "view.hpp"
 #include <ctime>
@@ -97,6 +98,10 @@ class Ui {
     bool eyesOnly = false;
     /// The pet can connect agents itself. Not when the desktop app opened it.
     bool agentSetup = true;
+    // The maze, only on the board. While leaning() is true, the host tells it where gravity
+    // points, and it keeps `maze.saved` when onSetting says "maze".
+    MazeGame maze;
+    bool leaning() const { return playing() && maze.moment() == MazeGame::Moment::Play; }
     int restSize = 140, restOpacity = 100;
     // Fredo owns the screen, speaker and network (the board): Settings has a
     // section for each. Elsewhere they belong to the computer.
@@ -139,8 +144,10 @@ class Ui {
     float scrollLimit() const;
     View *view_ = nullptr;
     View local_;
-    enum Builtin { Calendar, Clock, Timer, Settings, Pomodoro, Guests };
+    enum Builtin { Calendar, Clock, Timer, Settings, Pomodoro, Labyrinth, Guests };
     int builtin() const { return selected_ - (menuCount() - appCount()); }
+    bool playing() const { return screen_ == Screen::App && !view_ && builtin() == Labyrinth && maze.running(); }
+    void showMaze();
     void refreshLocal();
     void localChange(const char *key, int index, double value);
     void nextPhase(bool reset);

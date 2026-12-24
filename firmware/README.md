@@ -198,6 +198,13 @@ The power chip (AXP2101) charges it by itself while the cable is in. `power.cpp`
 gentle for the small ones that fit (500 mAh): 200 mA, up to 4.1 V. The chip forgets this
 only when it is left without any power, so Fredo sets it each time he starts.
 
+### The maze
+
+A game only the board has: lean it and the ball rolls to Fredo. `maze.cpp` has the mazes, the
+ball and the painting; `motion.cpp` reads the motion sensor (QMI8658), which is on only while a
+game is played. How it is held when a game starts counts as flat. The level and the best times
+stay in the board. The drawing is `design/fredo-laberinto.html`.
+
 ### How a frame is painted
 
 The round UI has no canvas. A dry run of `Ui::paint` first works out what changed and

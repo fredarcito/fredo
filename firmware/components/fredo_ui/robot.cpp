@@ -89,7 +89,7 @@ struct Page {
         if (!children.empty()) children += ",";
         children += quote(key);
         nodes += "," + quote(key) + (list ? R"(:{"type":"list","props":{"scrollable":true},"children":[)" :
-                 R"(:{"type":"stack","props":{"gap":"sm"},"children":[)") + inner.children + "]}" + inner.nodes;
+                 R"(:{"type":"stack","props":{"gap":"sm","align":)" + quote(inner.align) + R"(},"children":[)") + inner.children + "]}" + inner.nodes;
     }
     S build() const {
         return R"({"root":"root","elements":{"root":{"type":"center","props":{"gap":)" + quote(gap) + R"(,"align":)" + quote(align) + R"(},"children":[)" +
@@ -201,6 +201,29 @@ void Ui::refreshLocal() {
             p.add("setup","buttons",S(R"("items":[{"tone":"good","label":)") +
                   (wifi_ == Wifi::Off ? "\"Conectar\"" : "\"Cambiar red\"") + "}]");
         }
+    } else if (builtin() == Labyrinth) {
+        const int level = maze.saved.level, best = maze.saved.best[level-1];
+        const bool won = maze.moment() == MazeGame::Moment::Won;
+        auto shown = [](int tenths) { return std::max(1,(tenths+5)/10); };
+        auto time = [&](int tenths) {
+            const int s = shown(tenths);
+            return s < 60 ? std::to_string(s) + " s" : std::to_string(s/60) + (s%60 < 10 ? ":0" : ":") + std::to_string(s%60);
+        };
+        p.align = "center";
+        p.gap = "lg";
+        Page words;
+        words.align = "center";
+        words.text("title","title",won ? "¡Llegaste!" : "Laberinto");
+        if (won) {
+            const int s = shown(maze.tenths());
+            words.add("time","number",R"("size":"md","value":)" + std::to_string(s%60) +
+                      (s < 60 ? R"(,"unit":" s")" : ",\"prefix\":" + quote(std::to_string(s/60) + (s%60 < 10 ? ":0" : ":"))));
+        } else words.add("level","number",R"("size":"md","prefix":"Nivel ","value":)" + std::to_string(level));
+        if (won && maze.record()) words.add("hint","label",R"("text":"Es tu mejor tiempo","tone":"good")");
+        else words.text("hint","label",best ? "Tu mejor tiempo: " + time(best) : "Inclinalo para mover la bolita");
+        p.group("words",words);
+        p.add("maze","buttons",won ? R"("items":[{"label":"Salir","tone":"neutral"},{"tone":"good","label":"Nivel )" +
+              std::to_string(std::min(level+1,MazeGame::lastLevel)) + "\"}]" : S(R"("items":[{"label":"Jugar","tone":"good"}])"));
     } else if (builtin() == Guests && wifi_ == Wifi::Connected) {
         p.align = "center";
         p.text("title","label","Escaneá para conectarte");
@@ -243,6 +266,19 @@ void Ui::localChange(const char *key, int index, double value) {
         timer_ = Countdown{timer_.duration};
     } else if (name=="cycle") {
         nextPhase(index==0);
+    } else if (name=="maze") {
+        const bool won = maze.moment() == MazeGame::Moment::Won;
+        if (won && !index) {
+            showMaze();
+            return;
+        }
+        if (won && maze.saved.level < MazeGame::lastLevel) {
+            ++maze.saved.level;
+            if (onSetting) onSetting("maze",0,0,settingContext);
+        }
+        maze.play(now_,random());
+        view_ = nullptr; // the game paints itself
+        return;
     } else if (name=="setup") {
         // Its code shows in Settings.
         selected_ = menuCount()-appCount()+Settings;
@@ -316,6 +352,13 @@ void Ui::openWifi() {
     open(menuCount()-appCount()+Settings);
     section_ = Section::Wifi;
     refreshLocal();
+}
+
+void Ui::showMaze() {
+    maze.home();
+    view_ = &local_;
+    paged_ = now_;
+    refresh_ = true;
 }
 
 void Ui::nextPhase(bool reset) {
@@ -979,7 +1022,8 @@ void Robot::decorate(Raster &r) {
         if (progress>0) r.arc(202,202,198,-1.95f,-1.95f+.76f*sat(progress),1.5f,0x71e2cf);
         }
     }
-    if (listening()) for (int side:{-1,1}) for(int j=0;j<3;j++) {
+    const bool playing=ui.playing();
+    if (listening() && !playing) for (int side:{-1,1}) for(int j=0;j<3;j++) {
         float x=cx+side*((top?30:left?19:163)+j*(left?3:5));
         if (frame) x=cx+side*((top||left?38:49)+j*4);
         float h=(top||left?4:10)*(1+.58f*std::sin(9*t+j*1.7f));
@@ -994,6 +1038,10 @@ void Robot::decorate(Raster &r) {
         // waits). Radius 14, like the old virtual robot's badge, on the head's
         // top-right corner: clear of the glint's arc and inside the round screen.
         float x=left?cx:top?cx+32:334, y=left?cy-32:top?cy:74;
+        if (playing) { // he is in the middle of the maze
+            x=229;
+            y=173;
+        }
         const bool outside=frame && badgeOutside();
         if (frame) {
             x = cx+(top||left ? 42:49);

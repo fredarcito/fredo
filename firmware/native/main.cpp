@@ -259,6 +259,179 @@ template <class Snapshot> static void testTalk(Snapshot snapshot) {
     robot.handle(R"({"type":"clear"})", ticks);
     run(700);
 }
+// Every unit of the maze where the ball fits, and how far each one is from its middle.
+struct MazeMap {
+    static constexpr int n = 401, mid = n / 2;
+    std::vector<int> far;
+    explicit MazeMap(const fredo::Maze &m) : far(n * n, -1) {
+        using fredo::Maze;
+        constexpr float reach = Maze::half + Maze::ball;
+        auto fits = [&](float x, float y) {
+            const float r = std::hypot(x, y), a = std::atan2(y, x);
+            for (int i = 0; i <= m.rings; ++i) {
+                bool open = false;
+                for (int d = 0; i < m.rings && d < m.doorCount[i]; ++d) {
+                    const auto &gap = m.doors[i][d];
+                    open |= std::abs(std::remainder(a - gap.at, 2 * fredo::pi)) < gap.half;
+                    for (float end : {gap.at - gap.half, gap.at + gap.half})
+                        if (std::hypot(x - m.radii[i] * std::cos(end), y - m.radii[i] * std::sin(end)) < reach) return false;
+                }
+                if (!open && std::abs(r - m.radii[i]) < reach) return false;
+            }
+            for (int i = 0; i < m.rings; ++i)
+                for (int c = 0; c < m.crossCount[i]; ++c) {
+                    const auto &wall = m.crosses[i][c];
+                    const float along = std::clamp(x * wall.x + y * wall.y, m.radii[i], m.radii[i + 1]);
+                    if (std::hypot(x - along * wall.x, y - along * wall.y) < reach) return false;
+                }
+            return true;
+        };
+        std::vector<int> queue{mid * n + mid};
+        far[queue[0]] = 0;
+        for (size_t head = 0; head < queue.size(); ++head)
+            for (int by : {1, -1, n, -n})
+                if (const int to = queue[head] + by; far[to] < 0 && fits(to % n - mid, to / n - mid)) {
+                    far[to] = far[queue[head]] + 1;
+                    queue.push_back(to);
+                }
+    }
+    // The place `steps` closer to the middle than the nearest one that fits.
+    fredo::Point ahead(float x, float y, int steps) const {
+        int at = -1;
+        float best = 1e9f;
+        for (int j = int(y) - 4; j <= int(y) + 4; ++j)
+            for (int i = int(x) - 4; i <= int(x) + 4; ++i)
+                if (const float d = std::hypot(i - x, j - y); std::abs(i) < mid && std::abs(j) < mid && far[(j + mid) * n + i + mid] >= 0 && d < best)
+                    best = d, at = (j + mid) * n + i + mid;
+        if (at < 0) return {x, y};
+        while (steps-- && far[at])
+            for (int by : {1, -1, n, -n})
+                if (far[at + by] == far[at] - 1) {
+                    at += by;
+                    break;
+                }
+        return {float(at % n - mid), float(at / n - mid)};
+    }
+};
+// The board: the ball rolls as it leans.
+template <class Snapshot> static void testMaze(Snapshot snapshot) {
+    using fredo::Maze;
+    using Moment = fredo::MazeGame::Moment;
+    Maze m;
+    for (int level = 1; level <= 9; ++level)
+        for (uint32_t seed = 1; seed <= 8; ++seed) {
+            m.build(level, seed * 2654435761u);
+            check(MazeMap(m).ahead(m.x, m.y, 0).x == std::round(m.x), "every maze has a way in");
+        }
+    static std::string said;
+    fredo::Robot robot(ui, [](const std::string &) {});
+    ui.device = true;
+    ui.onSetting = [](const char *key, int, double, void *) { said += key; };
+    listen();
+    // It is held leaning back, as anyone does: that is flat.
+    auto hold = [](float right, float down) {
+        const float far = std::hypot(right, down), a = far * 17 * fredo::pi / 180, side = far > 0 ? std::sin(a) / far : 0;
+        const float x = right * side, y = down * side, z = std::cos(a), back = .7f;
+        ui.maze.lean(x, y * std::cos(back) + z * std::sin(back), z * std::cos(back) - y * std::sin(back));
+    };
+    auto run = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot.update(ticks);
+            render(ticks + 17);
+        }
+    };
+    auto tap = [&](int x, int y) {
+        ui.pointerDown(int(x * fredo::k), int(y * fredo::k));
+        ui.pointerUp(int(x * fredo::k), int(y * fredo::k));
+        run(34);
+    };
+    ui.action(Action::Menu);
+    run(600);
+    snapshot("maze-menu");
+    for (int i = 0; i < 9 && ui.selected() != 5; ++i) ui.action(ui.selected() < 5 ? Action::Next : Action::Previous);
+    ui.action(Action::Select);
+    run(1200);
+    snapshot("maze-home");
+    hold(0, 0);
+    tap(202, 282);
+    check(ui.leaning() && !ui.showingView(), "the game starts");
+    run(250);
+    snapshot("maze-grows");
+    run(850);
+    snapshot("maze-play");
+    const auto start = ui.maze.maze();
+    run(600);
+    check(std::hypot(ui.maze.maze().x - start.x, ui.maze.maze().y - start.y) < 1, "held still, the ball stays");
+    hold(1, 0);
+    run(100);
+    check(ui.maze.maze().vx > 0 || ui.maze.maze().x > start.x, "it rolls to the side that goes down");
+    ui.pointerDown(400, 230);
+    ui.pointerUp(120, 230);
+    ui.action(Action::Next);
+    check(ui.leaning(), "touching the glass does not leave the game");
+    // A question comes first, and the game waits for it.
+    hold(0, 0);
+    robot.handle(R"({"type":"inbox","items":[{"id":"q","kind":"ask","title":"npm test","source":"codex:1"}]})", ticks);
+    run(700);
+    const auto before = ui.maze.maze();
+    check(!ui.leaning() && ui.showingView(), "a question covers the game");
+    run(2000);
+    check(ui.maze.maze().x == before.x && ui.maze.maze().y == before.y, "the ball waits");
+    ui.action(Action::Back);
+    run(300);
+    check(ui.leaning(), "and the game goes on");
+    snapshot("maze-badge");
+    robot.handle(R"({"type":"inbox","items":[]})", ticks);
+    tap(202, 202);
+    check(!ui.leaning() && ui.showingView() && ui.selected() == 5, "a tap on Fredo leaves the game");
+    for (int level = 1; level <= 8; ++level) {
+        run(600);
+        hold(0, 0);
+        said.clear();
+        takeHeard();
+        tap(level == 1 ? 202 : 268, 282);
+        check(ui.leaning() && ui.maze.saved.level == level, "plays the next level");
+        run(800); // it learns what flat is
+        const MazeMap map(ui.maze.maze());
+        for (int frame = 0; ui.leaning() && frame < 60 * 90; ++frame) {
+            const auto &ball = ui.maze.maze();
+            const auto to = map.ahead(ball.x, ball.y, 12);
+            float x = (to.x - ball.x) * .05f - ball.vx * .012f, y = (to.y - ball.y) * .05f - ball.vy * .012f;
+            const float far = std::max(1.f, std::hypot(x, y) / .6f);
+            hold(x / far, y / far);
+            const auto sent = flushedPixels;
+            run(17);
+            if (level == 3 && frame == 150) {
+                snapshot("maze-rolling");
+                check(flushedPixels - sent < Ui::pixels * 6 / 10, "only what moves is painted");
+                // What it left on the screen is what a whole frame paints.
+                static Ui::Pixel kept[Ui::pixels];
+                std::copy(std::begin(panel), std::end(panel), kept);
+                lv_obj_invalidate(lv_screen_active());
+                lv_refr_now(nullptr);
+                check(std::equal(std::begin(panel), std::end(panel), kept), "nothing stays behind the ball");
+            }
+        }
+        check(ui.maze.moment() == Moment::Party && ui.maze.saved.best[level - 1], "the ball arrives");
+        check(said.find("maze") != std::string::npos && takeHeard() == "H", "he is happy, and the board saves it");
+        run(500);
+        if (level == 1) snapshot("maze-party");
+        run(2400);
+        check(ui.maze.moment() == Moment::Won && ui.showingView(), "how long it took");
+        if (level == 1) snapshot("maze-won");
+    }
+    tap(136, 282);
+    run(600);
+    check(ui.maze.moment() == Moment::Home && ui.maze.saved.level == 8, "back to the same level");
+    snapshot("maze-best");
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    run(600);
+    ui.maze.saved = {};
+    ui.onSetting = nullptr;
+    ui.onSound = nullptr;
+    ui.device = false;
+}
 static void test(bool capture, bool review, bool motion) {
     std::vector<double> draws;
     auto step = [&](int ms) {
@@ -605,16 +778,16 @@ static void test(bool capture, bool review, bool motion) {
     const auto guests = [&](const char *name) {
         ui.action(Action::Menu);
         step(600);
-        for (int i = 0; i < 9 && ui.selected() != 5; ++i) ui.action(ui.selected() < 5 ? Action::Next : Action::Previous);
+        for (int i = 0; i < 9 && ui.selected() != 6; ++i) ui.action(ui.selected() < 6 ? Action::Next : Action::Previous);
         ui.action(Action::Select);
         step(600);
         shot(name);
     };
     const auto codeShows = [&] { return std::count(std::begin(panel),std::end(panel),fredo::pack(0xffffff)) > 12000; };
-    check(ui.appCount()==6,"the board has one app more");
+    check(ui.appCount()==7,"the board has two apps more");
     ui.setWifi(Ui::Wifi::Connected,"Casa; de \"Ana\"","una:clave,con\\marcas");
     guests("guests");
-    check(ui.selected()==5 && codeShows(),"visitors scan the code");
+    check(ui.selected()==6 && codeShows(),"visitors scan the code");
     ui.setWifi(Ui::Wifi::Connected,std::string(32,'n').c_str(),std::string(63,'k').c_str());
     step(600);
     shot("guests-long");
@@ -871,6 +1044,7 @@ static void test(bool capture, bool review, bool motion) {
     step(600);
     testMicro(shot);
     testTalk(shot);
+    testMaze(shot);
     std::printf("PASS %zu gallery pages and interactive controls\n", std::size(gallery));
     std::sort(draws.begin(), draws.end());
     std::printf("PASS %d apps, %d motion clips, %zu frames, %d LVGL flushes\n"
