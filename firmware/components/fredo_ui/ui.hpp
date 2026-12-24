@@ -119,6 +119,8 @@ class Ui {
         used_ = activity_ = now_;
         napNow_ = false;
     }
+    // Rest now, until something counts as use.
+    void sleepNow() { napNow_ = true; }
     bool resting(uint32_t now) const;
     // While the screen is off the host calls tick() instead of update(), then wake().
     void tick(uint32_t now) { now_ = now; tickLocal(now); }

@@ -184,7 +184,8 @@ Wi-Fi on and the hub connected; 55 KB once Fredo has made a sound and opened an 
   comes a light goes round the rim, with what he heard or what the agent does, the time
   after 10 s and, after 30, a tap to cancel (`Robot::drawWorking`). If the person wants, he
   reads the answer aloud (`aloud` in `speaker.cpp`); a touch or either button silences him.
-- **The small one (BOOT), to turn him off.** Held for a second, he falls asleep, the
+- **The small one (BOOT), like a phone's.** A press turns the screen off at once, and another one
+  turns it back on; while he speaks, it only silences him. Held for two seconds, he falls asleep, the
   screen goes off and the chip goes into deep sleep; pressing it again starts him from
   the beginning. It is not a complete power cut: that button is wired to the ESP32, which
   has to stay barely awake to notice it. While he is off, the board is not on USB either.

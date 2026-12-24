@@ -638,6 +638,11 @@ template <class Snapshot> static void testBattery(Snapshot snapshot) {
     check(ui.resting(ticks) && !ui.showingView(), "asleep right away");
     ui.wake();
     check(!ui.resting(ticks), "until something wakes him");
+    ui.sleepNow();
+    run(300);
+    check(ui.resting(ticks), "the button's press does the same");
+    ui.use();
+    check(!ui.resting(ticks), "and another one wakes him");
     run(600);
     swipe(202, 120, 202, 260);
     tap(292, 146);

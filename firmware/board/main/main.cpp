@@ -34,6 +34,7 @@ static nvs_handle_t settings;
 static bool unsaved, retuned;
 static bool talking, leaving;
 static bool napping, woken; // woken: the press that did it does nothing else
+static bool atOnce; // the button turned the screen off: no fading
 
 static void loadSettings() {
     esp_err_t err = nvs_flash_init();
@@ -143,15 +144,26 @@ static void talk(uint32_t now) {
     }
 }
 
-// The small button, held for a second: he falls asleep and everything goes off.
+// The small button, like a phone's: a press turns the screen off (or silences him, if he is
+// speaking). Held, he falls asleep and everything goes off.
 static void turnOff(uint32_t now) {
-    constexpr uint32_t hold = 1000, asleep = 2400, dark = 3000;
+    constexpr uint32_t hold = 2000, asleep = 2400, dark = 3000;
     static uint32_t since;
     static bool ready; // the press that woke him does not count
+    static bool held, silenced;
     if (!leaving) {
         const bool down = buttons::small();
+        const bool released = held && !down && ready && !woken;
         ready = !down || (ready && !woken);
-        if (down) ui.use(), hush();
+        if (down) {
+            ui.use();
+            silenced = hush() || (held && silenced);
+        }
+        held = down;
+        if (released && !silenced && !talking) {
+            ui.sleepNow();
+            atOnce = true;
+        }
         if (!down || !ready) since = now;
         if (now - since < hold) return;
         leaving = true;
@@ -198,17 +210,19 @@ static bool fallAsleep(uint32_t now) {
     static uint32_t since;
     static bool fading;
     if (!ui.resting(now)) {
+        atOnce = false;
         if (fading) screen::fade(1);
         fading = false;
         return false;
     }
     if (!fading) since = now;
     fading = true;
-    if (now - since < length) {
+    if (!atOnce && now - since < length) {
         screen::fade(1 - float(now - since) / length);
         return false;
     }
-    fading = false;
+    fading = atOnce = false;
+    screen::fade(0);
     saveSettings();
     screen::nap();
     esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
