@@ -74,6 +74,8 @@ const TABS = {
       ready && !robot?.connected && (s.view.blocked || s.blocked) && permission(),
       s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
       robot && h('div', { class: 'rows' },
+        s.away?.available && row('Usar fuera de casa', 'Con otra red Wi-Fi o la de tu celular. La Mac tiene que quedar prendida, enchufada y abierta.',
+          flip('away', 'Usar fuera de casa', s.away.on, () => saveAway(!s.away.on))),
         row('Usar otro robot', 'El actual sigue emparejado.', btn('pair', 'Emparejar', start)),
         row('Olvidar este robot', 'Para volver a usarlo vas a necesitar un código nuevo.', btn('forget', 'Olvidar', () => act('forget', { id: robot.id })))),
       ready && !robot && s.view.pet.available && h('div', { class: 'rows' }, petRow()),
@@ -127,6 +129,15 @@ const TABS = {
     s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
   ],
 };
+
+async function away() {
+  try { set({ away: await invoke('away') }); } catch { /* the rest of the tab still works */ }
+}
+async function saveAway(on) {
+  const before = s.away;
+  set({ away: { ...before, on }, msg: '', bad: false });
+  try { await invoke('set_away', { on }); } catch (err) { set({ away: before, msg: explain(err), bad: true }); }
+}
 
 function callRows() {
   if (!s.calls) return [];
@@ -511,6 +522,7 @@ function open(tab) {
   set({ tab, pairing: false, adding: null, busy: false, code: '', msg: '', bad: false, sent: false });
   document.getElementById('view').scrollTop = 0;
   if (tab === 'general') void prefs();
+  if (tab === 'robot') void away();
   if (tab === 'agents') void Promise.all([agents(), who(), voice()]);
 }
 
@@ -527,6 +539,7 @@ async function look() {
   const print = JSON.stringify([view, s.tab === 'inbox' && Math.floor(Date.now() / 60_000)]);
   if (s.dragging) return;
   s.view = view;
+  if (!s.away && view.hub.kind === 'on') void away();
   if (print === drawn) return;
   drawn = print;
   draw();

@@ -12,6 +12,14 @@ Meanwhile that robot gets `working` messages: what was heard, then what the agen
 (only Claude Code tells: `stepOf` in `src/warm.ts`), and one with `on: false` at the end.
 `{"type":"talk","state":"stop"}` drops the question.
 
+### Away from home (EXPERIMENTAL)
+
+`src/relay.ts`: if the person turns on "Usar fuera de casa", the hub waits for each paired board
+in the relay (`packages/relay`) too, and joins what comes to the port of the local network, so
+the same key and the same checks apply. The board learns the relay's address with a `relay`
+message, at home. A Mac that is plugged in stays awake meanwhile. The choice is in
+`~/.fredo/relay.json`; `GET` and `POST /away/settings` need the app's key.
+
 ### Fredo's voice
 
 `src/voice.ts` reads the answer aloud on the board the person talked to, and speaks in the

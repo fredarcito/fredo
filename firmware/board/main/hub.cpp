@@ -1,4 +1,5 @@
 #include "hub.hpp"
+#include "away.hpp"
 #include "bsp/esp-bsp.h"
 #include "cJSON.h"
 #include "esp_log.h"
@@ -34,6 +35,7 @@ static bool wifi;
 static std::string code; // being paired: what the person types there
 static bool pairingLink; // the open connection is a pairing's
 static std::string reply; // and this is what the hub said
+static std::string relay; // where to find the computer from another network, if they want that
 static std::deque<std::string> incoming, outgoing;
 static MessageBufferHandle_t speech; // on its way: up to 20 s of it, if the network stalls
 enum class Link { Closed, Opening, Open };
@@ -62,6 +64,10 @@ static void load() {
     length = sizeof owner;
     nvs_get_str(saved, "name", owner, &length);
     name = owner;
+    char server[128] = "";
+    length = sizeof server;
+    nvs_get_str(saved, "relay", server, &length);
+    relay = server;
     nvs_close(saved);
 }
 
@@ -92,6 +98,25 @@ static bool keep(const std::string &message) {
     }
     cJSON_Delete(json);
     return good;
+}
+
+// {"type":"relay",...,"url":"wss://..." or null}, from the computer itself.
+static void remember(const std::string &message) {
+    cJSON *json = cJSON_Parse(message.c_str());
+    const char *url = cJSON_GetStringValue(cJSON_GetObjectItem(json, "url"));
+    std::string next = url && strlen(url) < 128 ? url : "";
+    cJSON_Delete(json);
+    {
+        std::lock_guard guard(lock);
+        if (next == relay) return;
+        relay = next;
+    }
+    nvs_handle_t saved;
+    if (nvs_open("hub", NVS_READWRITE, &saved) != ESP_OK) return;
+    nvs_set_str(saved, "relay", next.c_str());
+    if (nvs_commit(saved) != ESP_OK) ESP_LOGW(TAG, "relay not saved");
+    nvs_close(saved);
+    ESP_LOGI(TAG, "away from home: %s", next.empty() ? "off" : "on");
 }
 
 // Runs in the client's own task.
@@ -138,6 +163,11 @@ static void event(void *, esp_event_base_t, int32_t type, void *data) {
             message.clear();
             return;
         }
+        if (!message.rfind(R"({"type":"relay")", 0)) {
+            remember(message);
+            message.clear();
+            return;
+        }
         {
             std::lock_guard guard(lock);
             if (pairingLink) reply = std::move(message);
@@ -167,8 +197,8 @@ static std::vector<Address> find() {
     return found;
 }
 
-// One connection, from its handshake until it ends. True if it opened.
-static bool session(const Address &at, const std::string &pairing) {
+// One connection, from its handshake until it ends. True if it opened. `far`: through the relay.
+static bool session(const Address &at, const std::string &pairing, const away::Place *far = nullptr) {
     const bool pairs = !pairing.empty();
     const std::string identity = pairs ? "pair:" + id : id;
     const psk_hint_key_t secret = {
@@ -176,9 +206,9 @@ static bool session(const Address &at, const std::string &pairing) {
         .key_size = pairs ? pairing.size() : sizeof key,
         .hint = identity.c_str(),
     };
-    auto ssl = esp_transport_ssl_init();
+    auto ssl = far ? away::transport(*far, identity, key, sizeof key) : esp_transport_ssl_init();
     assert(ssl);
-    esp_transport_ssl_set_psk_key_hint(ssl, &secret);
+    if (!far) esp_transport_ssl_set_psk_key_hint(ssl, &secret);
     auto ws = esp_transport_ws_init(ssl);
     assert(ws);
     esp_transport_ws_config_t path = {};
@@ -194,9 +224,9 @@ static bool session(const Address &at, const std::string &pairing) {
     config.task_prio = 2;
     config.task_stack = 8 * 1024;
     config.buffer_size = 4096;
-    config.network_timeout_ms = 8000;
-    config.ping_interval_sec = 10;
-    config.pingpong_timeout_sec = 25;
+    config.network_timeout_ms = far ? 15000 : 8000;
+    config.ping_interval_sec = far ? 30 : 10;
+    config.pingpong_timeout_sec = far ? 70 : 25;
     config.ext_transport = ws;
     auto client = esp_websocket_client_init(&config);
     assert(client);
@@ -238,9 +268,9 @@ static bool session(const Address &at, const std::string &pairing) {
                 opened = true;
                 // Everything here is small: nothing waits for the last thing to be acknowledged.
                 const int yes = 1;
-                setsockopt(esp_transport_get_socket(ssl), IPPROTO_TCP, TCP_NODELAY, &yes, sizeof yes);
+                if (!far) setsockopt(esp_transport_get_socket(ssl), IPPROTO_TCP, TCP_NODELAY, &yes, sizeof yes);
                 if (!pairs) {
-                    ESP_LOGI(TAG, "connected");
+                    ESP_LOGI(TAG, "connected%s", far ? " from away" : "");
                     show(Ui::Hub::Connected);
                 }
             }
@@ -267,6 +297,7 @@ static bool session(const Address &at, const std::string &pairing) {
 static void run(void *) {
     int wait = 2000;
     bool alone = false;
+    int misses = 0;
     for (bool stale = true;;) {
         std::string pairing;
         bool on;
@@ -294,8 +325,23 @@ static void run(void *) {
             if ((opened = session(at, pairing))) break;
             ESP_LOGW(TAG, "%s:%d did not open", at.host.c_str(), at.port);
         }
-        // Hubs that do not know this key: ask less and less.
-        wait = hubs.empty() || opened || !pairing.empty() ? 2000 : std::min(2 * wait, 32000);
+        // Not here, twice in a row: maybe this is another network.
+        misses = hubs.empty() && pairing.empty() ? misses + 1 : 0;
+        bool tried = false;
+        if (misses >= 2) {
+            std::string server;
+            {
+                std::lock_guard guard(lock);
+                server = relay;
+            }
+            away::Place far;
+            if ((tried = away::place(server, key, sizeof key, far))) {
+                opened = session({far.host, far.port}, "", &far);
+                if (opened) misses = 1;
+            }
+        }
+        // Hubs that do not know this key, or nobody at the other end: ask less and less.
+        wait = (hubs.empty() && !tried) || opened || !pairing.empty() ? 2000 : std::min(2 * wait, 32000);
         stale = stale || opened;
         // Just paired: come back with the new key right away.
         if (!pairing.empty() && (opened || paired != before)) continue;

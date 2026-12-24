@@ -161,6 +161,9 @@ Con la clave, un robot local que no la tiene (el del navegador, la mascota de la
 2. Voz a texto y texto a voz del teléfono, gratis.
 3. Notificaciones del teléfono en Fredo: ANCS en iPhone, directo desde la placa; en Android, la app las pasa con permiso de la persona.
 
+### Fuera de casa (experimental, sin publicar)
+Con otra red, Fredo y la Mac se encuentran en un servidor chico (`packages/relay`, Cloudflare) que pasa los mensajes cifrados sin poder leerlos. La Mac tiene que quedar prendida, enchufada y abierta. Hecho: el servidor, el hub, el firmware y el interruptor "Usar fuera de casa" en la app, con el camino entero probado en la Mac. Falta: publicarlo en Cloudflare, probarlo en la placa con la red del celular, medir el consumo y preferir el Wi-Fi de casa.
+
 ### Paso D4 — Nube (opcional)
 Solo si hace falta que Fredo funcione sin compu ni teléfono cerca.
 1. Hub en la nube con el mismo contrato, y la placa se conecta a un hub remoto, no solo a uno de la red local.

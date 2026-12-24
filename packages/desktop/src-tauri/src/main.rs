@@ -80,6 +80,17 @@ fn set_voice(hub: HubState<'_>, change: Value) -> Result<(), String> {
     hub.person("voice/settings", change)
 }
 
+/// Whether the robot can reach this computer from another network.
+#[tauri::command(async)]
+fn away(hub: HubState<'_>) -> Result<Value, String> {
+    hub.settings("away")
+}
+
+#[tauri::command(async)]
+fn set_away(hub: HubState<'_>, on: bool) -> Result<(), String> {
+    hub.person("away/settings", json!({ "on": on }))
+}
+
 /// Gets the voices, or stops getting them.
 #[tauri::command(async)]
 fn get_voices(hub: HubState<'_>, on: bool) -> Result<(), String> {
@@ -227,7 +238,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND])))
         .invoke_handler(tauri::generate_handler![
-            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, get_voices, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
+            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, get_voices, away, set_away, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
             welcomed, menu_ready, open_window, close_menu, quit
         ])
         .setup(|app| {

@@ -26,7 +26,7 @@ if (process.env.FREDO_APP) {
 const modules = new FileModuleStore();
 const inboxFile = join(fredoHome(), 'inbox.json');
 const robotDir = fileURLToPath(new URL('../../virtual/dist/', import.meta.url));
-const hub = await startHub({ port, host, modules, inboxFile, live: true, assistant: true, lan: { file: join(fredoHome(), 'robots.json') }, watch: { file: join(fredoHome(), 'call.json') }, voice: { file: join(fredoHome(), 'voice.json'), dir: join(fredoHome(), 'voices') }, ...(existsSync(robotDir) && { robotDir }), ...(appKey && { appKey }) });
+const hub = await startHub({ port, host, modules, inboxFile, live: true, assistant: true, lan: { file: join(fredoHome(), 'robots.json') }, watch: { file: join(fredoHome(), 'call.json') }, relay: { file: join(fredoHome(), 'relay.json'), ...(process.env.FREDO_RELAY && { url: process.env.FREDO_RELAY }) }, voice: { file: join(fredoHome(), 'voice.json'), dir: join(fredoHome(), 'voices') }, ...(existsSync(robotDir) && { robotDir }), ...(appKey && { appKey }) });
 console.log(`Fredo hub listening on ${hub.url} (robots: ws://${host}:${hub.port}/ws, modules: ${modules.dir}, mailbox: ${inboxFile})`);
 
 stop = () => void hub.close().then(() => process.exit(0));

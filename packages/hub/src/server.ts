@@ -19,6 +19,7 @@ import { cleanCode, Lan, LocalNetworkError, type LanOptions } from './lan.ts';
 import { buildView, LiveModules, pendingView, type BuildView } from './live.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
 import { keyCheck, person } from './person.ts';
+import { Relay, type RelayOptions } from './relay.ts';
 import { StatusBoard } from './status.ts';
 import { Watch, type WatchOptions } from './watch.ts';
 
@@ -52,6 +53,8 @@ export interface HubOptions {
   live?: boolean | BuildView;
   /** Lets paired boards connect from the local network. Default: off. */
   lan?: LanOptions;
+  /** Lets paired boards connect from any network, if the person wants (relay.ts). Needs `lan` and `appKey`. Default: off. */
+  relay?: RelayOptions;
   /** With a key, only who has it answers for the person, over HTTP (person.ts) or as a robot here. */
   appKey?: string;
   /** Calls the person when an agent waits too long (watch.ts). */
@@ -114,6 +117,8 @@ export function createApp(
   appKey?: string,
   listen?: () => Listener,
   speaker?: Voice,
+  /** Where a board finds this computer from another network (relay.ts). Undefined: nowhere to tell. */
+  away?: () => string | null | undefined,
 ) {
   const app = new Hono();
   const live = liveBuild &&
@@ -330,6 +335,8 @@ export function createApp(
           });
           self.send(statusCommand(status.state));
           self.send(inboxCommand(inbox.list()));
+          const url = msg.robot.kind === 'device' ? away?.() : undefined;
+          if (url !== undefined) self.send(relayCommand(url));
         } else if (link && msg.type === 'seen') {
           status.seen();
         } else if (link && !answers) {
@@ -391,6 +398,8 @@ const inboxCommand = (items: InboxItem[]): RobotCommand => ({
   items,
 });
 
+const relayCommand = (url: string | null): RobotCommand => ({ type: 'relay', id: `relay-${Date.now().toString(36)}`, url });
+
 let statusSeq = 0;
 const statusCommand = (state: StatusState): RobotCommand => ({
   type: 'status',
@@ -409,14 +418,20 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const liveBuild = opts.live === true ? buildView : opts.live || undefined;
   const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed) : opts.assistant || undefined;
   const voice = opts.voice && new Voice(opts.voice);
+  let relay: Relay | undefined;
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
-    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice);
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined);
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey));
   if (voice && opts.appKey) app.route('/', voice.routes(opts.appKey));
   const watch = new Watch(inbox, { ...opts.watch, ...(voice && { voice }) });
   app.route('/', watch.routes(opts.appKey));
-  const lan = opts.lan && new Lan(() => robotSocket(), opts.lan);
+  const lan = opts.lan && new Lan(() => robotSocket(), { ...opts.lan, changed: () => relay?.refresh() });
+  if (lan && opts.relay && opts.appKey) {
+    relay = new Relay({ keys: () => lan.keys(), port: () => lan.port }, opts.relay, () => dispatcher.sync(relayCommand(relay!.url)));
+    app.route('/', relay.routes(opts.appKey));
+    relay.refresh();
+  }
   if (lan) {
     // Answers once the robot that shows the code is connected.
     app.post('/pair', async c => {
@@ -466,6 +481,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
             status.close();
             live?.close();
             closeSockets();
+            relay?.close();
             lan?.close();
             if ('closeAllConnections' in server) server.closeAllConnections();
             server.close(() => done());

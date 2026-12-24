@@ -23,6 +23,8 @@ export const DEFAULT_LAN_PORT = 7778;
 export const PAIR_TIMEOUT_MS = 120_000;
 /** The board pings every 10 s: past this silence it is gone. */
 const SILENCE_MS = 35_000;
+/** Away from home (relay.ts) it pings every 30 s, to spend less. */
+const AWAY_SILENCE_MS = 90_000;
 const CIPHER = 'ECDHE-PSK-CHACHA20-POLY1305';
 const PAIRING = 'pair:';
 const SERVICE = '_fredo._tcp.local';
@@ -35,6 +37,8 @@ export interface LanOptions {
   port?: number;
   /** Announce the hub as _fredo._tcp so the board finds it. Default true. */
   announce?: boolean;
+  /** A robot was paired or forgotten. */
+  changed?: () => void;
   pairTimeoutMs?: number;
 }
 
@@ -101,6 +105,11 @@ export class Lan {
   paired(): { id: string; pairedAt: string; connected: boolean }[] {
     return [...this.robots.values()].map(({ id, pairedAt }) =>
       ({ id, pairedAt, connected: !!this.connected.get(id)?.size }));
+  }
+
+  /** The key of each paired robot. */
+  keys(): Buffer[] {
+    return [...this.robots.values()].map(({ key }) => Buffer.from(key, 'hex'));
   }
 
   /** Forgets one robot, or every one: their keys stop working right away. How many. */
@@ -180,7 +189,8 @@ export class Lan {
   }
 
   private converse(identity: string, socket: Socket): WSEvents {
-    socket.setTimeout(SILENCE_MS, () => socket.destroy());
+    const away = /^(::ffff:)?127\./.test(socket.remoteAddress ?? '');
+    socket.setTimeout(away ? AWAY_SILENCE_MS : SILENCE_MS, () => socket.destroy());
     if (identity.startsWith(PAIRING)) {
       return {
         onOpen: (_event, ws) => {
@@ -223,6 +233,7 @@ export class Lan {
   }
 
   private save(): void {
+    this.opts.changed?.();
     const { file } = this.opts;
     if (!file) return;
     mkdirSync(dirname(file), { recursive: true });

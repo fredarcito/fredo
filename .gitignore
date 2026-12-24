@@ -14,3 +14,4 @@ dist/
 /packages/desktop/src-tauri/target/
 /packages/desktop/src-tauri/gen/
 __pycache__/
+.wrangler/

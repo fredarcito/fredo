@@ -317,13 +317,16 @@ export const RobotCommand = z.discriminatedUnion('type', [
     .object({ type: z.literal('working'), ...envelope, on: z.boolean(), heard: text.optional(), doing: text.optional() })
     .describe('EXPERIMENTAL. While the answer to what the person said is on its way: what was heard, then what the agent is doing, if it tells. Only to the robot they talked to, until one with `on` false. Not a screen message.'),
   z
+    .object({ type: z.literal('relay'), ...envelope, url: z.string().nullable() })
+    .describe('EXPERIMENTAL. Where the board finds this computer when it is away from home (packages/relay), or null if the person does not want that. Not a screen message.'),
+  z
     .object({ type: z.literal('voice'), ...envelope, state: z.enum(['start', 'end']) })
     .describe('EXPERIMENTAL. Fredo reads an answer aloud: its sound comes in binary messages between start and end, each one an Opus packet. Only to the robot someone talked to. Not a screen message.'),
 ]);
 export type RobotCommand = z.output<typeof RobotCommand>;
 export type RobotCommandOf<T extends MessageType> = Extract<RobotCommand, { type: T }>;
-/** Commands that change the screen (everything but `voice`, `working` and the `modules`, `status`, `inbox` and `assistants` syncs). */
-export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' | 'voice' | 'working' }>;
+/** Commands that change the screen (everything but `voice`, `working`, `relay` and the `modules`, `status`, `inbox` and `assistants` syncs). */
+export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' | 'voice' | 'working' | 'relay' }>;
 
 // ── Robot → hub ───────────────────────────────────────────────────────────────
 

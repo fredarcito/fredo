@@ -12,7 +12,8 @@
     "packages/mcp",
     "packages/hooks",
     "packages/cli",
-    "packages/desktop"
+    "packages/desktop",
+    "packages/relay"
   ],
   "scripts": {
     "demo:agents": "node packages/hooks/demo/agents.mjs",

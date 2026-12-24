@@ -280,6 +280,10 @@ WebSocket over TLS with that shared key (ECDHE-PSK), so it is encrypted and only
 paired boards get in. On a Mac, the terminal's app needs the Local Network
 permission. The microphones, sensors and OTA are also pending.
 
+Away from home (EXPERIMENTAL), after two searches without finding the computer, the
+board goes to the relay the hub told it about (`main/away.cpp`, `packages/relay`): the
+same TLS connection, inside a WebSocket to a server that cannot read it.
+
 The shared menu includes Calendar, Clock, Timer, Settings and Pomodoro. The board
 has one more: the code of its own Wi-Fi, which visitors scan to join. The password
 stays on the board; the hub never gets it.

@@ -43,6 +43,7 @@ Todo habla **un único contrato de mensajes**: `show`, `ask`, `ring`, `list`, `r
 - `packages/protocol`: el contrato como esquemas zod, tipos TypeScript y JSON Schema generado (`schema/protocol.json`).
 - `packages/virtual`: el robot virtual en el navegador: la interfaz del firmware compilada a WebAssembly, así que es la misma que la placa.
 - `packages/hub`: el servicio local en Node. Recibe mensajes y los reparte al robot virtual o a la placa; sirve la API HTTP.
+- `packages/relay`: el servidor (Cloudflare) que une a la placa con la Mac cuando están en redes distintas. Pasa bytes cifrados que no puede leer. Experimental, sin publicar.
 - `packages/sdk`: cliente TypeScript (`robot.show()`, `robot.ask()`…), publicado como `@fredo/sdk`.
 - `packages/mcp`: servidor MCP con las mismas acciones como tools (`fredo_show`, `fredo_ask`…). `ask` es bloqueante: el agente espera la respuesta en el robot.
 - `packages/hooks`: integraciones listas, empezando por el hook `PermissionRequest` de Claude Code. `hermes/` es el plugin de Hermes Agent (Python, sin dependencias) y `openclaw/` el de OpenClaw (JavaScript, sin dependencias).
