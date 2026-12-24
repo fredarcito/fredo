@@ -162,9 +162,8 @@ class Ui {
 #else
     Box painted_{0, 0, size, size}; // what the last frame left on the screen
     Box area_{0, 0, size, size};    // what this frame changes
-    static constexpr int turns = 4;
-    Pixel backdrops_[turns]{}; // behind an open app: one strip out of four has each
-    int turn_ = 0;
+    Pixel backdrop_ = 0; // behind an open app, as the board has it
+    bool odd_ = false;
 #endif
     Screen screen_ = Screen::Face;
     uint32_t now_ = 0, last_ = 0, started_ = 0, idle_ = 0, pressed_ = 0, moved_ = 0, scrolled_ = 0,

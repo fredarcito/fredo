@@ -1936,19 +1936,15 @@ static void dim(Raster &r, float light) {
 void Ui::paint(Raster &r, bool staticContent) {
     constexpr int band = 72;
     const bool top = screen_ == Screen::App;
-    // Behind an open app. While it fades in, the board's strips take turns to follow it:
-    // a whole new screen on every frame is more than the panel's bus can carry. The last
-    // turns already get the final color.
-    const float fade = std::min(1.f, smooth(orbit_) * 1.03f);
-    auto backdrop = pack(!r.layout && top && view_ && !view_->hasSky() ? mix(0, surface, fade) : 0);
+    // Behind an open app. While it fades in, the board follows it on every other frame:
+    // a whole new screen on each is more than the panel's bus can carry. All of it at
+    // once, or the strips would show.
+    auto backdrop = pack(!r.layout && top && view_ && !view_->hasSky() ? mix(0, surface, smooth(orbit_)) : 0);
 #ifndef FREDO_FLOATING
     if (!canvas_) {
-        if (!r.dry)
-            backdrop = backdrops_[r.clip.y0 / 16 % turns];
-        else if (!backdrop || orbit_ == 1)
-            std::fill_n(backdrops_, turns, backdrop);
-        else
-            backdrops_[turn_ = (turn_ + 1) % turns] = backdrop;
+        odd_ ^= r.dry;
+        if (r.dry && (odd_ || !backdrop || orbit_ == 1)) backdrop_ = backdrop;
+        backdrop = backdrop_;
     }
 #endif
     auto clear = [&] {
