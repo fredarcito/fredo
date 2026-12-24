@@ -12,6 +12,7 @@
 #include "hub.hpp"
 #include "microphone.hpp"
 #include "network.hpp"
+#include "power.hpp"
 #include "robot.hpp"
 #include "screen.hpp"
 #include "speaker.hpp"
@@ -248,6 +249,7 @@ extern "C" void app_main() {
     ui.device = true;
     loadSettings();
     startDisplay();
+    power::start();
     buttons::start();
     ESP_ERROR_CHECK(bsp_audio_init(nullptr)); // the speaker and the microphones share it
     startSpeaker();

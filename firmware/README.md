@@ -189,6 +189,15 @@ seconds, for when he hangs, and never while someone talks (`buttons.cpp`).
 
 ### How a frame is painted
 
+With no power left (a battery just fitted), the ESP32 is off and cannot see the small
+button: hold the big one, or plug the cable in.
+
+### The battery
+
+The power chip (AXP2101) charges it by itself while the cable is in. `power.cpp` keeps it
+gentle for the small ones that fit (500 mAh): 200 mA, up to 4.1 V. The chip forgets this
+only when it is left without any power, so Fredo sets it each time he starts.
+
 The round UI has no canvas. A dry run of `Ui::paint` first works out what changed and
 whatever is computed once per frame; then the same code fills the screen in pieces.
 The simulator and the browser let LVGL ask for them. On the board,
