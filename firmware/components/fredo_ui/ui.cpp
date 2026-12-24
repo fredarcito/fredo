@@ -496,6 +496,37 @@ void Ui::rub(float x, float y) {
     play(laugh);
     sound(Sound::Laugh);
 }
+bool Ui::shakable() const {
+    return screen_ == Screen::Face && !view_ && !thinking_ && !connecting() && !(robot_ && (robot_->listening() || robot_->reading()));
+}
+void Ui::shake(float x, float y, float z) {
+    const float now[3] = {x, y, z};
+    // The first measure in a while: nothing to compare it with.
+    const bool fresh = !shookAt_ || now_ - shookAt_ > 500;
+    const float dt = fresh ? 0 : float(now_ - shookAt_);
+    shookAt_ = now_ | 1;
+    float force = 0, along = 0;
+    for (int i = 0; i < 3; ++i) {
+        still_[i] = fresh ? now[i] : still_[i] + (now[i] - still_[i]) * std::min(1.f, dt / 600);
+        const float pull = now[i] - still_[i];
+        force += pull * pull;
+        along += pull * tug_[i];
+    }
+    if (fresh) pulls_ = 0;
+    // A walk stays well under this, and picking him up is one pull or two.
+    if (force < 900.f * 900) return;
+    const bool going = pulls_ && now_ - pullAt_ < 400;
+    if (going && along > 0) return; // still the same pull
+    pulls_ = going ? pulls_ + 1 : 1;
+    pullAt_ = now_;
+    for (int i = 0; i < 3; ++i) tug_[i] = now[i] - still_[i];
+    constexpr int dizzy = int(Mood::dizzy);
+    if (pulls_ < 5 || (mood_ == dizzy && now_ - dizzyAt_ < uint32_t(duration(dizzy)))) return;
+    dizzyAt_ = now_;
+    use();
+    play(dizzy);
+    sound(Sound::Dizzy);
+}
 bool Ui::inApp() const {
     if (screen_ != Screen::App || playing() || (robot_ && robot_->reading())) return false;
     return !view_ || view_ == &local_ || (robot_ && view_ == &robot_->content && !view_->expanded() && robot_->inModule());

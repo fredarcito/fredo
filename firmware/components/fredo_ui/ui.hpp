@@ -102,6 +102,10 @@ class Ui {
     // points, and it keeps `maze.saved` when onSetting says "maze".
     MazeGame maze;
     bool leaning() const { return playing() && maze.moment() == MazeGame::Moment::Play; }
+    // Shaken on his face, he gets dizzy. While shakable() is true, the host tells it once per
+    // frame what the motion sensor measures, in thousandths of gravity, on any axes.
+    bool shakable() const;
+    void shake(float x, float y, float z);
     int restSize = 140, restOpacity = 100;
     // The board's battery, in percent: -1 without one. Plugging it in shows how it charges,
     // and running low, a warning.
@@ -267,6 +271,10 @@ class Ui {
     int strokes_ = 0;
     uint32_t strokeAt_ = 0, laughedAt_ = 0;
     bool tickled_ = false;
+    // A shake: strong pulls, each one back against the last. `still_` is gravity.
+    float still_[3] = {}, tug_[3] = {};
+    int pulls_ = 0;
+    uint32_t pullAt_ = 0, shookAt_ = 0, dizzyAt_ = 0;
     // Life at rest (motion.idle): the next random wait, the last move and whether
     // the clip playing is one of them (a lone yawn goes back instead of dozing).
     uint32_t idleWait_ = 0, seed_ = 0x9e3779b9u;

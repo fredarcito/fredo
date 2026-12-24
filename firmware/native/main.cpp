@@ -1308,6 +1308,29 @@ static void test(bool capture, bool review, bool motion) {
     rub(3, 170);
     check(takeHeard() == "L" && expression() == happy, "on the Mac the pointer tickles without pressing");
     step(1700);
+    // Shaking him: `force` on top of gravity, back and forth `rate` times a second.
+    auto shake = [&](float force, float rate, int ms) {
+        for (int t = 0; t < ms; t += 20) {
+            ui.shake(force * std::sin(t * .001f * rate * 6.2832f), 300, 950);
+            step(20);
+        }
+    };
+    check(ui.shakable(), "on his face he can be shaken");
+    shake(500, 2, 4000);
+    shake(1600, 4, 300);
+    step(600);
+    check(takeHeard().empty() && ui.expression() == 0, "neither a walk nor one jerk makes him dizzy");
+    shake(1800, 4, 1200);
+    check(takeHeard() == "D" && expression() == "dizzy", "a shake does");
+    shot("shaken");
+    step(3500);
+    check(ui.expression() == 0, "and it passes");
+    ui.action(Action::Menu);
+    step(600);
+    check(!ui.shakable(), "only on his face");
+    ui.action(Action::Back);
+    step(900);
+    takeHeard();
     ui.onSound = nullptr;
     for (int page = 0; page < int(std::size(gallery)); ++page) {
         showPage(page);
