@@ -13,6 +13,7 @@
 #include "lwip/sockets.h"
 #include "mdns.h"
 #include "nvs.h"
+#include "speaker.hpp"
 #include <algorithm>
 #include <cstring>
 #include <deque>
@@ -96,7 +97,7 @@ static bool keep(const std::string &message) {
 // Runs in the client's own task.
 static void event(void *, esp_event_base_t, int32_t type, void *data) {
     static std::string message;
-    static bool skip;
+    static bool skip, sound;
     const auto *e = static_cast<esp_websocket_event_data_t *>(data);
     switch (type) {
     case WEBSOCKET_EVENT_CONNECTED: {
@@ -108,6 +109,7 @@ static void event(void *, esp_event_base_t, int32_t type, void *data) {
     case WEBSOCKET_EVENT_DISCONNECTED:
     case WEBSOCKET_EVENT_CLOSED:
     case WEBSOCKET_EVENT_FINISH: {
+        aloud::end();
         std::lock_guard guard(lock);
         link_ = Link::Closed;
         break;
@@ -118,11 +120,24 @@ static void event(void *, esp_event_base_t, int32_t type, void *data) {
         if (e->op_code && !e->payload_offset) {
             message.clear();
             skip = false;
+            sound = e->op_code == 2;
         }
         skip = skip || message.size() + e->data_len > maxMessage;
         if (skip) return;
         message.append(e->data_ptr, e->data_len);
         if (!e->fin || e->payload_offset + e->data_len < e->payload_len) return;
+        // His voice goes straight to the speaker, in the order it comes.
+        if (sound) {
+            aloud::packet(message.data(), message.size());
+            message.clear();
+            return;
+        }
+        if (!message.rfind(R"({"type":"voice")", 0)) {
+            if (message.find(R"("state":"start")") != std::string::npos) aloud::begin();
+            else aloud::end();
+            message.clear();
+            return;
+        }
         {
             std::lock_guard guard(lock);
             if (pairingLink) reply = std::move(message);

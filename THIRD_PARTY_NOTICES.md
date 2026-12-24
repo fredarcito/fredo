@@ -233,6 +233,40 @@ The Software is provided "as is", without warranty of any kind, express or impli
 - Source: https://github.com/pjsip/pjproject/archive/refs/tags/2.18.tar.gz
 - License: GPL 2 or later. The full text (`COPYING`) and the build options (`SOURCE.txt`) travel next to the program, in `Contents/Resources/call`.
 
+## Supertonic (Fredo's voice)
+
+- Used by: `packages/desktop/voice/main.mjs`, adapted from its Node example. https://github.com/supertone-inc/supertonic
+
+```
+MIT License
+
+Copyright (c) 2025 Supertone Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+- The voices themselves (Supertonic 3) are not in this repository nor in the app: the person downloads them from the app. BigScience Open RAIL-M; the license, its use restrictions and what we changed (`packages/desktop/voice/half.py`) come with them. https://huggingface.co/Supertone/supertonic-3
+
+## ONNX Runtime 1.31.1 (Mac app)
+
+- Used by: the Mac app, to run Fredo's voice. Unmodified. Copyright (c) Microsoft Corporation, MIT License. https://github.com/microsoft/onnxruntime
+
 ## Board firmware dependencies
 
 `firmware/board` links these unmodified components, downloaded at build time

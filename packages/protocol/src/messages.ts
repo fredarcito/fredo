@@ -11,7 +11,7 @@ export const PROTOCOL_VERSION = 1;
 /**
  * EXPERIMENTAL. What the person says to a robot, as they say it, goes to the hub in binary
  * messages: each one is an Opus packet, mono, with this many milliseconds. A `talk` event
- * ends it.
+ * ends it. Fredo's own voice comes back the same way, between two `voice` commands.
  */
 export const TALK_PACKET_MS = 60;
 
@@ -313,11 +313,17 @@ export const RobotCommand = z.discriminatedUnion('type', [
       selected: text.nullable(),
     })
     .describe('EXPERIMENTAL. Who can answer what the person says, by the name they gave each one and the name of its model (if known yet), and who does now. Sent on connect and whenever it changes. Not a screen message.'),
+  z
+    .object({ type: z.literal('working'), ...envelope, on: z.boolean(), heard: text.optional(), doing: text.optional() })
+    .describe('EXPERIMENTAL. While the answer to what the person said is on its way: what was heard, then what the agent is doing, if it tells. Only to the robot they talked to, until one with `on` false. Not a screen message.'),
+  z
+    .object({ type: z.literal('voice'), ...envelope, state: z.enum(['start', 'end']) })
+    .describe('EXPERIMENTAL. Fredo reads an answer aloud: its sound comes in binary messages between start and end, each one an Opus packet. Only to the robot someone talked to. Not a screen message.'),
 ]);
 export type RobotCommand = z.output<typeof RobotCommand>;
 export type RobotCommandOf<T extends MessageType> = Extract<RobotCommand, { type: T }>;
-/** Commands that change the screen (everything but the `modules`, `status`, `inbox` and `assistants` syncs). */
-export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' }>;
+/** Commands that change the screen (everything but `voice`, `working` and the `modules`, `status`, `inbox` and `assistants` syncs). */
+export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' | 'voice' | 'working' }>;
 
 // ── Robot → hub ───────────────────────────────────────────────────────────────
 
@@ -347,8 +353,8 @@ export const DismissEvent = z.object({ type: z.literal('dismiss'), id: text });
 /** The person marked (or unmarked) a source as "always first" in the mailbox. */
 export const PriorityEvent = z.object({ type: z.literal('priority'), source: z.string(), on: z.boolean() });
 
-/** EXPERIMENTAL. The person finished talking: the hub answers. Or it was only a tap, and forgets it. */
-export const TalkEvent = z.object({ type: z.literal('talk'), state: z.enum(['end', 'cancel']) });
+/** EXPERIMENTAL. The person finished talking: the hub answers. Or it was only a tap, and forgets it. `hush`: they silenced Fredo's voice. `stop`: they do not want the answer any more. */
+export const TalkEvent = z.object({ type: z.literal('talk'), state: z.enum(['end', 'cancel', 'hush', 'stop']) });
 
 /** EXPERIMENTAL. The person chose on the robot who answers what they say. */
 export const AssistantEvent = z.object({ type: z.literal('assistant'), id: text });

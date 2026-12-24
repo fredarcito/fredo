@@ -67,7 +67,23 @@ fn read(hub: HubState<'_>, id: String) -> Result<(), String> {
 
 #[tauri::command(async)]
 fn calls(hub: HubState<'_>) -> Result<Value, String> {
-    hub.calls()
+    hub.settings("call")
+}
+
+#[tauri::command(async)]
+fn voice(hub: HubState<'_>) -> Result<Value, String> {
+    hub.settings("voice")
+}
+
+#[tauri::command(async)]
+fn set_voice(hub: HubState<'_>, change: Value) -> Result<(), String> {
+    hub.person("voice/settings", change)
+}
+
+/// Gets the voices, or stops getting them.
+#[tauri::command(async)]
+fn get_voices(hub: HubState<'_>, on: bool) -> Result<(), String> {
+    hub.person(if on { "voice/download" } else { "voice/stop" }, json!({}))
 }
 
 #[tauri::command(async)]
@@ -211,7 +227,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND])))
         .invoke_handler(tauri::generate_handler![
-            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
+            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, get_voices, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
             welcomed, menu_ready, open_window, close_menu, quit
         ])
         .setup(|app| {

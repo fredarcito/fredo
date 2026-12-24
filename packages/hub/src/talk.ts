@@ -4,7 +4,10 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { TALK_PACKET_MS, type StatusState } from '@fredo/protocol';
+import { language } from './answers.ts';
 import { notice, type Card } from './assistant.ts';
+import type { Speech } from './voice.ts';
+import type { Along } from './warm.ts';
 
 /** The Mac app carries it (packages/desktop/listen). */
 const program = () => process.env.FREDO_LISTEN ?? 'fredo-listen';
@@ -79,12 +82,24 @@ const REASONS: Record<Deaf['why'], Card> = {
   learning: notice('Estoy aprendiendo tu idioma', 'Lo bajo de Apple una sola vez. Probá en un minuto.'),
 };
 
+/** What he heard stays at least this long before what the agent is doing takes its place. */
+const HEARD_MS = 2500;
+/** An answer that takes longer than this gets a few words meanwhile, once. */
+export const PATIENCE_MS = 10_000;
+const MEANWHILE: Record<string, string> = { es: 'Dame un momento, estoy en eso.', en: 'Give me a moment, I’m on it.', pt: 'Um momento, estou vendo isso.' };
+/** What a robot shows while the answer is on its way. */
+export interface Working { heard?: string; doing?: string }
+
 export interface TalkOptions {
   /** The agent's answer. */
-  answer: (said: string) => Promise<Card>;
+  answer: (said: string, along: Along) => Promise<Card>;
   /** On the robot they talked to. */
   show: (card: Card) => void;
   status: (state: StatusState) => void;
+  /** On the robot they talked to. Null: over. */
+  working?: (now: Working | null) => void;
+  /** Reads an answer aloud on that robot, until it ends or is silenced. */
+  say?: (speech: Speech, signal: AbortSignal) => Promise<void>;
   listen?: () => Listener;
 }
 
@@ -92,7 +107,9 @@ export interface TalkOptions {
 export class Talk {
   private listener: Listener | undefined;
   private packets = 0;
-  private answering = 0;
+  /** One for each answer on its way. */
+  private readonly answering = new Set<AbortController>();
+  private saying: AbortController | undefined;
   private readonly opts: TalkOptions;
 
   constructor(opts: TalkOptions) {
@@ -103,6 +120,7 @@ export class Talk {
   hear(packet: Uint8Array): void {
     if (!packet.byteLength || packet.byteLength > MAX_PACKET_BYTES) return;
     if (!this.listener) {
+      this.hush();
       this.listener = (this.opts.listen ?? listen)();
       this.packets = 0;
       this.tell();
@@ -115,12 +133,44 @@ export class Talk {
     const listener = this.listener;
     this.listener = undefined;
     if (!listener) return this.opts.show(NOTHING);
-    this.answering++;
+    const asking = new AbortController();
+    this.answering.add(asking);
     this.tell();
-    const card = await this.reply(listener);
-    this.answering--;
+    this.opts.working?.({});
+    let lang = 'es', meanwhile: Promise<void> | undefined;
+    const patience = setTimeout(() => {
+      if (!this.listener && !this.saying) meanwhile = this.say({ text: MEANWHILE[lang] ?? MEANWHILE.es!, lang });
+    }, PATIENCE_MS);
+    const stopped = new Promise<null>(resolve => asking.signal.addEventListener('abort', () => resolve(null), { once: true }));
+    const card = await Promise.race([this.reply(listener, asking.signal, said => { lang = language(said); }), stopped]);
+    clearTimeout(patience);
+    this.answering.delete(asking);
+    if (!this.answering.size) this.opts.working?.(null);
     this.tell();
+    if (meanwhile) this.hush();
+    if (!card) return;
     this.opts.show(card);
+    await meanwhile;
+    // They may be talking again by now.
+    if (card.say && !this.listener) await this.say(card.say);
+  }
+
+  /** They do not want the answer any more. */
+  stop(): void {
+    for (const asking of this.answering) asking.abort();
+  }
+
+  private async say(speech: Speech): Promise<void> {
+    if (!this.opts.say) return;
+    const saying = this.saying = new AbortController();
+    await this.opts.say(speech, saying.signal).catch(err => console.error('voice:', (err as Error).message));
+    if (this.saying === saying) this.saying = undefined;
+  }
+
+  /** They silenced him, talk again, or the robot left. */
+  hush(): void {
+    this.saying?.abort();
+    this.saying = undefined;
   }
 
   /** Only a tap, or the robot left. */
@@ -131,21 +181,38 @@ export class Talk {
     this.tell();
   }
 
-  private async reply(listener: Listener): Promise<Card> {
+  private async reply(listener: Listener, signal: AbortSignal, heard: (said: string) => void): Promise<Card> {
     const seconds = this.packets * TALK_PACKET_MS / 1000;
     const began = Date.now();
     try {
       const said = await listener.text();
       // Never what they said: this goes to a file.
       console.log(`talk: ${seconds.toFixed(1)} s, ${said ? said.split(/\s+/).length : 0} words, ready in ${Date.now() - began} ms`);
-      return said ? await this.opts.answer(said) : NOTHING;
+      if (!said) return NOTHING;
+      signal.throwIfAborted();
+      heard(said);
+      this.opts.working?.({ heard: said });
+      const shown = Date.now();
+      let doing = '', next: NodeJS.Timeout | undefined;
+      const step = (now: string) => {
+        doing = now;
+        next ??= setTimeout(() => {
+          next = undefined;
+          if (!signal.aborted) this.opts.working?.({ heard: said, doing });
+        }, Math.max(0, shown + HEARD_MS - Date.now()));
+      };
+      try {
+        return await this.opts.answer(said, { step, signal });
+      } finally {
+        clearTimeout(next);
+      }
     } catch (err) {
-      console.error('talk:', (err as Error).message);
+      if (!signal.aborted) console.error('talk:', (err as Error).message);
       return err instanceof Deaf ? REASONS[err.why] : notice('No pude escucharte', 'Probá de nuevo.');
     }
   }
 
   private tell(): void {
-    this.opts.status(this.listener ? 'listening' : this.answering ? 'thinking' : 'idle');
+    this.opts.status(this.listener ? 'listening' : this.answering.size ? 'thinking' : 'idle');
   }
 }

@@ -1143,6 +1143,66 @@
           ],
           "additionalProperties": false,
           "description": "EXPERIMENTAL. Who can answer what the person says, by the name they gave each one and the name of its model (if known yet), and who does now. Sent on connect and whenever it changes. Not a screen message."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "working"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            },
+            "on": {
+              "type": "boolean"
+            },
+            "heard": {
+              "type": "string",
+              "minLength": 1
+            },
+            "doing": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "on"
+          ],
+          "additionalProperties": false,
+          "description": "EXPERIMENTAL. While the answer to what the person said is on its way: what was heard, then what the agent is doing, if it tells. Only to the robot they talked to, until one with `on` false. Not a screen message."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "voice"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "start",
+                "end"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "state"
+          ],
+          "additionalProperties": false,
+          "description": "EXPERIMENTAL. Fredo reads an answer aloud: its sound comes in binary messages between start and end, each one an Opus packet. Only to the robot someone talked to. Not a screen message."
         }
       ]
     },

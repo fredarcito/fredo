@@ -744,6 +744,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
         inbox.clear();
         remindAt = 0;
         status.clear();
+        working = false;
         ui.setAssistants({},"");
         ui.settled_ = false;
         return true;
@@ -761,6 +762,35 @@ bool Robot::handle(const S &raw, uint32_t now) {
         if (status == "answering") {
             ui.express("happy");
             status = "idle";
+        }
+        ui.settled_ = false;
+        return true;
+    }
+    if (type == "working") {
+        const bool on = field(d,"on").IsTrue();
+        if (on && !working) workingSince = now;
+        working = on;
+        S text = str(d,"doing"), heard = str(d,"heard");
+        quoted = text.empty() && !heard.empty();
+        if (quoted) text = "\"" + heard + "\"";
+        std::replace(text.begin(),text.end(),'\n',' ');
+        // It goes where the round screen gets narrower.
+        constexpr float width = 220, below = 168;
+        const S close = quoted ? "…\"" : "…";
+        auto cut = [&](const S &all, float most) {
+            if (textWidth(all) <= most) return all;
+            size_t n = 60;
+            while (n && textWidth(first(all,n)+close) > most) --n;
+            S kept = first(all,n);
+            while (!kept.empty() && kept.back()==' ') kept.pop_back();
+            return kept+close;
+        };
+        doing = cut(text,width);
+        upper = lower = "";
+        if (textWidth(text) > width) {
+            size_t end = 0;
+            for (size_t at; (at = text.find(' ',end+1)) != S::npos && textWidth(text.substr(0,at)) <= width;) end = at;
+            if (end) upper = text.substr(0,end), lower = cut(text.substr(end+1),below);
         }
         ui.settled_ = false;
         return true;
@@ -1133,6 +1163,11 @@ bool Robot::tap(float x,float y) {
     if (ui.adaptive())
         head=ui.screen_==Screen::Face || (std::abs(x-badgeX)<16 && std::abs(y-badgeY)<16);
     if (!head) return false;
+    if (working && ui.screen_==Screen::Face && ui.now_-workingSince>=longMs) {
+        send(R"({"type":"talk","state":"stop"})");
+        working = false;
+        return true;
+    }
     if (status=="alert") {
         send(R"({"type":"seen"})");
         status="idle";
@@ -1176,13 +1211,36 @@ static void paintOutside(Raster &r, float x, float y, float radius, Color c) {
             a = uint8_t(255 * out + .5f);
         }
 }
+// A light that goes round the rim, so that it shows from the corner of the eye that he is
+// at it; under the head, what he heard or what the agent does, and how long it is taking.
+void Robot::drawWorking(Raster &r) const {
+    const uint32_t ms = ui.now_-workingSince;
+    const float in = smooth(ms/300.f);
+    constexpr int pieces = 10;
+    constexpr float piece = 8*pi/180, turnMs = 1800;
+    const float tail = 2*pi*float(ms%uint32_t(turnMs))/turnMs - pi/2;
+    for (int i=0;i<pieces;i++) r.arc(202,202,192,tail+i*piece,tail+(i+1)*piece,3,mix(0,0x12e6d9,in*(i+1)/pieces));
+    if (r.dry) {
+        r.box.add(int(80*k),int(322*k),int(324*k),int(376*k));
+        return;
+    }
+    const bool late = ms>=patienceMs, longer = ms>=longMs;
+    const S time = std::to_string(ms/1000)+" s";
+    const S line = longer ? "Sigo en eso · "+time : late||upper.empty() ? doing : upper;
+    const S under = longer ? "Tocá para cancelar" : late ? time : lower;
+    if (!line.empty()) ui.write(r,line.c_str(),202,under.empty()?339:335,quoted&&!longer?0x96c9e6:0xfff3dd);
+    if (!under.empty()) ui.write(r,under.c_str(),202,360,0x96c9e6);
+}
 void Robot::decorate(Raster &r) {
     const bool top=ui.screen_==Screen::App, left=ui.screen_==Screen::Menu;
     const float t=(ui.now_%60000)*.001f;
     const auto *frame = r.layout;
     const float cx=frame ? frame->x : left?28:202, cy=frame ? frame->eyesY : top?27:202;
     // Thinking: the curious face and a question mark the eyes look at (Ui::applyThinking).
-    if (ui.screen_==Ui::Screen::Face && !ui.view_) ui.drawGears(r);
+    if (ui.screen_==Ui::Screen::Face && !ui.view_) {
+        ui.drawGears(r);
+        if (working && !hearing && !r.layout) drawWorking(r);
+    }
     if (top && ui.view_==&content && progress>=0) {
         if (frame) {
             r.line(cx-25,cy+20,cx+25,cy+20,1.4f,0x21354a);

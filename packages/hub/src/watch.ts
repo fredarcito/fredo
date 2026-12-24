@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { call, canCall, sipAddress } from './call.ts';
 import type { Inbox } from './inbox.ts';
 import { keyCheck } from './person.ts';
+import type { Voice } from './voice.ts';
 
 const TICK_MS = 5_000;
 /** A phone that could not be reached gets this many calls, this far apart. */
@@ -30,6 +31,8 @@ export interface WatchOptions {
   stuckMs?: number;
   /** Instead of the person's minutes. */
   callMs?: number;
+  /** Fredo's own, for the call. */
+  voice?: Voice;
   /** For tests. */
   call?: typeof call;
   available?: () => boolean;
@@ -126,7 +129,7 @@ export class Watch {
     const hangUp = new AbortController();
     this.calling = { hangUp, ids };
     try {
-      const outcome = await (this.opts.call ?? call)(to, text, hangUp.signal);
+      const outcome = await (this.opts.call ?? call)(to, text, hangUp.signal, this.opts.voice);
       if (outcome === 'unreached' && !hangUp.signal.aborted) this.again(ids);
     } catch (err) {
       console.error(`Fredo could not call: ${err instanceof Error ? err.message : String(err)}`);

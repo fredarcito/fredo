@@ -18,7 +18,8 @@ import { z } from 'zod';
 import { fredoHome } from './modules.ts';
 import { AGENTS, type Agent, ANSWER_MS, Hermes, type Models, PROFILE, type State, codex, detect, models, names, profiles } from './programs.ts';
 import { forecast, geocode, notFound } from './weather.ts';
-import { type Answer, ClaudeSession } from './warm.ts';
+import type { Speech } from './voice.ts';
+import { type Along, type Answer, ClaudeSession } from './warm.ts';
 
 /** Someone who can answer: a program of this computer, and one of its models if the person chose it. */
 const Assistant = z.object({
@@ -46,7 +47,7 @@ export const claudeArgs = ['-p','--input-format','stream-json','--output-format'
   '--append-system-prompt',answerRule + '\nUse StructuredOutput. Encode the view in viewJson.',
   '--json-schema',answerSchema];
 
-type Ask = (to: Assistant, question: string) => Promise<Answer>;
+type Ask = (to: Assistant, question: string, along?: Along) => Promise<Answer>;
 
 // An answer shows up to ANSWER_LINES lines on the card, the most a view text
 // takes and as tall as the Mac pet grows; "Ver más" opens the rest.
@@ -54,7 +55,8 @@ const ANSWER_LINES = 8;
 const text = (value: string, expand = false) =>
   ({ type: 'text', props: expand ? { text: value, expand, lines: ANSWER_LINES } : { text: value } });
 /** What an answer looks like. `fallback`: its text alone, if the view does not fit the screen. */
-export type Card = ReturnType<typeof card> & { fallback?: ReturnType<typeof card> };
+/** `say`: how it sounds aloud. */
+export type Card = ReturnType<typeof card> & { fallback?: ReturnType<typeof card>; say?: Speech };
 const title = (value: string) => ({ type: 'title', props: { text: value } });
 function card(...nodes: {key?: string; type: string; props: object}[]) {
   const entries = nodes.map(({key, ...node}, i) => [key ?? 'n' + i, { ...node, children: [] }] as const);
@@ -65,9 +67,12 @@ function card(...nodes: {key?: string; type: string; props: object}[]) {
 
 export const notice = (heading: string, body: string): Card => card(title(heading), text(body));
 
-async function weather(city: string, country: string, lang: string, labels: string[]) {
+async function weather(city: string, country: string, lang: string, labels: string[]): Promise<Card> {
   const place = await geocode(city, country, lang);
-  return card(...(place ? await forecast(place, lang, labels) : notFound(lang)));
+  const nodes = place ? await forecast(place, lang, labels) : notFound(lang);
+  // The place, how warm and what sky: the rest is to look at.
+  const said = nodes.slice(0, 3).map(({ props }) => ('value' in props ? `${Math.round(Number(props.value))} °C` : String((props as { text?: unknown }).text ?? '')));
+  return { ...card(...nodes), say: { text: `${said.join(', ')}.`, lang } };
 }
 
 /** How long what a program said about its models holds: the person may choose another there. */
@@ -82,11 +87,11 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
   const session = given ? undefined : new ClaudeSession(home, claudeArgs, { answerMs: ANSWER_MS });
   const hermes = new Hermes();
   const turn = '[Fredo UI: use StructuredOutput in the language of this question. For lists use rows and a short localized heading in title. Preserve the original source title verbatim in detail. For a timer, chart, calendar or other visual result ALWAYS set viewJson to a JSON string of one catalog component {"type":"...","props":{...}} or a full {root,elements} view.]';
-  const ask: Ask = given ?? (async ({ agent, model, profile }, question) => {
-    if (agent === 'claude') return session!.ask(question + '\n' + turn, model);
-    if (agent === 'hermes') return hermes.ask(question, model, profile);
+  const ask: Ask = given ?? (async ({ agent, model, profile }, question, along) => {
+    if (agent === 'claude') return session!.ask(question + '\n' + turn, model, along);
+    if (agent === 'hermes') return hermes.ask(question, model, profile, along);
     const own = model ? undefined : await offer('codex').catch(() => undefined);
-    return codex(question, model ?? own?.current, own?.effort);
+    return codex(question, model ?? own?.current, own?.effort, along);
   });
 
   const offers = new Map<string, { at: number; got: Models }>();
@@ -195,10 +200,11 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
     const question: unknown = body?.question;
     if (typeof question !== 'string' || !question.trim() || question.length > 1000)
       return c.json({error:'invalid'},400);
-    return c.json(await answer(question.trim()));
+    const { say: _, ...shown } = await answer(question.trim());
+    return c.json(shown);
   });
   /** The card with the answer. `spoken`: a program wrote down what they said to a robot. */
-  async function answer(question: string, spoken = false): Promise<Card> {
+  async function answer(question: string, spoken = false, along?: Along): Promise<Card> {
     const fallback = language(question);
     const local = (es: string, en: string, pt: string) => fallback === 'en' ? en : fallback === 'pt' ? pt : es;
     if (busy) return notice('Fredo', local('Hay una pregunta en curso.', 'One question is in progress.', 'Há uma pergunta em andamento.'));
@@ -210,7 +216,7 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
       if (!selected) return notice(local('¿Quién contesta?','Who answers?','Quem responde?'), local('Elegilo en mi Configuración o en la app de la computadora.','Choose in my Settings or in the app on your computer.','Escolha na minha Configuração ou no app do computador.'));
       name = selected.name;
       if (states[selected.agent] !== 'ready') return notice(name, local('Revisá tu sesión o elegí a otro.', 'Sign in or choose another.', 'Entre ou escolha outro.'));
-      const result = await ask(selected, spoken ? `${question}\n${SPOKEN}` : question);
+      const result = await ask(selected, spoken ? `${question}\n${SPOKEN}` : question, along);
       const raw = result.text.trim();
       const match = /^CLIMA\|([^|\n]{1,60})\|([A-Z]{2})$/iu.exec(raw);
       if (!raw) throw Error('empty');
@@ -231,9 +237,10 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
       const replyButton = {key:REPLY_KEY, ...reply(a.label)};
       const plain = talks ? card(title(name), body, replyButton) : card(title(name), body);
       // The native renderer is authoritative for layout height and font metrics.
-      return view ? {type:'view',view,fallback:plain} : plain;
+      const say = { text: full, lang: a.lang };
+      return view ? {type:'view',view,fallback:plain,say} : {...plain,say};
     } catch (e) {
-      console.error('assistant:', (e as Error).message);
+      if (!along?.signal?.aborted) console.error('assistant:', (e as Error).message);
       return notice(name, local('No respondió. Revisá tu sesión y su modelo.', 'No answer. Check your login and its model.', 'Não respondeu. Verifique a sessão e o modelo.'));
     } finally { busy = false; }
   }

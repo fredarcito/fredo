@@ -103,6 +103,14 @@ static void tell(const char *title, const char *text, uint32_t now) {
                       R"("text":{"type":"text","props":{"text":")" + text + R"("},"children":[]}}}})", now);
 }
 
+// He was reading aloud: the person had enough.
+static bool hush() {
+    if (!aloud::on()) return false;
+    aloud::hush();
+    hub::send(R"({"type":"talk","state":"hush"})");
+    return true;
+}
+
 static void stopTalking(bool keep) {
     if (!talking) return;
     talking = false;
@@ -118,6 +126,7 @@ static void talk(uint32_t now) {
     held = held || woken;
     const bool down = buttons::big(), pressed = down && !held && !ui.connecting();
     held = down;
+    if (pressed) hush();
     if (!pressed && !talking) return;
     if (!hub::linked()) {
         stopTalking(false);
@@ -142,7 +151,7 @@ static void turnOff(uint32_t now) {
     if (!leaving) {
         const bool down = buttons::small();
         ready = !down || (ready && !woken);
-        if (down) ui.use();
+        if (down) ui.use(), hush();
         if (!down || !ready) since = now;
         if (now - since < hold) return;
         leaving = true;
@@ -252,6 +261,11 @@ static void touch(lv_event_t *event) {
         ui.use();
         return;
     }
+    // A touch only silences him: what it was over stays as it is.
+    if (lv_event_get_code(event) == LV_EVENT_PRESSED && hush()) {
+        woken = true;
+        return;
+    }
     lv_point_t p;
     lv_indev_get_point(lv_event_get_indev(event), &p);
     switch (lv_event_get_code(event)) {
@@ -332,6 +346,7 @@ static void frame(lv_timer_t *) {
     listen(now);
     robot->update(now);
     motion::update(ui);
+    if (aloud::on()) ui.use();
     if (!leaving && fallAsleep(now)) return;
     if (ui.update(now)) screen::present();
 #ifndef FREDO_BENCH
@@ -379,7 +394,7 @@ extern "C" void app_main() {
     startMicrophone();
     // He would hear himself.
     ui.onSound = [](fredo::Sound sound) {
-        if (!talking) say(sound);
+        if (!talking && !aloud::on()) say(sound);
     };
     ESP_ERROR_CHECK(bsp_display_lock(-1));
     ui.mount(nullptr, uint32_t(esp_timer_get_time() / 1000));

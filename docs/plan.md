@@ -89,7 +89,7 @@ El panel "Ver más" (`View::expand`) lo usan el buzón, el anillo, la lista y el
   - Espacio: quedarían unos 18 MB libres en la flash (estimado, ver `docs/firmware-reuse.md`), unas 2,5 horas a 16 kbps (~3,5 h a 12 kbps, ~1,7 h a 24 kbps).
   - La flash es una espera, no un archivo: al terminar, el robot sube la grabación al hub y la borra.
   - Codificar ocupa casi un cuarto de un núcleo (Muse midió 4,7 ms por cada 20 ms en esta placa): medirlo junto al audio y la cara.
-- Hablarle a Fredo: con el botón grande apretado, y la respuesta en su pantalla ✓. Falta: la palabra de activación, que conteste con voz y levantarlo para hablar.
+- Hablarle a Fredo: con el botón grande apretado, y la respuesta en su pantalla ✓. También contesta con voz, si la persona quiere, y muestra qué está haciendo mientras tarda ✓. Falta: publicar las voces para descargar, prender y apagar la voz desde el robot, la palabra de activación y levantarlo para hablar.
 - Energía: detectar la base de carga, apagar la pantalla de noche y despertar al levantarlo. El botón chico ya lo apaga y lo prende, y la pantalla se duerme sin uso; falta medir cuánto gasta dormido y apagado.
 - Configurador de personaje y sitio web (Next.js).
 - `@fredo/react`.

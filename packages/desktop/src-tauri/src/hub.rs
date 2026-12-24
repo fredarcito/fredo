@@ -108,6 +108,7 @@ impl Hub {
             .env("FREDO_APP", "1")
             .env("FREDO_PJSUA", self.dir.with_file_name("call").join("pjsua"))
             .env("FREDO_LISTEN", self.dir.with_file_name("listen").join("fredo-listen"))
+            .env("FREDO_VOICE", self.dir.with_file_name("voice"))
             .env("PATH", shell::path())
             .stdin(Stdio::piped())
             .stdout(log.try_clone()?)
@@ -223,13 +224,13 @@ impl Hub {
         done(res)
     }
 
-    /// Whether to call the person who does not answer, and where.
-    pub fn calls(&self) -> Result<Value, String> {
+    /// What the person chose, "call" or "voice", and what else the window shows of it.
+    pub fn settings(&self, of: &str) -> Result<Value, String> {
         if !self.ours() {
             return Err("no_hub".into());
         }
         let mut res = agent(QUICK)
-            .get(url("/call/settings"))
+            .get(url(&format!("/{of}/settings")))
             .header("authorization", format!("Bearer {}", self.key))
             .call()
             .map_err(|_| "no_hub")?;

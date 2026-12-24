@@ -12,6 +12,7 @@ import { Hono, type Context } from 'hono';
 import type { WSEvents } from 'hono/ws';
 import { type Answers, type Card, assistant } from './assistant.ts';
 import { Talk, type Listener } from './talk.ts';
+import { Voice, type VoiceOptions } from './voice.ts';
 import { Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './dispatcher.ts';
 import { ConflictError, Inbox } from './inbox.ts';
 import { cleanCode, Lan, LocalNetworkError, type LanOptions } from './lan.ts';
@@ -57,6 +58,8 @@ export interface HubOptions {
   watch?: WatchOptions;
   /** Answers what the person says or types, with the agents of this computer (true). Only on 127.0.0.1. Default: off. */
   assistant?: boolean | ((changed: () => void) => Answers);
+  /** Reads the answers aloud, if the person wants (voice.ts). Default: off. */
+  voice?: VoiceOptions;
   /** What turns the person's voice into text (talk.ts). Default: the Mac app's program. */
   listen?: () => Listener;
 }
@@ -110,6 +113,7 @@ export function createApp(
   liveBuild?: BuildView,
   appKey?: string,
   listen?: () => Listener,
+  speaker?: Voice,
 ) {
   const app = new Hono();
   const live = liveBuild &&
@@ -266,16 +270,33 @@ export function createApp(
    */
   const robotSocket = (answers = true): WSEvents => {
     let link: RobotLink | null = null;
+    let socket: { send(data: Uint8Array<ArrayBuffer>): void } | undefined;
     const voice = `talk:${++voices}`;
     const talk = agent && answers ? new Talk({
-      answer: said => agent.answer(said.slice(0, 1000), true),
+      answer: (said, along) => agent.answer(said.slice(0, 1000), true, along),
       show: card => link?.send(answerCommand(card)),
       status: state => status.set(voice, state),
+      working: now => link?.send({
+        type: 'working', id: `${voice}-${++answerSeq}`, on: !!now,
+        ...(now?.heard && { heard: now.heard.slice(0, 120) }), ...(now?.doing && { doing: now.doing.slice(0, 60) }),
+      }),
+      say: async (speech, signal) => {
+        const to = link, raw = socket;
+        if (!speaker?.on || !to || !raw || robots.get(to)?.kind !== 'device') return;
+        const tell = (state: 'start' | 'end') => { if (link === to) to.send({ type: 'voice', id: `${voice}-${++answerSeq}`, state }); };
+        tell('start');
+        try {
+          await speaker.speak(speech, packet => { if (link === to) raw.send(packet as Uint8Array<ArrayBuffer>); }, signal);
+        } finally {
+          tell('end');
+        }
+      },
       ...(listen && { listen }),
     }) : undefined;
     return {
       onOpen(_event, ws) {
         sockets.add(ws);
+        socket = ws;
       },
       onMessage(event, ws) {
         if (typeof event.data !== 'string') {
@@ -321,6 +342,8 @@ export function createApp(
           inbox.setPriority(msg.source, msg.on);
         } else if (link && msg.type === 'talk') {
           if (msg.state === 'end') void talk?.end();
+          else if (msg.state === 'hush') talk?.hush();
+          else if (msg.state === 'stop') talk?.stop();
           else talk?.cancel();
         } else if (link && msg.type === 'assistant') {
           void agent?.change({ selected: msg.id });
@@ -329,6 +352,8 @@ export function createApp(
       onClose(_event, ws) {
         sockets.delete(ws);
         talk?.cancel();
+        talk?.stop();
+        talk?.hush();
         if (!link) return;
         dispatcher.removeRobot(link);
         robots.delete(link);
@@ -383,11 +408,13 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const host = opts.host ?? DEFAULT_HOST;
   const liveBuild = opts.live === true ? buildView : opts.live || undefined;
   const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed) : opts.assistant || undefined;
+  const voice = opts.voice && new Voice(opts.voice);
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
-    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen);
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice);
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey));
-  const watch = new Watch(inbox, opts.watch);
+  if (voice && opts.appKey) app.route('/', voice.routes(opts.appKey));
+  const watch = new Watch(inbox, { ...opts.watch, ...(voice && { voice }) });
   app.route('/', watch.routes(opts.appKey));
   const lan = opts.lan && new Lan(() => robotSocket(), opts.lan);
   if (lan) {
@@ -434,6 +461,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
         close: () =>
           new Promise<void>(done => {
             watch.close();
+            voice?.close();
             inbox.close();
             status.close();
             live?.close();

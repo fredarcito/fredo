@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StatusState } from '@fredo/protocol';
 import { assistant, notice } from '../src/assistant.ts';
 import { startHub, type Hub } from '../src/server.ts';
-import { Deaf, Talk, listen, type Listener } from '../src/talk.ts';
+import { Deaf, PATIENCE_MS, Talk, listen, type Listener, type Working } from '../src/talk.ts';
 import { connectFakeRobot, waitFor } from '../src/testing.ts';
+import type { Speech } from '../src/voice.ts';
+import { type Along, stepOf } from '../src/warm.ts';
 
 const WebSocket = createRequire(createRequire(import.meta.url).resolve('@hono/node-ws'))('ws');
 const piece = new Uint8Array(180).fill(7);
@@ -48,7 +50,7 @@ describe('what the person says', () => {
     expect(states).toEqual(['listening']);
     await talk.end();
     expect(listener.hear).toHaveBeenCalledTimes(2);
-    expect(answer).toHaveBeenCalledWith('qué hora es');
+    expect(answer).toHaveBeenCalledWith('qué hora es', expect.anything());
     expect(states).toEqual(['listening', 'thinking', 'idle']);
     expect(cards).toHaveLength(1);
     expect(cards[0]).toContain('Sobre: qué hora es');
@@ -112,6 +114,69 @@ describe('what the person says', () => {
     await talk.end();
     expect(JSON.stringify(vi.mocked(console.log).mock.calls)).toContain('4 words');
     expect(JSON.stringify(vi.mocked(console.log).mock.calls)).not.toContain('secreta');
+  });
+});
+
+describe('while the answer is on its way', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  function slow() {
+    const seen: (Working | null)[] = [], cards: string[] = [], said: string[] = [], states: StatusState[] = [];
+    let along!: Along, answered!: (body: string) => void;
+    const talk = new Talk({
+      listen: () => ({ hear() {}, text: async () => '¿Llueve hoy?', cancel() {} }),
+      answer: (_, a) => { along = a; return new Promise(resolve => { answered = body => resolve({ ...notice('Claude Code', body), say: { text: body, lang: 'es' } }); }); },
+      show: c => cards.push(JSON.stringify(c.view)), status: s => states.push(s), working: w => seen.push(w),
+      say: async (speech: Speech) => { said.push(speech.text); },
+    });
+    talk.hear(piece);
+    return { talk, seen, cards, said, states, over: talk.end(), step: (doing: string) => along.step!(doing), signal: () => along.signal!, answer: (body: string) => answered(body) };
+  }
+
+  it('shows what he heard, then what the agent does, and that it is over', async () => {
+    const t = slow();
+    expect(t.seen).toEqual([{}]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(t.seen.at(-1)).toEqual({ heard: '¿Llueve hoy?' });
+    t.step('Leyendo archivos');
+    t.step('Buscando en internet');
+    expect(t.seen).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(t.seen.at(-1)).toEqual({ heard: '¿Llueve hoy?', doing: 'Buscando en internet' });
+    t.answer('No.');
+    await t.over;
+    expect(t.seen).toHaveLength(4);
+    expect(t.seen.at(-1)).toBeNull();
+    expect(t.said).toEqual(['No.']);
+  });
+
+  it('asks for a moment aloud, once, only if it takes long', async () => {
+    const t = slow();
+    await vi.advanceTimersByTimeAsync(PATIENCE_MS - 1);
+    expect(t.said).toEqual([]);
+    await vi.advanceTimersByTimeAsync(PATIENCE_MS * 5);
+    expect(t.said).toEqual(['Dame un momento, estoy en eso.']);
+    t.answer('No.');
+    await t.over;
+    expect(t.said.at(-1)).toBe('No.');
+  });
+
+  it('leaves it when they do not want it any more', async () => {
+    const t = slow();
+    await vi.advanceTimersByTimeAsync(100);
+    t.talk.stop();
+    await t.over;
+    expect(t.signal().aborted).toBe(true);
+    expect(t.seen.at(-1)).toBeNull();
+    expect(t.states.at(-1)).toBe('idle');
+    t.answer('Tarde.');
+    await vi.advanceTimersByTimeAsync(PATIENCE_MS);
+    expect([t.cards, t.said]).toEqual([[], []]);
+  });
+
+  it('puts the tools in words', () => {
+    expect(['WebSearch', 'mcp__claude_ai_Google_Calendar__list_events', 'mcp__plugin_sentry_sentry__find', 'mcp__linear__get_issue', 'TodoWrite'].map(stepOf))
+      .toEqual(['Buscando en internet', 'Consultando Google Calendar', 'Consultando Sentry', 'Consultando Linear', undefined]);
   });
 });
 
@@ -193,10 +258,10 @@ it('tells the agent that a question was spoken, and leaves out the button to wri
   const ask = vi.fn(async () => ({ text: 'Respuesta' }));
   const app = assistant(dir, async a => (a === 'claude' ? 'ready' : 'missing'), ask);
   const spoken = JSON.stringify(await app.answer('aprobá el pulol rico este', true));
-  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ agent: 'claude' }), expect.stringMatching(/^aprobá el pulol rico este\n\[Spoken/));
+  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ agent: 'claude' }), expect.stringMatching(/^aprobá el pulol rico este\n\[Spoken/), undefined);
   expect(spoken).toContain('Respuesta');
   expect(spoken).not.toContain('Responder');
   const written = JSON.stringify(await app.answer('hola'));
-  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ agent: 'claude' }), 'hola');
+  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ agent: 'claude' }), 'hola', undefined);
   expect(written).toContain('Responder');
 });

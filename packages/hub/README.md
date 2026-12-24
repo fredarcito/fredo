@@ -8,6 +8,20 @@ small program the Mac app carries (`packages/desktop/listen`, macOS 26; `FREDO_L
 person chose and shows the answer on that robot. The sound is never written down and the log has
 no words. Only a robot that may answer for the person can talk for them.
 
+Meanwhile that robot gets `working` messages: what was heard, then what the agent is doing
+(only Claude Code tells: `stepOf` in `src/warm.ts`), and one with `on: false` at the end.
+`{"type":"talk","state":"stop"}` drops the question.
+
+### Fredo's voice
+
+`src/voice.ts` reads the answer aloud on the board the person talked to, and speaks in the
+call to their phone. It runs Supertonic 3 on this computer (`packages/desktop/voice`, carried
+by the Mac app; Apple silicon), as a separate program that closes after two minutes. The
+voices (203 MB, `src/voices.ts`) go to `~/.fredo/voices` when the person asks for them in the
+app, and the choice to `~/.fredo/voice.json`. The board gets Opus packets between two `voice`
+messages; `{"type":"talk","state":"hush"}` silences him. After ten seconds without an answer
+he asks for a moment, once. Off, or without the voices, he only writes, and the call uses the Mac's voice.
+
 ### Who answers
 
 `src/assistant.ts` keeps a list of up to 12, each a program the person already uses with

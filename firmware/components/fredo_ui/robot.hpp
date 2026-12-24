@@ -60,6 +60,14 @@ class Robot {
     int reminded = 0;
     void schedule(uint32_t now);
     float progress = -1;
+    // The answer to what they said is on its way: what he heard or what the agent does.
+    bool working = false;
+    uint32_t workingSince = 0;
+    // One line of it; or all that fits in two, while there is no time to tell.
+    S doing, upper, lower;
+    bool quoted = false;
+    static constexpr uint32_t patienceMs = 10000, longMs = 30000;
+    void drawWorking(Raster &r) const;
     bool waiting = false, screenCommand = false, hearing = false;
     void home();
     bool display(const S &json, const S &emotion = "");

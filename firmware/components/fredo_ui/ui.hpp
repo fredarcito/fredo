@@ -296,6 +296,8 @@ class Ui {
     float restingBlink() const;
     float thinkingBlink() const;
     void drawGears(Raster &r) const;
+    // A line of text, by its middle.
+    void write(Raster &r, const char *text, float x, float y, uint32_t color) const;
     float gearsIn() const;
     bool showingSky() const;
     int menuFocus() const;

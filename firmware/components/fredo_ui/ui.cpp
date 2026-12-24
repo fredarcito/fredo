@@ -320,7 +320,7 @@ float Ui::attentionBlink() const {
 // The eyes hold the look while the status lasts, then return to where they were,
 // unless something else moved them meanwhile. The mailbox's look wins while it runs.
 void Ui::applyThinking() {
-    const bool on = robot_ && robot_->status == "thinking" && !robot_->hearing;
+    const bool on = robot_ && (robot_->status == "thinking" || robot_->working) && !robot_->hearing;
     if (on && !thinking_) {
         thinkBackX_ = aimX_;
         thinkBackY_ = aimY_;
@@ -2024,6 +2024,10 @@ static void label(Raster &r, lv_obj_t *canvas, const char *text, const lv_font_t
 #endif
     TextLayer ink(r, canvas);
     lv_draw_label(&ink.layer, &d, &area);
+}
+
+void Ui::write(Raster &r, const char *text, float x, float y, uint32_t color) const {
+    label(r, canvas_, text, &fredo22, x, y, color, 1);
 }
 
 // Only ten large glyphs are stored in flash. Draw the accent separator separately.

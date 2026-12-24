@@ -42,7 +42,7 @@ it('waits for a choice, persists it and never silently sends to the other agent'
   await app.request('/agents', post({selected:'codex'}));
   const result = await assistant(home, ready, ask).request('/question', question);
   expect(await result.text()).toContain('Respuesta de prueba');
-  expect(ask).toHaveBeenCalledWith(expect.objectContaining({agent:'codex'}),'¿Qué hora es?');
+  expect(ask).toHaveBeenCalledWith(expect.objectContaining({agent:'codex'}),'¿Qué hora es?', undefined);
   await assistant(home, async a => a === 'codex' ? 'login' : 'ready', ask).request('/question', question);
   expect(ask).toHaveBeenCalledTimes(1);
 });
@@ -53,7 +53,7 @@ it('uses the sole logged-in agent and current weather observations', async () =>
     .mockResolvedValueOnce(Response.json({results:[{name:'Cúcuta', latitude:7.89, longitude:-72.5}]}))
     .mockResolvedValueOnce(Response.json({current:{temperature_2m:31.5,relative_humidity_2m:47,weather_code:1,time:'2026-12-15T09:15'}})));
   const result = await app.request('/question', post({question:'clima de Cúcuta'}));
-  expect(ask).toHaveBeenCalledWith(expect.objectContaining({agent:'claude'}),'clima de Cúcuta');
+  expect(ask).toHaveBeenCalledWith(expect.objectContaining({agent:'claude'}),'clima de Cúcuta', undefined);
   const response = await result.text();
   expect(response).toContain('31.5');
   expect(response).toContain('"sky":"sun"');
@@ -89,7 +89,7 @@ it('keeps the list the person made, and answers with the name they gave', async 
   const later = assistant(home, ready, ask);
   expect(await later.who()).toMatchObject({assistants:[opus, chat], selected:chat});
   const card = await (await later.request('/question', question)).text();
-  expect(ask).toHaveBeenLastCalledWith(chat, '¿Qué hora es?');
+  expect(ask).toHaveBeenLastCalledWith(chat, '¿Qué hora es?', undefined);
   expect(card).toContain('"text":"ChatGPT"');
   // The one that answered is gone from the list: nobody is chosen for them.
   await later.request('/agents', post({assistants:[opus, {...opus, id:'a3', name:'Claude Sonnet', model:'sonnet'}]}));
@@ -132,6 +132,27 @@ it('tells every robot who can answer and with which model, and lets them choose'
   expect(other.assistants.at(-1)!.assistants).toMatchObject([{model:'Sonnet 5.6'}, {model:'gpt-6-sol'}]);
   await Promise.all([one.close(), other.close(), stranger.close()]);
   await hub.close();
+});
+it('tells what Claude does, and drops a question they do not want', async () => {
+  const children: ReturnType<typeof fakeChild>[] = [];
+  const starts: string[][] = [];
+  const start = (args: string[]) => { starts.push(args.slice(claudeArgs.length)); children.push(fakeChild()); return children.at(-1) as never; };
+  const one = new ClaudeSession(home, claudeArgs, {answerMs: 1000, start});
+  const say = (line: object) => children.at(-1)!.stdout.write(JSON.stringify(line) + '\n');
+  const steps: string[] = [], stop = new AbortController();
+  const asked = one.ask('hola', undefined, {step: s => steps.push(s), signal: stop.signal});
+  await vi.waitFor(() => expect(children).toHaveLength(1));
+  await new Promise(r => setTimeout(r, 10));
+  say({type:'assistant', message:{content:[{type:'text', text:'x'}, {type:'tool_use', name:'WebSearch'}]}});
+  await vi.waitFor(() => expect(steps).toEqual(['Buscando en internet']));
+  stop.abort();
+  await expect(asked).rejects.toThrow('cancelled');
+  const next = one.ask('otra');
+  await vi.waitFor(() => expect(children).toHaveLength(2));
+  await new Promise(r => setTimeout(r, 10));
+  say({type:'result', session_id:'s1', result:'ok'});
+  expect((await next).text).toBe('ok');
+  one.stop();
 });
 it('goes on with the same Claude conversation when the model changes', async () => {
   vi.stubEnv('CLAUDE_CONFIG_DIR', home);

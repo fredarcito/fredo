@@ -209,9 +209,10 @@ static void showPage(int i) {
     check(live.load(gallery[live.page], ticks), "gallery JSON");
     ui.showView(live);
 }
+static std::string replies;
 // The person talks to him while they hold the button.
 template <class Snapshot> static void testTalk(Snapshot snapshot) {
-    fredo::Robot robot(ui, [](const std::string &) {});
+    fredo::Robot robot(ui, [](const std::string &reply) { replies += reply; });
     auto run = [&](uint32_t ms) {
         for (const uint32_t end = ticks + ms; ticks < end;) {
             robot.update(ticks);
@@ -242,6 +243,33 @@ template <class Snapshot> static void testTalk(Snapshot snapshot) {
     robot.listen(false);
     run(400);
     check(!bars() && mood() == "curious", "then he thinks");
+    auto working = [&](const char *rest) { check(robot.handle(std::string(R"({"type":"working","on":)") + rest + "}", ticks), "working"); };
+    working("true");
+    working(R"(true,"heard":"¿Llueve hoy en Lima?")");
+    run(500);
+    snapshot("working-heard");
+    working(R"(true,"heard":"¿Llueve hoy en Lima?","doing":"Buscando en internet")");
+    run(2000);
+    snapshot("working-step");
+    working(R"(true,"heard":"Contame qué cambió esta semana en el repositorio y quién lo hizo")");
+    run(500);
+    snapshot("working-two");
+    run(8500);
+    snapshot("working-late");
+    replies.clear();
+    robot.handle(R"({"type":"status","state":"idle"})", ticks);
+    run(20000);
+    check(!ui.asleep() && ui.screen() == Screen::Face, "he is still at it, whatever the other agents do");
+    snapshot("working-long");
+    ui.pointerDown(233, 233);
+    ui.pointerUp(233, 233);
+    check(replies.find(R"({"type":"talk","state":"stop"})") != std::string::npos, "a tap says that they do not want it any more");
+    run(400);
+    check(mood() == "neutral", "and he is back at rest");
+    working("true");
+    robot.handle(R"({"type":"offline"})", ticks);
+    run(400);
+    check(mood() == "neutral", "without the computer nobody is answering");
     robot.handle(R"({"type":"status","state":"idle"})", ticks);
     // An answer that does not fit the screen brings its text alone.
     std::string tall = R"({"root":"r","elements":{"r":{"type":"stack","props":{},"children":["n0")", rest;

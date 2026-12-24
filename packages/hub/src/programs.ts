@@ -7,7 +7,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { answerRule } from './answers.ts';
-import { type Answer, IDLE_MS, cleanEnv, ownModel } from './warm.ts';
+import { type Along, type Answer, IDLE_MS, cleanEnv, ownModel } from './warm.ts';
 
 export const AGENTS = ['claude', 'codex', 'hermes'] as const;
 export type Agent = (typeof AGENTS)[number];
@@ -24,9 +24,9 @@ export const ANSWER_MS = 5 * 60_000;
 /** Hermes only searches the web. With a model that is gone it would never finish. */
 const HERMES_MS = 2 * 60_000;
 
-function run(agent: Agent, args: string[], cwd: string, input?: string, timeout = input ? ANSWER_MS : 8000) {
+function run(agent: Agent, args: string[], cwd: string, input?: string, timeout = input ? ANSWER_MS : 8000, signal?: AbortSignal) {
   return new Promise<string>((resolve, reject) => {
-    const child = execFile(agent, args, { cwd, env: cleanEnv(), timeout, maxBuffer: 4 * 1024 * 1024 },
+    const child = execFile(agent, args, { cwd, env: cleanEnv(), timeout, signal, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err) reject(err);
         else resolve((input ? stdout : stdout + stderr).trim());
@@ -147,13 +147,13 @@ export const models = async (agent: Agent, profile?: string): Promise<Models> =>
 // ── Asking ────────────────────────────────────────────────────────────────────
 
 /** Without the person's settings, so also without their model and effort: they have to come along. */
-export async function codex(question: string, model?: string, effort?: string): Promise<Answer> {
+export async function codex(question: string, model?: string, effort?: string, { signal }: Along = {}): Promise<Answer> {
   const cwd = await mkdtemp(join(tmpdir(), 'fredo-chat-'));
   try {
     const args = ['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
       '--sandbox', 'read-only', '-c', 'features.shell_tool=false', ...(model ? ['--model', model] : []),
       ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), '-'];
-    return { text: await run('codex', args, cwd, answerRule + '\nNo tools are available. Do not claim access to private data.\nQuestion: ' + question) };
+    return { text: await run('codex', args, cwd, answerRule + '\nNo tools are available. Do not claim access to private data.\nQuestion: ' + question, ANSWER_MS, signal) };
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -178,7 +178,7 @@ export class Hermes {
     this.now = now;
   }
 
-  async ask(question: string, model?: string, profile?: string): Promise<Answer> {
+  async ask(question: string, model?: string, profile?: string, along: Along = {}): Promise<Answer> {
     const key = `${profile ?? ''} ${model ?? ''}`;
     const talk = this.talks.get(key);
     const session = talk && this.now() - talk.at < IDLE_MS ? talk.session : undefined;
@@ -188,15 +188,16 @@ export class Hermes {
       ...(session ? ['--resume', session] : ['--toolsets', 'web', ...(model ? ['--provider', provider!, '--model', name.join(':')] : [])])];
     const rule = session ? '[Fredo UI: only the JSON object, as before, in the language of this question.]' : answerRule;
     try {
-      const lines = (await this.run('hermes', args, homedir(), `${rule}\nQuestion: ${question}`, HERMES_MS)).split('\n');
+      const lines = (await this.run('hermes', args, homedir(), `${rule}\nQuestion: ${question}`, HERMES_MS, along.signal)).split('\n');
       const result = lines.map(line => { try { return JSON.parse(line); } catch { return null; } }).findLast(line => line?.type === 'result');
       if (!result || result.exit_code) throw Error(`hermes: ${result?.error ?? 'no answer'}`);
       this.talks.set(key, { session: result.session_id, at: this.now() });
       return { text: result.text, session: result.session_id };
     } catch (err) {
+      if (along.signal?.aborted) throw err; // the conversation goes on
       this.talks.delete(key);
       // The conversation is gone from Hermes: a new one.
-      if (session && !(err as { killed?: boolean }).killed) return this.ask(question, model, profile);
+      if (session && !(err as { killed?: boolean }).killed) return this.ask(question, model, profile, along);
       throw err;
     }
   }

@@ -97,9 +97,9 @@ const TABS = {
     h('h2', {}, 'Agentes'),
     h('div', { class: 'tabs', role: 'tablist' }, Object.entries(PARTS).map(([part, name]) =>
       h('button', { type: 'button', role: 'tab', 'data-key': `part ${part}`, 'aria-selected': String(s.part === part), onclick: () => set({ part, msg: '', bad: false }) }, name))),
-    h('p', { class: 'sub' }, s.part === 'talk' ? 'Cuando le hablás a Fredo, te contesta el que elijas acá.' : 'Los que actives le mandan a Fredo sus avisos y sus permisos.'),
+    h('p', { class: 'sub' }, s.part === 'talk' ? 'Cuando le hablás a Fredo, te contesta el que elijas acá.' : s.part === 'voice' ? 'Fredo puede contestarte solo con texto o también hablando.' : 'Los que actives le mandan a Fredo sus avisos y sus permisos.'),
     s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
-    ...(s.part === 'talk' ? talking() : [h('div', { class: 'rows' }, Object.keys(AGENTS).map(agentRow))]),
+    ...(s.part === 'talk' ? talking() : s.part === 'voice' ? speaking() : [h('div', { class: 'rows' }, Object.keys(AGENTS).map(agentRow))]),
   ],
   inbox() {
     const { items } = s.view;
@@ -209,7 +209,7 @@ async function connect(agent) {
 }
 
 // ── Who answers ──────────────────────────────────────────────────────────────
-const PARTS = { notices: 'Avisos y permisos', talk: 'Quién contesta' };
+const PARTS = { notices: 'Avisos y permisos', talk: 'Quién contesta', voice: 'Voz' };
 const MOST = 12;
 const keyOf = ({ agent, profile }) => `${agent} ${profile ?? ''}`;
 
@@ -314,6 +314,50 @@ function adding() {
     h('div', { class: 'actions' }, btn('save', 'Agregar', add, { class: 'btn main' }), btn('cancel', 'Cancelar', () => set({ adding: null, msg: '', bad: false }))),
   ];
 }
+
+// ── His voice ────────────────────────────────────────────────────────────────
+const called = id => `${id[0] === 'F' ? 'Femenina' : 'Masculina'} ${id[1]}`;
+const size = bytes => `${Math.round(bytes / 1e6)} MB`;
+let sample;
+function hear(id) {
+  sample?.pause();
+  sample = new Audio(`voices/${id}.m4a`);
+  sample.play().catch(() => set({ msg: 'No se pudo reproducir la muestra.', bad: true }));
+}
+function speaking() {
+  const v = s.voice;
+  if (!v) return [h('p', { class: 'msg' }, 'Buscando…')];
+  if (v.state === 'unavailable') return [h('p', { class: 'msg' }, 'Por ahora, la voz de Fredo funciona solo en Macs con procesador de Apple.')];
+  const choose = (id, listen = true) => { if (listen) hear(id); return saveVoice({ voice: id }); };
+  return [
+    h('div', { class: 'rows' },
+      v.state === 'ready'
+        ? row('Leer las respuestas en voz alta', 'Cuando le preguntás hablando. Para callarlo, tocá la pantalla.', flip('aloud', 'Leer las respuestas en voz alta', v.on, () => saveVoice({ on: !v.on })))
+        : v.state === 'downloading'
+          ? row('Descargando las voces', `${size(v.bytes)} de ${size(v.total)}`, btn('voicesStop', 'Cancelar', () => getVoices(false)))
+          : row('Voces de Fredo', v.failed ? 'No se pudo descargar. Revisá tu conexión y probá de nuevo.' : `Se descargan una sola vez (${size(v.total)}) y funcionan sin internet.`,
+            btn('voicesGet', 'Descargar', () => getVoices(true), { class: 'btn main' }))),
+    h('h2', {}, 'Elegí su voz'),
+    h('p', { class: 'sub' }, 'También es la voz de las llamadas.'),
+    h('div', { class: 'rows voices', role: 'radiogroup', 'aria-label': 'Elegí su voz' }, v.voices.map(id => h('div', { class: 'row' },
+      h('input', { type: 'radio', name: 'voice', id: `voice-${id}`, 'data-key': `voice ${id}`, checked: id === v.voice, onchange: () => choose(id) }),
+      h('div', {}, h('h3', {}, h('label', { for: `voice-${id}` }, called(id)))),
+      link(`hear ${id}`, 'Escuchar', () => hear(id))))),
+  ];
+}
+async function voice() {
+  try { set({ voice: await invoke('voice') }); } catch { /* the rest of the tab still works */ }
+}
+async function saveVoice(change) {
+  const before = s.voice;
+  set({ voice: { ...before, ...change }, msg: '', bad: false });
+  try { await invoke('set_voice', { change }); } catch (err) { set({ voice: before, msg: explain(err), bad: true }); }
+}
+async function getVoices(on) {
+  try { await invoke('get_voices', { on }); } catch (err) { set({ msg: explain(err), bad: true }); }
+  await voice();
+}
+setInterval(() => { if (s.voice?.state === 'downloading' && s.tab === 'agents') void voice(); }, 1000);
 
 const petRow = () => row('Mostrar la mascota', 'El mismo Fredo, flotando en tu pantalla.',
   flip('pet', 'Mostrar la mascota', s.view.pet.shown, () => act('show_pet', { on: !s.view.pet.shown })));
@@ -467,7 +511,7 @@ function open(tab) {
   set({ tab, pairing: false, adding: null, busy: false, code: '', msg: '', bad: false, sent: false });
   document.getElementById('view').scrollTop = 0;
   if (tab === 'general') void prefs();
-  if (tab === 'agents') void Promise.all([agents(), who()]);
+  if (tab === 'agents') void Promise.all([agents(), who(), voice()]);
 }
 
 const explain = err => FAILED[err] ?? 'No se pudo. Probá de nuevo.';

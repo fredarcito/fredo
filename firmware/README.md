@@ -180,7 +180,10 @@ Wi-Fi on and the hub connected; 55 KB once Fredo has made a sound and opened an 
   once it is let go; the answer appears on his screen. `microphone.cpp` sends what one
   microphone hears to the hub, as Opus packets of 60 ms, over the same encrypted link. The hub's
   computer turns it into text and asks the person's agent. The microphones are off the
-  rest of the time, and the log only says how long and how loud it was.
+  rest of the time, and the log only says how long and how loud it was. Until the answer
+  comes a light goes round the rim, with what he heard or what the agent does, the time
+  after 10 s and, after 30, a tap to cancel (`Robot::drawWorking`). If the person wants, he
+  reads the answer aloud (`aloud` in `speaker.cpp`); a touch or either button silences him.
 - **The small one (BOOT), to turn him off.** Held for a second, he falls asleep, the
   screen goes off and the chip goes into deep sleep; pressing it again starts him from
   the beginning. It is not a complete power cut: that button is wired to the ESP32, which

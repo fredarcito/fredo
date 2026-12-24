@@ -39,7 +39,7 @@ it('calls once for a question nobody answers, and says only who waits', async ()
   hub.watch.tick(9 * MIN);
   expect(fake).not.toHaveBeenCalled();
   hub.watch.tick(MIN);
-  expect(fake).toHaveBeenCalledWith('sip:ana@sip.linphone.org', 'Hola, soy Fredo. Claude te está esperando en la computadora.', expect.anything());
+  expect(fake).toHaveBeenCalledWith('sip:ana@sip.linphone.org', 'Hola, soy Fredo. Claude te está esperando en la computadora.', expect.anything(), undefined);
   await new Promise(r => setTimeout(r, 20));
   hub.watch.tick(60 * MIN);
   expect(fake).toHaveBeenCalledOnce();

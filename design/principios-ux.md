@@ -96,7 +96,7 @@ La cabeza muestra en qué anda el agente, sin tapar la pantalla: igual en
 reposo, arriba de una app y en el dial. Detrás de un componente (pregunta,
 tarjeta) el estado espera y vuelve cuando el componente se va.
 
-- **Pensando:** sin texto. Cara pensativa (`curious`) y los engranajes (`layers.gears`) girando dentro de la cabeza, arriba a la derecha (en la mascota, el número del buzón va afuera de la esquina, así no se tapan); aparecen creciendo y giran sin parar, en sentidos opuestos. Los ojos los miran y parpadean lento (`motion.thinking` de `face.json`). La pantalla vuelve a la cara mientras espera.
+- **Pensando:** sin texto. Cara pensativa (`curious`) y los engranajes (`layers.gears`) girando dentro de la cabeza, arriba a la derecha (en la mascota, el número del buzón va afuera de la esquina, así no se tapan); aparecen creciendo y giran sin parar, en sentidos opuestos. Los ojos los miran y parpadean lento (`motion.thinking` de `face.json`). La pantalla vuelve a la cara mientras espera. **Si la persona le habló a Fredo**, además: una luz cian gira por el borde (una vuelta cada 1,8 s) y debajo de la cabeza va lo que entendió, entre comillas y en celeste, y después lo que hace el agente ("Buscando en internet"). A los 10 s se suma el tiempo; a los 30 s dice "Sigo en eso" y "Tocá para cancelar".
 - **Escuchando:** tres barritas a cada lado, que suben y bajan (las barras de `record`).
 - **Respondiendo:** ojos ^^ un momento y vuelta al reposo (`happy`, como una reacción).
 - **Aviso:** un punto cian arriba a la derecha que late (`recBlink`). Un toque lo borra.

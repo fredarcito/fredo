@@ -118,3 +118,4 @@ h4 { margin:0; font-size:var(--small); font-weight:500; color:var(--soft); }
 .foot { margin-top:auto; padding-top:18px; display:flex; align-items:center; gap:14px; }
 .foot span { margin-left:auto; color:var(--soft); font-size:var(--soft-size); }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
+.rows + h2 { margin-top: 22px; }

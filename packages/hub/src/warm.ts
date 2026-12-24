@@ -10,6 +10,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export interface Answer { text: string; session?: string }
+/** Goes along with a question: what the agent is doing, if it tells, and whether they still want the answer. */
+export interface Along { step?: (doing: string) => void; signal?: AbortSignal }
 type Spawn = (args: string[]) => ChildProcessWithoutNullStreams;
 /** How long without questions before Fredo starts a new conversation. */
 export const IDLE_MS = 2 * 60 * 60_000;
@@ -33,10 +35,24 @@ process.once('exit', () => { for (const child of live) child.kill(); });
 
 const spawnClaude: Spawn = args => spawn('claude', args, { cwd: homedir(), env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
 
+const STEPS: Record<string, string> = {
+  WebSearch: 'Buscando en internet', WebFetch: 'Leyendo una página', Read: 'Leyendo archivos',
+  Grep: 'Buscando en tus archivos', Glob: 'Buscando en tus archivos', Bash: 'Usando la terminal',
+  Edit: 'Escribiendo archivos', Write: 'Escribiendo archivos', NotebookEdit: 'Escribiendo archivos',
+  Agent: 'Pidiendo ayuda', Task: 'Pidiendo ayuda', StructuredOutput: 'Preparando la respuesta',
+};
+/** One of Claude Code's tools, in words: "mcp__claude_ai_Google_Calendar__list_events" is "Consultando Google Calendar". */
+export function stepOf(tool: string): string | undefined {
+  const server = /^mcp__(.+?)__/.exec(tool)?.[1];
+  if (!server) return STEPS[tool];
+  const name = server.replace(/^claude_ai_/, '').replace(/^plugin_.+_(?=[^_]+$)/, '').replace(/_+/g, ' ').trim();
+  return `Consultando ${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+}
+
 export class ClaudeSession {
   private child: ChildProcessWithoutNullStreams | undefined;
   private buffer = '';
-  private waiting: { resolve: (a: Answer) => void; reject: (e: Error) => void; timer: NodeJS.Timeout } | undefined;
+  private waiting: { resolve: (a: Answer) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; step?: Along['step'] } | undefined;
   private session: string | undefined;
   /** When the conversation last answered. */
   private at = 0;
@@ -97,7 +113,7 @@ export class ClaudeSession {
   }
 
   /** Sends a question to the conversation and resolves with its answer. */
-  async ask(question: string, model?: string): Promise<Answer> {
+  async ask(question: string, model?: string, { step, signal }: Along = {}): Promise<Answer> {
     // With another model the conversation goes on, in a new process.
     if (!this.waiting && this.model !== model) {
       this.stop();
@@ -107,14 +123,19 @@ export class ClaudeSession {
     if (this.session && !this.waiting && this.now() - this.at >= this.idleMs) await this.renew();
     await this.warm();
     if (this.waiting) throw new Error('busy');
+    signal?.throwIfAborted();
     return new Promise<Answer>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        // Stuck: drop this process; the next question starts (and resumes) again.
+      // Stuck, or not wanted any more: drop this process; the next question starts (and resumes) again.
+      const drop = (why: string) => {
+        if (this.waiting !== waiting) return;
+        clearTimeout(waiting.timer);
         this.waiting = undefined;
         this.stop();
-        reject(new Error('timeout'));
-      }, this.answerMs);
-      this.waiting = { resolve, reject, timer };
+        reject(new Error(why));
+      };
+      const waiting = { resolve, reject, step, timer: setTimeout(() => drop('timeout'), this.answerMs) };
+      this.waiting = waiting;
+      signal?.addEventListener('abort', () => drop('cancelled'), { once: true });
       this.child!.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: question } })}\n`);
     });
   }
@@ -133,8 +154,14 @@ export class ClaudeSession {
     while ((end = this.buffer.indexOf('\n')) >= 0) {
       const line = this.buffer.slice(0, end);
       this.buffer = this.buffer.slice(end + 1);
-      let message: { type?: unknown; session_id?: unknown; result?: unknown; structured_output?: unknown; is_error?: unknown };
+      let message: { type?: unknown; session_id?: unknown; result?: unknown; structured_output?: unknown; is_error?: unknown; message?: { content?: unknown } };
       try { message = JSON.parse(line); } catch { continue; }
+      if (message.type === 'assistant' && Array.isArray(message.message?.content)) {
+        for (const part of message.message.content as { type?: unknown; name?: unknown }[]) {
+          const doing = part?.type === 'tool_use' && typeof part.name === 'string' ? stepOf(part.name) : undefined;
+          if (doing) this.waiting?.step?.(doing);
+        }
+      }
       if (message.type !== 'result') continue;
       const result = message.structured_output ? JSON.stringify(message.structured_output) : message.result;
       const ok = message.is_error !== true && typeof result === 'string';
