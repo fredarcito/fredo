@@ -15,8 +15,8 @@ import WebSocket from 'ws';
 import { z } from 'zod';
 import { keyCheck } from './person.ts';
 
-/** Ours. Empty: not open to the public yet. */
-export const RELAY_URL = '';
+/** Ours. */
+export const RELAY_URL = 'wss://fredo-relay.usefredo.workers.dev';
 const PING_MS = 30_000;
 const MAX_WAIT_MS = 60_000;
 /** More than this waiting to go out: that network is not keeping up. */

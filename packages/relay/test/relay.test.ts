@@ -1,4 +1,5 @@
 // The whole way: a board that is away, the relay as Cloudflare runs it, and a hub.
+// FREDO_RELAY=wss://... tries a published one instead.
 import { mkdtemp, rm } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -14,9 +15,13 @@ import { roomOf } from '../../hub/src/relay.ts';
 
 const CODE = 'abcdefgh23', CIPHER = 'ECDHE-PSK-CHACHA20-POLY1305';
 const headers = { authorization: 'Bearer k', 'content-type': 'application/json' };
-let worker: Unstable_DevWorker, url: string, hub: Hub, dir: string, key: Buffer;
+let worker: Unstable_DevWorker | undefined, url: string, hub: Hub, dir: string, key: Buffer;
 
 beforeAll(async () => {
+  if (process.env.FREDO_RELAY) {
+    url = process.env.FREDO_RELAY;
+    return;
+  }
   worker = await unstable_dev(fileURLToPath(new URL('../src/index.ts', import.meta.url)), {
     config: fileURLToPath(new URL('../wrangler.jsonc', import.meta.url)), logLevel: 'error', persist: false, experimental: { disableExperimentalWarning: true },
   });

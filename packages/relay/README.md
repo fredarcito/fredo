@@ -18,6 +18,4 @@ npm run dev -w @fredo/relay   # the relay alone, on localhost:8787
 npm run deploy -w @fredo/relay # publishes it in your own Cloudflare account
 ```
 
-The hub uses the server in `RELAY_URL` (`packages/hub/src/relay.ts`, empty until there is a public
-one), the one in `FREDO_RELAY`, or `url` in `~/.fredo/relay.json`. The app shows
-"Usar fuera de casa" only when there is one.
+The hub uses the server in `RELAY_URL` (`packages/hub/src/relay.ts`), the one in `FREDO_RELAY`, or `url` in `~/.fredo/relay.json`.
