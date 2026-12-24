@@ -37,6 +37,9 @@ bool buttons::small() { return !gpio_get_level(smallPin); }
 void buttons::sleep() {
     // Still held, it would wake him right away.
     for (int up = 0; up < 5; up = small() ? 0 : up + 1) vTaskDelay(pdMS_TO_TICKS(20));
+    // The naps leave their alarm on, and it would turn him on again.
+    power::noNaps();
+    ESP_ERROR_CHECK(esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL));
     ESP_ERROR_CHECK(esp_sleep_enable_ext0_wakeup(smallPin, 0));
     rtc_gpio_pullup_en(smallPin);
     rtc_gpio_pulldown_dis(smallPin);

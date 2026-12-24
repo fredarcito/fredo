@@ -22,6 +22,7 @@ class Robot {
     const std::string &screenType() const { return mode; }
     bool receivedScreen() const { return screenCommand; }
     bool reading() const { return !opened.empty(); }
+    bool inModule() const { return mode == "module"; }
     // The pet shows the mailbox badge outside its resting head (Robot::decorate).
     bool badgeOutside() const;
     const std::string &state() const { return status; }

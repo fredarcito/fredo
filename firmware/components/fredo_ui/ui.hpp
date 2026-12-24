@@ -103,6 +103,29 @@ class Ui {
     MazeGame maze;
     bool leaning() const { return playing() && maze.moment() == MazeGame::Moment::Play; }
     int restSize = 140, restOpacity = 100;
+    // The board's battery, in percent: -1 without one. Plugging it in shows how it charges,
+    // and running low, a warning.
+    struct Battery {
+        int level = -1;
+        bool plugged = false, charging = false;
+        bool operator==(const Battery &) const = default;
+    };
+    const Battery &battery() const { return battery_; }
+    void setBattery(Battery battery);
+    // Seconds without use until the screen may go off; 0 is never. Any touch, a question or
+    // a game counts as use, and so does what the host tells with use().
+    int napOnBattery = 30, napOnCable = 300;
+    void use() {
+        used_ = activity_ = now_;
+        napNow_ = false;
+    }
+    bool resting(uint32_t now) const;
+    // While the screen is off the host calls tick() instead of update(), then wake().
+    void tick(uint32_t now) { now_ = now; tickLocal(now); }
+    void wake();
+    bool plugged() const { return battery_.level < 0 || battery_.plugged; }
+    bool online() const { return wifi_ == Wifi::Connected; }
+    bool counting() const { return timer_.running || pomodoro_.running; }
     // Fredo owns the screen, speaker and network (the board): Settings has a
     // section for each. Elsewhere they belong to the computer.
     bool device = false;
@@ -162,8 +185,26 @@ class Ui {
     Countdown timer_{300000}, pomodoro_{1500000};
     int phase_ = 0; // even phases focus, odd phases rest
     bool refresh_ = false;
-    enum class Section { Main, Character, Screen, Sound, Network, Wifi, Computer, Assistants };
+    enum class Section { Main, Character, Screen, Sound, Energy, Network, Wifi, Computer, Assistants };
     Section section_ = Section::Main;
+    Battery battery_;
+    // Over the face or the menu: what the battery says, or the panel that a swipe down the
+    // face opens, with what is changed the most.
+    enum class Over { Charging, Low, Quick };
+    Over over_ = Over::Charging;
+    View power_;
+    bool requick_ = false, napNow_ = false;
+    void showQuick();
+    void loadQuick();
+    bool showing(Over over) const { return view_ == &power_ && over_ == over; }
+    Screen powerFrom_ = Screen::Face;
+    bool plugged_ = false, low_ = false; // waiting to be shown
+    int warned_ = 0;
+    uint32_t powerUntil_ = 0; // 0: until it is read
+    void showPower(bool low);
+    void showOver();
+    void closePower();
+    uint32_t used_ = 0;
     Wifi wifi_ = Wifi::Off;
     bool setup_ = false; // a setup is under way: greet the new network
     std::string wifiName_, wifiKey_;
@@ -201,6 +242,21 @@ class Ui {
     float blush_ = 0;
     float gazeX_ = 0, gazeY_ = 0, aimX_ = 0, aimY_ = 0;
     float morph_ = 0, orbit_ = 0, offset_ = 0, target_ = 0, speed_ = 0, pull_ = 0;
+    // An app of the menu is open, not a message nor something an agent shows.
+    bool inApp() const;
+    bool edge_ = false; // the finger landed on the bottom rim, where a swipe changes the app
+    // The rim's handle: how far it follows the finger, in radians, and how lit it is.
+    float rimAim_ = 0, rim_ = 0, rimLit_ = 0;
+    // Swiping up from the rim lifts a picture of the app, that shrinks under the finger
+    // and flies into its icon, or drops back.
+    enum class Card { None, Held, Dropping, Flying } card_ = Card::None;
+    bool snapping_ = false;
+    float lift_ = 0, liftAim_ = 0, sway_ = 0, swayAim_ = 0, fly_ = 0;
+    struct Place { float x, y, scale, opacity; } cardPose_{};
+    void takePicture();
+    void liftCard();
+    void moveCard(float dt);
+    void drawCard(Raster &r) const;
     float downX_ = 0, downY_ = 0, lastY_ = 0, startOffset_ = 0;
     bool down_ = false, dragging_ = false, sleeping_ = false, dirty_ = true;
     // Tickles: strokes over the face, each one back against the last.

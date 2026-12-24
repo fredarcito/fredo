@@ -127,6 +127,8 @@ Box swatch(const Box &b, int i) {
     const int count = row ? characterColors() - first : first;
     return {b.x + ((row ? i - first : i) - (count - 1) * .5f) * 64, b.y + b.h / 2 - 90 + row * 60, 48, 48};
 }
+// A slider with an icon at its left: its track, and how far from the middle.
+constexpr struct { float span, shift; } thick{180, 14};
 constexpr int qrBytes = qrcodegen_BUFFER_LEN_FOR_VERSION(6);
 constexpr int heights[] = {0,   0,   244, 0,  37,  26, 48, 70,  29,  77,  32,  49,  48,  48,  65,
                            174, 126, 170, 91, 158, 60, 78, 150, 172, 221, 182, 165, 188, 182, 109, 230};
@@ -500,7 +502,7 @@ struct View::Impl {
                 node.height = 39 * n + (*str(p, "title") ? 49 : 16);
             if (type == Buttons) {
                 for (const auto &v : items.GetArray())
-                    if ((n == 3 && *str(v, "label")) || (!*str(v, "label") && !*str(v, "icon")))
+                    if ((n == 3 && *str(v, "label") && !flag(p, "round")) || (!*str(v, "label") && !*str(v, "icon")))
                         return -1;
                 node.value = -1;
             }
@@ -536,6 +538,9 @@ struct View::Impl {
             node.value = std::clamp(node.value, lo, hi);
         }
         if (type == Progress && flag(p, "goal")) node.height = 186;
+        if (type == Buttons && flag(p, "round")) node.height = 98;
+        if (type == Slider && *str(p, "icon")) node.height = 44;
+        if (type == Progress && flag(p, "battery")) node.height = flag(p, "big") ? 172 : 86;
         if (type == Toggle)
             node.value = flag(p, "value");
         if (type == Calendar) {
@@ -621,7 +626,8 @@ const char *View::cutText(const char *key) const {
     return nullptr;
 }
 bool View::scrolling() const {
-    return impl && !open_ && impl->list && impl->target != impl->list->value;
+    if (open_) return goal_ != scroll_;
+    return impl && impl->list && impl->target != impl->list->value;
 }
 bool View::redraw(uint32_t now) const {
     if (!impl)
@@ -729,6 +735,36 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     case Title:
     case Label:
     case Text:
+        if (get(p, "battery").IsNumber()) {
+            // The battery and the network, side by side and centered.
+            const int level = integer(p, "battery");
+            const char *name = str(p, "text");
+            Write(buf) << level << " %";
+            auto wide = [](const char *s) {
+                lv_point_t size;
+                lv_text_get_size(&size, s, &fredo22, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+                return size.x / k;
+            };
+            const float charge = level < 0 ? 0 : 42 + wide(buf) + 20, network = std::min(wide(name) + 2, 252 - charge);
+            float left = x - (charge + 26 + network) / 2;
+            if (level >= 0) {
+                const Color ink = g.ink(flag(p, "low") ? coral : mint);
+                const float l = left, t = y - 8, bw = 30, bh = 16, c = 5, line = 1.1f;
+                for (float at : {t, t + bh}) g.r.line(l + c, at, l + bw - c, at, line, ink);
+                for (float at : {l, l + bw}) g.r.line(at, t + c, at, t + bh - c, line, ink);
+                g.r.arc(l + c, t + c, c, pi, 1.5f * pi, line, ink);
+                g.r.arc(l + bw - c, t + c, c, 1.5f * pi, 2 * pi, line, ink);
+                g.r.arc(l + bw - c, t + bh - c, c, 0, pi / 2, line, ink);
+                g.r.arc(l + c, t + bh - c, c, pi / 2, pi, line, ink);
+                g.r.line(l + bw + 3.5f, t + 6, l + bw + 3.5f, t + bh - 6, 1.5f, ink);
+                g.r.line(l + 8, y, l + 8 + (bw - 16) * level / 100.f, y, 4, ink);
+                g.text(buf, left + 42 + wide(buf) / 2, y, wide(buf) + 4, white);
+                left += charge;
+            }
+            g.icon("wifi", left + 10, y, 20, cyan);
+            g.text(name, left + 26 + network / 2, y, network, white);
+            break;
+        }
         if (node.type == Text && flag(p, "field")) {
             // A thin rim in the head's cyan, then the dark track: the host draws the text.
             const float width = std::min(w, 272.f);
@@ -789,6 +825,17 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         g.text(str(p, "text"), x, y, w, accent);
         break;
     case Buttons: {
+        if (flag(p, "round")) {
+            for (int j = 0; j < n; j++) {
+                const auto &a = items[unsigned(j)];
+                const float cx = x + (j - (n - 1) * .5f) * 90;
+                const bool on = flag(a, "solid");
+                g.dot(cx, y - 18, 31, on ? accent : track);
+                g.icon(str(a, "icon"), cx, y - 18, 28, on ? Color(0x06131d) : white);
+                g.text(str(a, "label"), cx, y + 34, 88, grey);
+            }
+            break;
+        }
         float bw = buttonWidth(p, w, n);
         for (int j = 0; j < n; j++) {
             const auto &a = items[unsigned(j)];
@@ -853,6 +900,16 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         break;
     }
     case Progress: {
+        if (flag(p, "battery")) {
+            const bool big = flag(p, "big");
+            const float radius = big ? 78 : 38, width = big ? 5.5f : 3.5f, end = -pi / 2 + 2 * pi * ratio;
+            g.r.arc(x, y, radius, end, 1.5f * pi, width, g.ink(track));
+            g.r.arc(x, y, radius, -pi / 2, end, width, g.ink(accent));
+            Write(buf).fixed(100 * pct, 0) << " %";
+            if (big) g.text(buf, x, y - 6, 130, white, 48);
+            g.icon("zap", x, big ? y + 33 : y, big ? 24 : 28, accent);
+            break;
+        }
         if (w < 160) {
             // Its label goes under the ring, in the room it leaves.
             const char *caption = str(p,"label");
@@ -939,6 +996,14 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         break;
     }
     case Slider: {
+        if (*str(p, "icon")) {
+            const float left = x + thick.shift - thick.span / 2, at = left + pct * thick.span;
+            g.icon(str(p, "icon"), left - 30, y, 24, white);
+            g.line(left, y, left + thick.span, y, 8, track);
+            g.line(left, y, at, y, 8, accent);
+            g.dot(at, y, 13, white);
+            break;
+        }
         float span = w - 36, at = x - span / 2 + pct * span;
         g.text(str(p, "label"), x - 38, y - 18, w - 103, white, 22, LV_TEXT_ALIGN_LEFT);
         fmt(node.value, integer(p, "decimals"));
@@ -1147,6 +1212,21 @@ void View::measure(float &width, float &height) const {
     }
 }
 #endif
+// face.json components.*.expand.panel, in the 404-unit design space.
+namespace panel {
+constexpr float left = 66, right = 66, top = 70, bottom = 58, padX = 18, padY = 16, hintGap = 12, lineHeight = 1.45f;
+constexpr Color text = 0xf3f8ff, hint = 0x8b909c;
+// No box: the text sits on the head. A thin bar on the right shows the scroll.
+constexpr float barWidth = 3, barInset = 8, barTrack = .18f;
+constexpr Color bar = 0x79deff;
+constexpr float glide = 200; // ms: how long a flick takes to fade
+constexpr int width = int((Ui::size / k - left - right - 2 * padX) * k);
+constexpr int innerTop = int((top + padY) * k), innerBottom = int((Ui::size / k - bottom - padY) * k);
+// lineHeight is CSS-like: the line pitch is that times the font size (22 at the
+// 466 design canvas, generated at Ui::size), not times LVGL's own line height.
+int pitch() { return std::max(int(fredo22.line_height), int(lineHeight * 22.f * Ui::size / 466 + .5f)); }
+} // namespace panel
+
 void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
     if (!impl)
         return;
@@ -1156,6 +1236,10 @@ void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
         auto &offset = v.list->value;
         offset += (v.target - offset) * (1 - std::exp(-float(now - v.last) / 64));
         if (std::abs(offset - v.target) < .1) offset = v.target;
+    }
+    if (open_ && r.dry && scroll_ != goal_) {
+        scroll_ = held_ ? goal_ : lerp(scroll_, goal_, 1 - std::exp(-float(std::min<uint32_t>(now - v.last, 50)) / panel::glide));
+        if (std::abs(scroll_ - goal_) < .3f) scroll_ = goal_;
     }
     Painter g{r, canvas, opacity, t, now};
     // The open panel stands alone: texts under it would peek out at its sides.
@@ -1186,25 +1270,35 @@ void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
     v.dirty = false;
 }
 
-// face.json components.*.expand.panel, in the 404-unit design space.
-namespace panel {
-constexpr float left = 66, right = 66, top = 70, bottom = 58, padX = 18, padY = 16, hintGap = 12, lineHeight = 1.45f;
-constexpr Color text = 0xf3f8ff, hint = 0x8b909c;
-// No box: the text sits on the head. A thin bar on the right shows the scroll.
-constexpr float barWidth = 3, barInset = 8, barTrack = .18f;
-constexpr Color bar = 0x79deff;
-} // namespace panel
 
 void View::expand(const char *text, bool keepScroll) {
     full_ = text ? text : "";
     open_ = !full_.empty();
-    if (!keepScroll)
-        scroll_ = 0;
+    held_ = false;
+    lines_.clear();
+    lv_text_attributes_t room{};
+    room.max_width = panel::width;
+    for (uint32_t at = 0; at < full_.size();) {
+        const uint32_t length = lv_text_get_next_line(full_.c_str() + at, LV_TEXT_LEN_MAX, &fredo22, nullptr, &room);
+        if (!length) break;
+        lines_.push_back({at, length});
+        at += length;
+    }
+    back_ = "Tocá para volver";
+    for (int i = 0; impl && i < impl->used; ++i)
+        if (const char *label = str(*impl->nodes[i].props, "backLabel"); *label) {
+            back_ = label;
+            break;
+        }
+    // The hint goes under the text, one more line.
+    const float total = float(lines_.size()) * panel::pitch() + panel::hintGap * k + fredo22.line_height;
+    maxScroll_ = std::max(0.f, (total - (panel::innerBottom - panel::innerTop)) / k);
+    scroll_ = goal_ = keepScroll ? std::clamp(scroll_, 0.f, maxScroll_) : 0;
     panelDirty_ = true;
 }
 void View::collapse() {
     open_ = false;
-    scroll_ = 0;
+    scroll_ = goal_ = 0;
     panelDirty_ = true;
     if (impl)
         impl->dirty = true;
@@ -1215,56 +1309,37 @@ void View::scroll(float delta) {
             impl->target = std::clamp(impl->target + delta, 0.f, impl->limit);
         return;
     }
-    float next = std::clamp(scroll_ + delta, 0.f, maxScroll_);
-    if (next != scroll_) {
-        scroll_ = next;
-        panelDirty_ = true;
-    }
+    goal_ = std::clamp(goal_ + delta, 0.f, maxScroll_);
 }
 void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
     using namespace panel;
     const float x0 = left, x1 = Ui::size / k - right, y0 = top, y1 = Ui::size / k - bottom;
     // The full text, then the hint, scrolled inside the padding.
-    const int width = int((x1 - x0 - 2 * padX) * k);
-    const int innerTop = int((y0 + padY) * k), innerBottom = int((y1 - padY) * k);
-    // lineHeight is CSS-like: the line pitch is that times the font size (22 at the
-    // 466 design canvas, generated at Ui::size), not times LVGL's own line height.
-    const float fontPx = 22.f * Ui::size / 466;
-    const int lineSpace = std::max(0, int(lineHeight * fontPx - fredo22.line_height + .5f));
-    lv_point_t body, tip;
-    lv_text_get_size(&body, full_.c_str(), &fredo22, 0, lineSpace, width, LV_TEXT_FLAG_NONE);
-    const char *back = "Tocá para volver";
-    for (int i = 0; i < impl->used; ++i) {
-        const char *label = str(*impl->nodes[i].props, "backLabel");
-        if (*label) { back = label; break; }
+    const int tall = fredo22.line_height, x = int((x0 + padX) * k), start = innerTop - int(scroll_ * k);
+    auto line = [&](const char *words, uint32_t length, int y, Color color, lv_text_align_t align) {
+        const int from = std::max(innerTop, y), to = std::min(innerBottom, y + tall);
+        if (from >= to || from >= r.clip.y1 || to <= r.clip.y0) return;
+        const std::string one(words, length);
+        lv_draw_label_dsc_t d;
+        lv_draw_label_dsc_init(&d);
+        d.font = &fredo22;
+        d.align = align;
+        d.color = lv_color_hex(mix(0, color, opacity));
+        d.text = one.c_str();
+        const lv_area_t area{x, y, x + width - 1, y + tall - 1};
+#ifndef FREDO_FLOATING
+        if (plainText(d.text, &fredo22)) return inkText(r, d, area, from, to);
+#endif
+        TextLayer ink(r, canvas);
+        ink.clip({x, from, x + width - 1, to - 1});
+        lv_draw_label(&ink.layer, &d, &area);
+    };
+    for (size_t i = size_t(std::max(0, (std::max(innerTop, r.clip.y0) - start) / pitch() - 1)); i < lines_.size(); ++i) {
+        const int y = start + int(i) * pitch();
+        if (y >= std::min(innerBottom, r.clip.y1)) break;
+        line(full_.c_str() + lines_[i].at, lines_[i].length, y, text, LV_TEXT_ALIGN_LEFT);
     }
-    lv_text_get_size(&tip, back, &fredo22, 0, 0, width, LV_TEXT_FLAG_NONE);
-    const float total = body.y + hintGap * k + tip.y;
-    maxScroll_ = std::max(0.f, (total - (innerBottom - innerTop)) / k);
-    scroll_ = std::clamp(scroll_, 0.f, maxScroll_);
-    {
-    TextLayer ink(r, canvas);
-    lv_area_t clip{int((x0 + padX) * k), innerTop, int((x0 + padX) * k) + width, innerBottom};
-    ink.clip(clip);
-    const int left0 = clip.x1, top0 = innerTop - int(scroll_ * k);
-    lv_draw_label_dsc_t d;
-    lv_draw_label_dsc_init(&d);
-    d.font = &fredo22;
-    d.line_space = lineSpace;
-    d.color = lv_color_hex(mix(0, text, opacity));
-    d.text = full_.c_str();
-    lv_area_t area{left0, top0, left0 + width, top0 + body.y};
-    lv_draw_label(&ink.layer, &d, &area);
-    lv_draw_label_dsc_t h;
-    lv_draw_label_dsc_init(&h);
-    h.font = &fredo22;
-    h.align = LV_TEXT_ALIGN_CENTER;
-    h.color = lv_color_hex(mix(0, hint, opacity));
-    h.text = back;
-    const int hintTop = top0 + body.y + int(hintGap * k);
-    lv_area_t hintArea{left0, hintTop, left0 + width, hintTop + tip.y};
-    lv_draw_label(&ink.layer, &h, &hintArea);
-    }
+    line(back_.c_str(), back_.size(), start + int(lines_.size()) * pitch() + int(hintGap * k), hint, LV_TEXT_ALIGN_CENTER);
     if (maxScroll_ > 0) {
         const float bx = x1 - barInset, top = y0 + padY, span = y1 - padY - top;
         const float visible = span / (span + maxScroll_), thumb = std::max(18.f, span * visible);
@@ -1281,14 +1356,26 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
     if (open_) {
         // Drag scrolls the panel; a tap closes it.
         if (event == Touch::Down) {
-            dragY_ = y;
+            dragY_ = v.pressY = y;
+            dragAt_ = now;
+            flick_ = 0;
+            goal_ = scroll_; // it stops under the finger
+            held_ = true;
             dragged_ = false;
         } else if (event == Touch::Move) {
-            dragged_ |= std::abs(y - dragY_) > 8;
-            scroll(dragY_ - y);
+            const float dy = dragY_ - y, dt = std::max(8.f, float(now - dragAt_));
+            dragged_ |= std::abs(y - v.pressY) > 8;
+            if (dy || dt > 70) {
+                flick_ = lerp(flick_, std::clamp(dy / dt, -2.5f, 2.5f), .6f);
+                dragAt_ = now;
+            }
+            scroll(dy);
             dragY_ = y;
-        } else if (!dragged_)
-            collapse();
+        } else {
+            held_ = false;
+            if (!dragged_) collapse();
+            else if (now - dragAt_ < 90) scroll(flick_ * panel::glide);
+        }
         return true;
     }
     if (event == Touch::Down) {
@@ -1338,6 +1425,13 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
             break;
         }
     }
+    if (event == Touch::Down && v.held < 0)
+        // A finger that lands beside a slider still means the slider.
+        for (int i = v.used - 1; i >= 0 && v.held < 0; --i) {
+            const auto &n = v.nodes[i];
+            if (n.type == Slider && n.box.w > 0 && std::abs(x - n.box.x) < n.box.w / 2 + 30 && std::abs(y - n.box.y) < n.box.h / 2 + 16)
+                v.held = i;
+        }
     if (v.tracking && event != Touch::Down) {
         v.dragging |= std::abs(y - v.pressY) > 7;
         if (event == Touch::Up) v.tracking = false;
@@ -1374,6 +1468,10 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
     int len = count(get(p, "items")), index = 0;
     switch (n.type) {
     case Slider:
+        if (*str(p, "icon")) {
+            n.value = std::clamp(lo + std::round(sat(.5f + (x - b.x - thick.shift) / thick.span) * (hi - lo) / step) * step, lo, hi);
+            break;
+        }
         if (b.w <= 36)
             return true;
         n.value = std::clamp(lo + std::round(sat(.5f + (x - b.x) / (b.w - 36)) * (hi - lo) / step) * step,
@@ -1400,6 +1498,12 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
         n.tick = now;
         break;
     case Buttons:
+        if (flag(p, "round")) {
+            index = std::clamp(int(std::floor((x - b.x) / 90 + len * .5f)), 0, len - 1);
+            if (std::hypot(x - b.x - (index - (len - 1) * .5f) * 90, y - b.y + 18) > 42) return true;
+            n.value = index;
+            break;
+        }
         index = std::clamp(int((x - b.x) / (buttonWidth(p, b.w, len) + 9) + len * .5f), 0, len - 1);
         if (onChange) {
             float bw = buttonWidth(p, b.w, len);

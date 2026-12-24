@@ -331,8 +331,8 @@ template <class Snapshot> static void testMaze(Snapshot snapshot) {
     // It is held leaning back, as anyone does: that is flat.
     auto hold = [](float right, float down) {
         const float far = std::hypot(right, down), a = far * 17 * fredo::pi / 180, side = far > 0 ? std::sin(a) / far : 0;
-        const float x = right * side, y = down * side, z = std::cos(a), back = .7f;
-        ui.maze.lean(x, y * std::cos(back) + z * std::sin(back), z * std::cos(back) - y * std::sin(back));
+        const float x = right * side, y = down * side, z = std::cos(a);
+        ui.maze.lean(x, y, z);
     };
     auto run = [&](uint32_t ms) {
         for (const uint32_t end = ticks + ms; ticks < end;) {
@@ -424,12 +424,351 @@ template <class Snapshot> static void testMaze(Snapshot snapshot) {
     run(600);
     check(ui.maze.moment() == Moment::Home && ui.maze.saved.level == 8, "back to the same level");
     snapshot("maze-best");
+    said.clear();
+    check(ui.maze.reached() == 9, "every finished level, and the next one");
+    for (int i = 0; i < 7; ++i) tap(101, 176);
+    check(ui.maze.saved.level == 1 && said.find("maze") != std::string::npos, "back to the first level");
+    run(600);
+    snapshot("maze-first");
+    // Leaning from the very start, the ball rolls as soon as the maze is there.
+    hold(.8f, 0);
+    tap(202, 300);
+    check(ui.leaning() && ui.maze.maze().rings == 2, "plays the first level");
+    const auto first = ui.maze.maze();
+    run(1300);
+    check(std::hypot(ui.maze.maze().x - first.x, ui.maze.maze().y - first.y) > 8, "leaning from the start rolls the ball");
+    ui.action(Action::Back);
+    run(300);
+    hold(0, 0);
+    tap(202, 300);
+    run(900);
+    const auto calm = ui.maze.maze();
+    hold(.04f, 0);
+    run(1000);
+    check(std::hypot(ui.maze.maze().x - calm.x, ui.maze.maze().y - calm.y) < 1.5f, "on a table the ball stays");
+    hold(1, 0);
+    run(400);
+    check(ui.maze.maze().vx > 0 || ui.maze.maze().x > calm.x + 2, "leaned, it rolls");
+    ui.action(Action::Back);
+    run(600);
     ui.action(Action::Back);
     ui.action(Action::Back);
     run(600);
     ui.maze.saved = {};
     ui.onSetting = nullptr;
     ui.onSound = nullptr;
+    ui.device = false;
+}
+// "Ver más": a long message follows the finger, and a flick carries it on.
+template <class Snapshot> static void testLongText(Snapshot snapshot) {
+    fredo::Robot robot(ui, [](const std::string &) {});
+    std::string words;
+    for (int i = 1; i <= 60; ++i) words += "Paso " + std::to_string(i) + ": revisé el módulo y corregí la configuración. ";
+    auto run = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot.update(ticks);
+            render(ticks + 17);
+        }
+    };
+    static fredo::View mail;
+    check(mail.load(R"({"root":"r","elements":{"r":{"type":"center","props":{},"children":["t"]},"t":{"type":"title","props":{"text":"Mensaje"},"children":[]}}})", ticks), "loads");
+    ui.showView(mail);
+    run(700);
+    mail.expand(words.c_str());
+    check(mail.expanded(), "the full text opens");
+    run(500);
+    snapshot("long-text");
+    static Ui::Pixel before[Ui::pixels];
+    auto keep = [&] { std::copy(std::begin(panel), std::end(panel), before); };
+    // Only the text's rows: his eyes move on their own.
+    constexpr int text = int(110 * fredo::k) * Ui::size;
+    auto moved = [&] { return !std::equal(std::begin(panel) + text, std::end(panel), before + text); };
+    // A slow drag is not a tap.
+    keep();
+    ui.pointerDown(int(202 * fredo::k), int(250 * fredo::k));
+    for (int y = 250; y > 200; y -= 2) {
+        ui.pointerMove(int(202 * fredo::k), int(y * fredo::k));
+        run(17);
+    }
+    run(200);
+    ui.pointerUp(int(202 * fredo::k), int(200 * fredo::k));
+    check(mail.expanded() && moved(), "dragging slowly scrolls");
+    keep();
+    run(300);
+    check(!moved(), "and it stays where the finger left it");
+    // A flick.
+    ui.pointerDown(int(202 * fredo::k), int(280 * fredo::k));
+    for (int y = 280; y > 180; y -= 20) {
+        ui.pointerMove(int(202 * fredo::k), int(y * fredo::k));
+        run(17);
+    }
+    ui.pointerUp(int(202 * fredo::k), int(180 * fredo::k));
+    run(34);
+    keep();
+    run(100);
+    check(moved(), "a flick goes on by itself");
+    run(2500);
+    keep();
+    run(200);
+    check(!moved(), "until it stops");
+    snapshot("long-text-down");
+    ui.scroll(100000);
+    run(2500);
+    snapshot("long-text-end");
+    ui.pointerDown(int(202 * fredo::k), int(200 * fredo::k));
+    ui.pointerUp(int(202 * fredo::k), int(200 * fredo::k));
+    run(300);
+    check(!mail.expanded(), "a tap closes it");
+    for (int i = 0; i < 4 && ui.screen() != Ui::Screen::Face; ++i) ui.action(Action::Back);
+    run(600);
+}
+template <class Snapshot> static void testBattery(Snapshot snapshot) {
+    fredo::Robot robot(ui, [](const std::string &) {});
+    ui.device = true;
+    static std::string said;
+    ui.onSetting = [](const char *key, int, double value, void *) { said += key + std::to_string(int(value)) + " "; };
+    auto run = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot.update(ticks);
+            render(ticks + 17);
+        }
+    };
+    auto tap = [&](int x, int y) {
+        ui.pointerDown(int(x * fredo::k), int(y * fredo::k));
+        ui.pointerUp(int(x * fredo::k), int(y * fredo::k));
+        run(600);
+    };
+    auto face = [&] {
+        for (int i = 0; i < 4 && ui.screen() != Ui::Screen::Face; ++i) ui.action(Action::Back);
+        run(600);
+    };
+    face();
+    ui.setBattery({72, false, false});
+    run(100);
+    check(!ui.showingView(), "the first reading says nothing");
+    // A swipe down the face opens the panel.
+    auto swipe = [&](int x0, int y0, int x1, int y1) {
+        ui.pointerDown(int(x0 * fredo::k), int(y0 * fredo::k));
+        for (int i = 1; i <= 6; ++i) {
+            ui.pointerMove(int((x0 + (x1 - x0) * i / 6) * fredo::k), int((y0 + (y1 - y0) * i / 6) * fredo::k));
+            run(17);
+        }
+        ui.pointerUp(int(x1 * fredo::k), int(y1 * fredo::k));
+        run(700);
+    };
+    ui.setWifi(Ui::Wifi::Connected, "Mi casa", "");
+    for (int i = 0; i < 6; ++i) { // a tickle ends anywhere
+        ui.pointerDown(int(202 * fredo::k), int(150 * fredo::k));
+        for (int y : {150, 230, 150, 230, 150, 230}) {
+            ui.pointerMove(int(202 * fredo::k), int(y * fredo::k));
+            run(60);
+        }
+        ui.pointerUp(int(202 * fredo::k), int(230 * fredo::k));
+        run(100);
+        check(!ui.showingView(), "tickles do not open the panel");
+    }
+    run(5000);
+    swipe(202, 120, 208, 260);
+    check(ui.showingView(), "the panel opens");
+    snapshot("panel");
+    said.clear();
+    const bool sound = ui.soundOn;
+    tap(112, 146);
+    check(ui.soundOn != sound && ui.showingView(), "sound");
+    snapshot("panel-muted");
+    tap(112, 146);
+    check(ui.soundOn == sound, "sound again");
+    const int bright = ui.brightness;
+    swipe(300, 248, 200, 248);
+    check(ui.brightness < bright && ui.brightness >= 10, "brightness");
+    snapshot("panel-brightness");
+    const int loud = ui.volume;
+    swipe(290, 308, 190, 308);
+    check(ui.soundOn && ui.volume < loud + 40 && ui.volume >= 10 && ui.volume < 70, "volume");
+    snapshot("panel-volume");
+    swipe(190, 308, 90, 308);
+    check(!ui.soundOn && ui.volume >= 10, "all the way down is silence");
+    snapshot("panel-silence");
+    tap(112, 146);
+    check(ui.soundOn, "and the button brings it back");
+    ui.volume = loud;
+    ui.brightness = bright;
+    ui.setBattery({12, false, false});
+    run(200);
+    snapshot("panel-low");
+    swipe(202, 330, 202, 230);
+    run(300);
+    check(ui.showingView(), "the low battery warning waited for it");
+    ui.action(Action::Back);
+    run(600);
+    ui.setBattery({72, true, true});
+    run(4500);
+    ui.setBattery({72, false, false});
+    check(!ui.showingView() && ui.screen() == Ui::Screen::Face, "back on the face");
+    swipe(202, 120, 202, 260);
+    tap(202, 146);
+    check(ui.resting(ticks) && !ui.showingView(), "asleep right away");
+    ui.wake();
+    check(!ui.resting(ticks), "until something wakes him");
+    run(600);
+    swipe(202, 120, 202, 260);
+    tap(292, 146);
+    check(ui.showingView() && ui.selected() == 3, "settings");
+    face();
+    ui.action(Action::Menu);
+    run(1200);
+    ui.setBattery({72, true, true});
+    run(900);
+    check(ui.showingView(), "plugged in, it shows how it charges");
+    snapshot("battery-charging");
+    run(3000);
+    check(!ui.showingView() && ui.screen() == Ui::Screen::Menu, "and goes back to the menu");
+    face();
+    ui.setBattery({16, false, false});
+    run(300);
+    check(!ui.showingView(), "not low yet");
+    ui.setBattery({15, false, false});
+    run(900);
+    check(ui.showingView(), "low battery");
+    snapshot("battery-low");
+    run(4000);
+    check(ui.showingView(), "it stays until it is read");
+    tap(202, 292);
+    check(!ui.showingView() && ui.screen() == Ui::Screen::Face, "read");
+    ui.setBattery({14, false, false});
+    run(300);
+    check(!ui.showingView(), "only once");
+    // A question comes first.
+    robot.handle(R"({"type":"inbox","items":[{"id":"q","kind":"ask","title":"npm test","source":"codex:1"}]})", ticks);
+    ui.setBattery({5, false, false});
+    run(600);
+    ui.action(Action::Back);
+    run(600);
+    check(ui.showingView(), "the second warning, after the question");
+    ui.action(Action::Back);
+    robot.handle(R"({"type":"inbox","items":[]})", ticks);
+    run(300);
+    check(!ui.showingView(), "closed");
+    // Asleep after a while without use, and what wakes him.
+    ui.setBattery({60, false, false});
+    run(100);
+    ui.use();
+    check(!ui.resting(ticks + 29000) && ui.resting(ticks + 31000), "30 s on battery");
+    run(31000);
+    check(ui.resting(ticks), "life at rest is not use");
+    robot.handle(R"({"type":"inbox","items":[{"id":"c","kind":"show","title":"Listo","source":"codex:1"}]})", ticks);
+    check(ui.resting(ticks), "a card does not wake him");
+    robot.handle(R"({"type":"inbox","items":[{"id":"q2","kind":"ask","title":"npm test","source":"codex:1"}]})", ticks);
+    check(!ui.resting(ticks), "a question does");
+    ui.wake();
+    run(100);
+    robot.handle(R"({"type":"inbox","items":[]})", ticks);
+    run(31000);
+    ui.setBattery({60, true, true});
+    check(!ui.resting(ticks), "so does the cable");
+    run(4000);
+    check(!ui.resting(ticks + 290000 - 4000) && ui.resting(ticks + 310000), "5 min on the cable");
+    // Settings.
+    face();
+    ui.action(Action::Menu);
+    run(600);
+    for (int i = 0; i < 9 && ui.selected() != 3; ++i) ui.action(ui.selected() < 3 ? Action::Next : Action::Previous);
+    ui.action(Action::Select);
+    run(900);
+    snapshot("battery-settings");
+    ui.scroll(400);
+    run(900);
+    snapshot("battery-settings-down");
+    tap(202, 214);
+    snapshot("battery-energy");
+    said.clear();
+    tap(202, 214);
+    check(ui.napOnBattery == 60 && said == "napBattery60 ", "the next time to sleep");
+    for (int i = 0; i < 3; ++i) tap(202, 276);
+    check(ui.napOnCable == 0 && !ui.resting(ticks + 9000000), "never on the cable");
+    snapshot("battery-never");
+    // Changing a setting never lands in the app beside it, wherever the finger falls.
+    const int light = ui.brightness, loudness = ui.volume;
+    const auto here = ui.selected();
+    int hits = 0;
+    for (int row = 110; row <= 310; row += 25) {
+        ui.action(Action::Back);
+        if (ui.screen() != Ui::Screen::App) ui.action(Action::Select);
+        run(300);
+        tap(202, row);
+        for (int y = 90; y <= 280; y += 10) { // lower is the rim
+            const int was = ui.brightness;
+            ui.brightness = 50;
+            ui.pointerDown(int(330 * fredo::k), int(y * fredo::k));
+            for (int x = 330; x >= 150; x -= 30) ui.pointerMove(int(x * fredo::k), int(y * fredo::k));
+            ui.pointerUp(int(150 * fredo::k), int(y * fredo::k));
+            hits += ui.brightness != 50;
+            ui.brightness = was;
+            run(17);
+            check(ui.screen() == Ui::Screen::App && ui.selected() == here, "a sideways swipe stays in Settings");
+        }
+    }
+    // Following the bottom rim does change it, there and back, and a tap there does not.
+    auto rim = [&](int x0, int x1) {
+        auto y = [](int x) { return int((202 + std::sqrt(180.f * 180 - (x - 202.f) * (x - 202))) * fredo::k); };
+        ui.pointerDown(int(x0 * fredo::k), y(x0));
+        for (int i = 1; i < 6; ++i) {
+            ui.pointerMove(int((x0 + (x1 - x0) * i / 6) * fredo::k), y(x0 + (x1 - x0) * i / 6));
+            run(17);
+        }
+        run(100);
+        snapshot("rim-held");
+        ui.pointerUp(int(x1 * fredo::k), y(x1));
+        run(500);
+    };
+    rim(270, 130);
+    check(ui.screen() == Ui::Screen::App && ui.selected() != here, "the bottom rim changes the app");
+    const auto beside = ui.selected();
+    ui.pointerDown(int(300 * fredo::k), int(200 * fredo::k));
+    ui.pointerUp(int(120 * fredo::k), int(200 * fredo::k));
+    run(500);
+    check(ui.selected() == beside, "the middle does not");
+    rim(130, 270);
+    check(ui.selected() == here, "and back");
+    snapshot("rim-rest");
+    tap(202, 380);
+    check(ui.screen() == Ui::Screen::App && ui.selected() == here, "a tap on the rim stays");
+    // Up from the rim: the app follows the finger and goes to the menu, or drops back.
+    auto lift = [&](int to, const char *name) {
+        ui.pointerDown(int(202 * fredo::k), int(388 * fredo::k));
+        for (int y = 388; y >= to; y -= 9) {
+            ui.pointerMove(int(202 * fredo::k), int(y * fredo::k));
+            run(17);
+        }
+        run(300);
+        if (name) snapshot(name);
+        ui.pointerUp(int(202 * fredo::k), int(to * fredo::k));
+    };
+    lift(350, nullptr);
+    run(600);
+    check(ui.screen() == Ui::Screen::App && ui.selected() == here, "a short swipe up drops back");
+    lift(270, "lift-held");
+    check(ui.screen() == Ui::Screen::Menu && ui.selected() == here, "a longer one goes to the menu");
+    run(68);
+    snapshot("lift-fly-1");
+    run(85);
+    snapshot("lift-fly-2");
+    run(700);
+    snapshot("lift-menu");
+    ui.action(Action::Select);
+    run(600);
+    check(ui.screen() == Ui::Screen::App && ui.selected() == here, "and the app opens again");
+    snapshot("lift-again");
+    printf("     swipes that moved the brightness: %d\n", hits);
+    check(hits >= 6, "the brightness has room for a finger");
+    ui.brightness = light;
+    ui.volume = loudness;
+    ui.soundOn = true;
+    ui.napOnBattery = 30;
+    ui.napOnCable = 300;
+    face();
+    ui.setBattery({});
+    ui.onSetting = nullptr;
     ui.device = false;
 }
 static void test(bool capture, bool review, bool motion) {
@@ -1044,7 +1383,9 @@ static void test(bool capture, bool review, bool motion) {
     step(600);
     testMicro(shot);
     testTalk(shot);
+    testLongText(shot);
     testMaze(shot);
+    testBattery(shot);
     std::printf("PASS %zu gallery pages and interactive controls\n", std::size(gallery));
     std::sort(draws.begin(), draws.end());
     std::printf("PASS %d apps, %d motion clips, %zu frames, %d LVGL flushes\n"

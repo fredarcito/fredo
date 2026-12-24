@@ -242,12 +242,15 @@ bool due(uint32_t &now) {
     return true;
 }
 
+static float faded = 1;
+void fade(float light) { faded = light; }
+
 void present() {
     const uint32_t start = micros();
     waited[0] = waited[1] = 0;
     // The panel's own brightness dims the resting face. Pixels are gamma 2.2 and this
     // register is linear, so the same dimming needs the exponent.
-    const float level = 255 * ui->brightness / 100.f * std::pow(ui->light(), 2.2f);
+    const float level = 255 * ui->brightness / 100.f * std::pow(ui->light(), 2.2f) * faded;
     const auto wanted = uint8_t(std::clamp(int(level + .5f), 1, 255));
     if (wanted != light) {
         light = wanted;
@@ -271,6 +274,37 @@ void off() {
     vTaskDelay(pdMS_TO_TICKS(50)); // the last strips
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_disp_on_off(panel, false));
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_disp_sleep(panel, true));
+}
+
+// The driver's own sleep goes on to deep standby, which loses the panel's memory and
+// needs more than a second to come back: these go straight to the panel.
+static void command(uint8_t code) {
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_io_tx_param(io, 0x02 << 24 | code << 8, nullptr, 0));
+}
+
+void nap() {
+    vTaskDelay(pdMS_TO_TICKS(50)); // the last strips
+    command(0x28);
+    command(0x10);
+}
+
+void on() {
+    command(0x11);
+    vTaskDelay(pdMS_TO_TICKS(120)); // what the panel takes to wake up
+    // Black all over, whatever its memory has now: a frame only sends what it changes.
+    for (int row = 0; row < tiles; ++row) {
+        const int y0 = row * tile, y1 = std::min(size, y0 + tile);
+        Strip strip{nullptr, 0, uint16_t(y0), size, uint16_t(y1), micros(), 1};
+        xQueueReceive(empty, &strip.pixels, portMAX_DELAY);
+        std::memset(strip.pixels, 0, bufferBytes);
+        xQueueSend(ready, &strip, portMAX_DELAY);
+    }
+    Ui::Pixel *landing[buffers];
+    for (auto &pixels : landing) xQueueReceive(empty, &pixels, portMAX_DELAY);
+    for (auto &pixels : landing) xQueueSend(empty, &pixels, portMAX_DELAY);
+    std::memset(shown, 0, sizeof shown); // the next frame goes out whole
+    light = 1;
+    command(0x29);
 }
 
 Stats stats() {

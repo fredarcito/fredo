@@ -83,8 +83,12 @@ Una app es una sola pantalla con un dato principal. Los tipos que ya hay:
 - **Controles:** título, detalle y hasta 3 botones redondos de ícono (Música).
 
 Las superficies son negras con el borde tenue de la cabeza. Con una app
-abierta, deslizar de costado pasa a la app vecina; los puntos de página abajo
-dicen dónde estás.
+abierta, deslizar por la orilla de abajo, siguiendo el borde, pasa a la app
+vecina (como la barra del iPhone); subir desde ahí
+achica la app bajo el dedo y vuelve al menú. La marca una curva gris corta (22° a 189 del
+centro, `#4A6677`), que al deslizar se aclara y sigue al dedo. En el resto de la pantalla, deslizar de costado
+solo mueve lo de adentro: una barra, una página, un mensaje. Las barras se
+agarran también tocando un poco al lado.
 
 ## Estados del asistente (provisorio)
 

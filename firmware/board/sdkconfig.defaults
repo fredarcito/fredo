@@ -20,6 +20,11 @@ CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_FREERTOS_HZ=1000
+# With the screen off the processor slows down, and sleeps between two things to do
+# (power.cpp). Not while a computer reads the log: the USB port would go too.
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
 # The first frame is laid out here. The task ends, and its stack with it, once Fredo is awake.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 

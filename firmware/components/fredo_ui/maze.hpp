@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstdint>
 
 namespace fredo {
@@ -42,9 +43,16 @@ class MazeGame {
     void play(uint32_t now, uint32_t seed);
     Event advance(uint32_t now);
     // Where gravity points, in the screen's axes: right, down and into it. Any length.
-    // How it is held when a game starts is flat.
+    // The ball rolls to where it really goes down, however he was held at the start.
     void lean(float x, float y, float z);
     void paint(Raster &r, int color, bool eyesOnly) const;
+    // The last level the person can choose: one more than the last they finished.
+    int reached() const {
+        int last = 0;
+        for (int i = 0; i < lastLevel; ++i)
+            if (saved.best[i]) last = i + 1;
+        return std::clamp(last + 1, int(saved.level), lastLevel);
+    }
     int tenths() const { return int(seconds_ * 10 + .5f); }
     bool record() const { return record_; }
     const Maze &maze() const { return maze_; }
@@ -58,7 +66,7 @@ class MazeGame {
     bool fresh_[Maze::most + 1]{};     // changed in this frame
     float lit_[Maze::most + 1]{};
     float seconds_ = 0, tiltX_ = 0, tiltY_ = 0, gazeX_ = 0, gazeY_ = 0, wobble_ = 0;
-    bool record_ = false, held_ = false;
-    Vector gravity_{0, 0, 1}, flat_{0, 0, 1};
+    bool record_ = false;
+    Vector gravity_{0, 0, 1};
 };
 } // namespace fredo

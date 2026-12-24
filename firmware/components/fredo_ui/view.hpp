@@ -2,6 +2,7 @@
 #include <lvgl.h>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace fredo {
 struct Raster;
@@ -50,7 +51,14 @@ class View {
     Impl *impl = nullptr;
     std::string full_;
     bool open_ = false, panelDirty_ = false, dragged_ = false;
-    float scroll_ = 0, maxScroll_ = 0, dragY_ = 0;
+    // The full text, broken into lines once: painting only visits the ones that show.
+    struct Line { uint32_t at, length; };
+    std::vector<Line> lines_;
+    std::string back_;
+    bool held_ = false;
+    // In the panel's units; after a flick it runs on to `goal_`.
+    float scroll_ = 0, goal_ = 0, maxScroll_ = 0, dragY_ = 0, flick_ = 0;
+    uint32_t dragAt_ = 0;
     void drawPanel(Raster &r, lv_obj_t *canvas, float opacity);
 };
 } // namespace fredo

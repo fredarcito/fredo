@@ -90,7 +90,7 @@ El panel "Ver más" (`View::expand`) lo usan el buzón, el anillo, la lista y el
   - La flash es una espera, no un archivo: al terminar, el robot sube la grabación al hub y la borra.
   - Codificar ocupa casi un cuarto de un núcleo (Muse midió 4,7 ms por cada 20 ms en esta placa): medirlo junto al audio y la cara.
 - Hablarle a Fredo: con el botón grande apretado, y la respuesta en su pantalla ✓. Falta: la palabra de activación, que conteste con voz y levantarlo para hablar.
-- Energía: detectar la base de carga, apagar la pantalla de noche y despertar al levantarlo. El botón chico ya lo apaga y lo prende; falta medir cuánto gasta apagado.
+- Energía: detectar la base de carga, apagar la pantalla de noche y despertar al levantarlo. El botón chico ya lo apaga y lo prende, y la pantalla se duerme sin uso; falta medir cuánto gasta dormido y apagado.
 - Configurador de personaje y sitio web (Next.js).
 - `@fredo/react`.
 

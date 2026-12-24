@@ -166,6 +166,7 @@ bool Maze::arrived() const { return std::hypot(x, y) < core - half - 3; }
 namespace {
 constexpr Color stone = 0x678fb0;
 constexpr uint32_t settle = 750;            // until the ball rolls, in ms
+constexpr float shake = .8f * pi / 180;     // a table is never quite level
 constexpr float fullLean = 17 * pi / 180;
 } // namespace
 
@@ -178,7 +179,6 @@ void MazeGame::play(uint32_t now, uint32_t seed) {
     nextBlink_ = now + 2000;
     blinked_ = now - 1000;
     seconds_ = tiltX_ = tiltY_ = gazeX_ = gazeY_ = wobble_ = 0;
-    held_ = false;
     std::fill(std::begin(lit_), std::end(lit_), 0.f);
 }
 
@@ -192,22 +192,15 @@ MazeGame::Event MazeGame::advance(uint32_t now) {
     if (now - last_ > 500 && moment_ == Moment::Play) {
         ready_ = std::max(ready_, now + settle);
         maze_.vx = maze_.vy = tiltX_ = tiltY_ = 0;
-        held_ = false;
     }
     const float dt = std::min<uint32_t>(33, now - last_) / 1000.f;
     last_ = now;
     auto event = Event::None;
-    if (moment_ == Moment::Play && int32_t(now - ready_) < 0) {
-        const float follow = held_ ? std::min(1.f, dt * 6) : 1;
-        held_ = true;
-        flat_ = {lerp(flat_.x, gravity_.x, follow), lerp(flat_.y, gravity_.y, follow), lerp(flat_.z, gravity_.z, follow)};
-    } else if (moment_ == Moment::Play) {
-        // Turn gravity as much as it takes for `flat_` to point straight into the screen.
-        const float length = std::max(.01f, std::sqrt(flat_.x * flat_.x + flat_.y * flat_.y + flat_.z * flat_.z));
-        const Vector a{flat_.x / length, flat_.y / length, flat_.z / length}, &g = gravity_;
-        const float along = (a.x * g.x + a.y * g.y) / std::max(.01f, 1 + a.z) + g.z;
-        const float x = g.x - a.x * along, y = g.y - a.y * along, side = std::hypot(x, y);
-        const float far = std::min(1.f, std::atan2(side, a.x * g.x + a.y * g.y + a.z * g.z) / fullLean) / std::max(side, 1e-5f);
+    if (moment_ == Moment::Play && int32_t(now - ready_) >= 0) {
+        // Real gravity, as on a tray: nothing to calibrate, so nothing to get wrong.
+        const auto &g = gravity_;
+        const float x = g.x, y = g.y, side = std::hypot(x, y), angle = std::atan2(side, g.z);
+        const float far = std::clamp((angle - shake) / (fullLean - shake), 0.f, 1.f) / std::max(side, 1e-5f);
         const float follow = std::min(1.f, dt * 12);
         tiltX_ += (x * far - tiltX_) * follow;
         tiltY_ += (y * far - tiltY_) * follow;
@@ -224,7 +217,7 @@ MazeGame::Event MazeGame::advance(uint32_t now) {
             wobble_ = 1;
             event = Event::Arrived;
         }
-    } else if (now - since_ > 1900) {
+    } else if (moment_ == Moment::Party && now - since_ > 1900) {
         moment_ = Moment::Won;
         return Event::Finished;
     }

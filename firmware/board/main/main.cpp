@@ -5,6 +5,8 @@
 #include "buttons.hpp"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_sleep.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "nvs_flash.h"
@@ -31,6 +33,7 @@ static fredo::Robot *robot;
 static nvs_handle_t settings;
 static bool unsaved, retuned;
 static bool talking, leaving;
+static bool napping, woken; // woken: the press that did it does nothing else
 
 static void loadSettings() {
     esp_err_t err = nvs_flash_init();
@@ -42,12 +45,17 @@ static void loadSettings() {
     ESP_ERROR_CHECK(nvs_open("ui", NVS_READWRITE, &settings));
     int32_t opacity = 100;
     int32_t volume = ui.volume, brightness = ui.brightness;
+    int32_t onBattery = ui.napOnBattery, onCable = ui.napOnCable;
     uint8_t eyes = 0, sound = 1, color = 0;
     nvs_get_i32(settings, "opacity", &opacity);
     nvs_get_u8(settings, "eyes", &eyes);
     nvs_get_i32(settings, "volume", &volume);
     nvs_get_i32(settings, "brightness", &brightness);
     nvs_get_u8(settings, "sound", &sound);
+    nvs_get_i32(settings, "nap_battery", &onBattery);
+    nvs_get_i32(settings, "nap_cable", &onCable);
+    ui.napOnBattery = std::clamp<int>(onBattery, 15, 300);
+    ui.napOnCable = std::clamp<int>(onCable, 0, 1800);
     nvs_get_u8(settings, "color", &color);
     ui.restOpacity = std::clamp<int>(opacity, 20, 100);
     ui.eyesOnly = eyes != 0;
@@ -81,6 +89,8 @@ static void saveSettings() {
     nvs_set_i32(settings, "volume", ui.volume);
     nvs_set_i32(settings, "brightness", ui.brightness);
     nvs_set_u8(settings, "sound", ui.soundOn);
+    nvs_set_i32(settings, "nap_battery", ui.napOnBattery);
+    nvs_set_i32(settings, "nap_cable", ui.napOnCable);
     nvs_set_u8(settings, "color", uint8_t(ui.color));
     nvs_set_blob(settings, "maze", &ui.maze.saved, sizeof ui.maze.saved);
     if (nvs_commit(settings) != ESP_OK) ESP_LOGW(TAG, "settings not saved");
@@ -105,6 +115,7 @@ static void talk(uint32_t now) {
     constexpr uint32_t tap = 300, longest = 60000;
     static uint32_t since;
     static bool held = true; // the press that turned him on does not count
+    held = held || woken;
     const bool down = buttons::big(), pressed = down && !held && !ui.connecting();
     held = down;
     if (!pressed && !talking) return;
@@ -128,22 +139,21 @@ static void turnOff(uint32_t now) {
     constexpr uint32_t hold = 1000, asleep = 2400, dark = 3000;
     static uint32_t since;
     static bool ready; // the press that woke him does not count
-    static int brightness;
     if (!leaving) {
         const bool down = buttons::small();
-        ready = ready || !down;
+        ready = !down || (ready && !woken);
+        if (down) ui.use();
         if (!down || !ready) since = now;
         if (now - since < hold) return;
         leaving = true;
         since = now;
-        brightness = ui.brightness;
         stopTalking(false);
         hub::online(false); // the computer sees him go
         robot->handle(R"({"type":"face","emotion":"sleepy","ms":10000})", now);
         ui.sound(fredo::Sound::Sleep);
     }
     const uint32_t t = now - since;
-    if (t > asleep) ui.brightness = brightness * int(dark - std::min(t, dark)) / int(dark - asleep);
+    if (t > asleep) screen::fade(float(dark - std::min(t, dark)) / (dark - asleep));
     if (t < dark) return;
     saveSettings();
     screen::off();
@@ -151,8 +161,97 @@ static void turnOff(uint32_t now) {
     buttons::sleep();
 }
 
+// What the computer says, and every couple of seconds the battery.
+static void listen(uint32_t now) {
+    for (int i = 0; i < 16; ++i) {
+        const auto message = hub::poll();
+        if (message.empty()) break;
+        robot->handle(message, now);
+    }
+    static uint32_t asked;
+    static Ui::Battery battery;
+    if (asked && now - asked < 2000) return;
+    asked = now | 1;
+    if (power::read(battery)) ui.setBattery(battery);
+}
+
+static bool touched() {
+    auto *input = lv_indev_get_next(nullptr);
+    return input && lv_indev_get_state(input) == LV_INDEV_STATE_PRESSED;
+}
+
+static uint32_t clockNow() { return uint32_t(esp_timer_get_time() / 1000); }
+static uint32_t napSince, lastOnline;
+
+// Nobody uses him: the screen fades out and everything slows down.
+static bool fallAsleep(uint32_t now) {
+    constexpr uint32_t length = 600;
+    static uint32_t since;
+    static bool fading;
+    if (!ui.resting(now)) {
+        if (fading) screen::fade(1);
+        fading = false;
+        return false;
+    }
+    if (!fading) since = now;
+    fading = true;
+    if (now - since < length) {
+        screen::fade(1 - float(now - since) / length);
+        return false;
+    }
+    fading = false;
+    saveSettings();
+    screen::nap();
+    esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
+    ESP_LOGI(TAG, "asleep");
+    napping = true;
+    napSince = lastOnline = clockNow();
+    power::awake(false);
+    return true;
+}
+
+// Asleep: he looks at the buttons and the computer now and then. Without the cable and
+// away from the Wi-Fi he ends up turning himself off.
+static void nap() {
+    constexpr uint32_t alone = 15 * 60000;
+    // The network's task also needs the lock, to say how it goes.
+    bsp_display_unlock();
+    vTaskDelay(pdMS_TO_TICKS(ui.plugged() ? 20 : 100));
+    ESP_ERROR_CHECK(bsp_display_lock(-1));
+    const uint32_t now = clockNow();
+    ui.tick(now);
+    listen(now);
+    robot->update(now);
+    if (buttons::big() || buttons::small()) ui.use();
+    if (!ui.plugged()) lv_indev_enable(nullptr, false);
+    if (!ui.resting(now)) {
+        power::awake(true);
+        esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+        lv_indev_enable(nullptr, true);
+        napping = false;
+        woken = true;
+        screen::fade(1);
+        screen::on();
+        ui.wake();
+        const auto heat = power::heat();
+        ESP_LOGI(TAG, "awake after %u s: processor %.0f C, power chip %.0f C", unsigned((now - napSince) / 1000), heat.processor, heat.charger);
+        return;
+    }
+    if (ui.online() || ui.plugged() || ui.counting()) lastOnline = now;
+    if (now - lastOnline < alone) return;
+    ESP_LOGI(TAG, "alone for too long: off");
+    screen::off();
+    hub::online(false);
+    esp_wifi_stop();
+    buttons::sleep();
+}
+
 static void touch(lv_event_t *event) {
     if (leaving) return;
+    if (napping || woken) { // on the cable a touch wakes him, and does nothing else
+        ui.use();
+        return;
+    }
     lv_point_t p;
     lv_indev_get_point(lv_event_get_indev(event), &p);
     switch (lv_event_get_code(event)) {
@@ -177,17 +276,30 @@ static void bench(uint32_t now) {
         A action;
         uint32_t length;
     } moves[] = {{"open the menu", A::Menu, 355}, {"scroll", A::Down, 300},     {"scroll again", A::Down, 300},
-                 {"open an app", A::Select, 390}, {"next app", A::Next, 440},   {"another app", A::Next, 440},
+                 {"open an app", A::Select, 390}, {"lift the app", A::Up, 700}, {"open it again", A::Select, 390}, {"next app", A::Next, 440},   {"another app", A::Next, 440},
                  {"close the app", A::Back, 300}, {"close the menu", A::Back, 355}};
     constexpr int walk = int(std::size(moves));
     static uint32_t next = 5000, began;
     static int step;
     static bool running;
+    // The swipe up from the rim takes a finger: up in 400 ms, and it lets go.
+    static bool finger;
+    constexpr float k = Ui::size / 404.f;
+    if (finger) {
+        const int y = 388 - int(std::min<uint32_t>(400, now - began)) * 120 / 400;
+        if (y > 268) ui.pointerMove(int(202 * k), int(y * k));
+        else ui.pointerUp(int(202 * k), int(y * k)), finger = false;
+    }
     if (now < next) return;
     const int mood = step - walk;
     const auto told = screen::stats();
     if (!running) {
-        if (mood < 0) ui.action(moves[step].action);
+        if (mood < 0 && !std::strcmp(moves[step].name, "lift the app")) {
+            const int64_t start = esp_timer_get_time();
+            ui.pointerDown(int(202 * k), int(388 * k));
+            ESP_LOGI(TAG, "picture of the app: %.1f ms", (esp_timer_get_time() - start) / 1000.);
+            finger = true;
+        } else if (mood < 0) ui.action(moves[step].action);
         else ui.express(Ui::expressionName(mood));
         began = now;
         next = now + (mood < 0 ? moves[step].length : std::clamp(Ui::duration(mood), 500, 1800));
@@ -209,19 +321,18 @@ static void bench(uint32_t now) {
 
 static void frame(lv_timer_t *) {
     uint32_t now;
+    if (napping) return nap();
     if (!screen::due(now)) return;
 #ifdef FREDO_BENCH
     bench(now);
 #endif
     turnOff(now);
     if (!leaving) talk(now);
-    for (int i = 0; i < 16; ++i) {
-        const auto message = hub::poll();
-        if (message.empty()) break;
-        robot->handle(message, now);
-    }
+    if (woken && !buttons::big() && !buttons::small() && !touched()) woken = false;
+    listen(now);
     robot->update(now);
     motion::update(ui);
+    if (!leaving && fallAsleep(now)) return;
     if (ui.update(now)) screen::present();
 #ifndef FREDO_BENCH
     static uint32_t since;
@@ -231,6 +342,9 @@ static void frame(lv_timer_t *) {
              s.frames * 1000.f / (now - since), s.missed, s.paint, s.slowest, s.sent * 100,
              unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), unsigned(uxTaskGetStackHighWaterMark(nullptr)));
+    const auto heat = power::heat();
+    ESP_LOGI(TAG, "processor %.0f C, power chip %.0f C, battery %d %%%s", heat.processor, heat.charger,
+             ui.battery().level, ui.battery().charging ? ", charging" : "");
     since = now;
 #endif
 }
@@ -278,5 +392,6 @@ extern "C" void app_main() {
     hub::start(ui);
     startNetwork(ui);
     ui.sound(fredo::Sound::Wake);
-    ESP_LOGI(TAG, "Fredo is awake");
+    // Turned on by: 0x4 the small button, 0x10 an alarm, which should never happen.
+    ESP_LOGI(TAG, "Fredo is awake (reset %d, woken by 0x%x)", int(esp_reset_reason()), unsigned(esp_sleep_get_wakeup_causes()));
 }

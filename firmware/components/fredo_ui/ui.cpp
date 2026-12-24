@@ -157,7 +157,7 @@ void Ui::begin(uint32_t now) {
     local_.onChange = [](const char *key,int index,double value,void *ctx) {
         static_cast<Ui *>(ctx)->localChange(key,index,value);
     };
-    now_ = last_ = started_ = idle_ = activity_ = now;
+    now_ = last_ = started_ = idle_ = activity_ = used_ = now;
     pointerAt_ = scrolled_ = now - 1500;
     update(now);
 }
@@ -418,9 +418,13 @@ static Sound voiceOf(Mood mood) {
     }
 }
 void Ui::action(Action a) {
-    idle_ = activity_ = now_;
+    idle_ = activity_ = used_ = now_;
     dirty_ = true;
     settled_ = false;
+    if (view_ == &power_) {
+        if (a == Action::Back) closePower();
+        return;
+    }
     if (robot_ && robot_->action(a)) return;
     if (playing()) {
         if (a == Action::Back) showMaze();
@@ -492,14 +496,109 @@ void Ui::rub(float x, float y) {
     play(laugh);
     sound(Sound::Laugh);
 }
+bool Ui::inApp() const {
+    if (screen_ != Screen::App || playing() || (robot_ && robot_->reading())) return false;
+    return !view_ || view_ == &local_ || (robot_ && view_ == &robot_->content && !view_->expanded() && robot_->inModule());
+}
+#ifdef FREDO_FLOATING // the pet has no rim
+void Ui::takePicture() {}
+void Ui::liftCard() {}
+void Ui::moveCard(float) {}
+void Ui::drawCard(Raster &) const {}
+#else
+static FREDO_LARGE Ui::Pixel picture[Ui::pixels];
+// Every pixel becomes the average of itself and the three to its right and below, once:
+// then picking one of each few still shrinks it smoothly.
+static FREDO_HOT void soften(int from, int to) {
+    auto half = [](uint32_t a, uint32_t b) { return (a & b) + (((a ^ b) & 0xf7de) >> 1); };
+    for (int y = from; y < to; ++y) {
+        auto *row = picture + y * Ui::size;
+        const auto *below = y + 1 < Ui::size ? row + Ui::size : row;
+        uint32_t left = half(wire(row[0]), wire(below[0]));
+        for (int x = 0; x + 1 < Ui::size; ++x) {
+            const uint32_t right = half(wire(row[x + 1]), wire(below[x + 1]));
+            row[x] = wire(uint16_t(half(left, right)));
+            left = right;
+        }
+    }
+}
+void Ui::takePicture() {
+    lv_draw_buf_t buffer;
+    lv_draw_buf_init(&buffer, size, size, format, size * sizeof(Pixel), picture, sizeof picture);
+    lv_layer_t layer;
+    lv_layer_init(&layer);
+    layer.draw_buf = &buffer;
+    layer.color_format = format;
+    layer.buf_area = {0, 0, size - 1, size - 1};
+    snapping_ = true;
+    for (int y = 0; y < size; y += Crossings::rows) {
+        layer._clip_area = layer.phy_clip_area = {0, y, size - 1, std::min(size, y + Crossings::rows) - 1};
+        paint(&layer);
+        soften(std::max(0, y - 1), std::min(size, y + Crossings::rows) - 1);
+    }
+    snapping_ = false;
+}
+void Ui::liftCard() {
+    card_ = Card::Held;
+    lift_ = sway_ = fly_ = 0;
+    cardPose_ = {202, 202, 1, 1};
+}
+void Ui::moveCard(float dt) {
+    if (card_ == Card::None) return;
+    settled_ = false;
+    if (card_ == Card::Flying) {
+        fly_ += dt / 280;
+        if (fly_ >= 1 || screen_ != Screen::Menu) card_ = Card::None;
+    } else {
+        const bool held = card_ == Card::Held;
+        const float follow = 1 - std::exp(-dt / (held ? 24 : 55));
+        lift_ = lerp(lift_, held ? liftAim_ : 0, follow);
+        sway_ = lerp(sway_, held ? swayAim_ : 0, follow);
+        if (!inApp() || (!held && lift_ < .6f)) card_ = Card::None;
+    }
+    const Place up{202 + sway_ * .35f, 202 - lift_ * .35f, 1 - .5f * (1 - std::exp(-lift_ / 95)), 1};
+    const float t = 1 - (1 - sat(fly_)) * (1 - sat(fly_));
+    const auto icon = slot(selected_, offset_, menuCount(), false);
+    cardPose_ = {lerp(up.x, icon.x, t), lerp(up.y, icon.y, t), lerp(up.scale, 35 / 202.f, t), 1 - smooth((fly_ - .4f) / .6f)};
+}
+FREDO_HOT void Ui::drawCard(Raster &r) const {
+    const auto &p = cardPose_;
+    const float cx = p.x * k, cy = p.y * k, radius = size * .5f * p.scale, each = 1 / p.scale;
+    const int step = int(each * 65536);
+    const auto mask = uint8_t(255 * sat(p.opacity));
+    for (int y = std::max(r.clip.y0, int(cy - radius)); y < std::min<int>(r.clip.y1, int(cy + radius) + 1); ++y) {
+        const float dy = y + .5f - cy, wide = radius * radius - dy * dy;
+        if (wide <= 0) continue;
+        const float reach = std::sqrt(wide);
+        const int x0 = std::max(r.clip.x0, int(cx - reach + .5f)), x1 = std::min<int>(r.clip.x1, int(cx + reach + .5f));
+        const int v = std::clamp(int(dy * each + size * .5f), 0, size - 1);
+        const Pixel *row = picture + v * size;
+        int u = std::max(0, int(((x0 + .5f - cx) * each + size * .5f) * 65536));
+        Pixel *out = r.data + y * r.stride + x0;
+        const int end = std::min(x1, x0 + ((size << 16) - 1 - u) / step + 1);
+        if (mask == 255) {
+            for (int x = x0; x < end; ++x, u += step) *out++ = row[u >> 16];
+            continue;
+        }
+        for (int x = x0; x < end; ++x, ++out, u += step)
+            *out = wire(lv_color_16_16_mix(wire(row[u >> 16]), wire(*out), mask));
+    }
+    if (const float shown = p.opacity * sat((1 - p.scale) * 8); shown > .02f)
+        r.arc(p.x, p.y, 202 * p.scale, -pi / 2, pi * 1.5f, 1.2f, mix(0, surfaceEdge, shown));
+}
+#endif
 void Ui::pointerDown(int x, int y) {
     if (x < 0 || y < 0 || x >= size || y >= size)
         return;
     settled_ = false;
     down_ = true;
     dragging_ = false;
-    pressed_ = moved_ = idle_ = activity_ = now_;
-    if (view_)
+    pressed_ = moved_ = idle_ = activity_ = used_ = now_;
+    napNow_ = false;
+    // About 6 mm along the lower rim.
+    edge_ = !adaptive() && inApp() && y / k > 290 && std::hypot(x / k - 202, y / k - 202) > 148;
+    if (edge_) takePicture(); // now, while the finger is still
+    if (view_ && !edge_)
         view_->touch(View::Touch::Down, x / k, y / k, now_);
     downX_ = rubX_ = x / k;
     downY_ = lastY_ = rubY_ = y / k;
@@ -511,6 +610,7 @@ void Ui::pointerDown(int x, int y) {
 }
 void Ui::pointerMove(int x, int y) {
     float px = x / k, py = y / k;
+    used_ = now_;
     if (!sleeping_) activity_ = now_; // hovering keeps it awake, but does not wake it
     if (screen_ == Screen::Face && !sleeping_ && !thinking_ && !looking_) {
         pointerAt_ = now_;
@@ -521,6 +621,28 @@ void Ui::pointerMove(int x, int y) {
     if (screen_ == Screen::Face && !sleeping_) rub(px, py);
     if (!down_)
         return;
+    if (edge_) {
+        const float dx = std::abs(px - downX_), dy = std::abs(py - downY_);
+        if (card_ == Card::Held) {
+            liftAim_ = std::max(0.f, downY_ - py);
+            swayAim_ = px - downX_;
+            return;
+        }
+        const bool began = !dragging_;
+        dragging_ |= dx + dy > 10;
+        if (began && dragging_ && dy > dx && py < downY_) {
+            liftCard();
+            liftAim_ = dy;
+            return;
+        }
+        if (!dragging_ || dx >= dy || py < downY_) {
+            rimAim_ = std::clamp(std::atan2(px - 202, std::max(1.f, py - 202)), -.6f, .6f);
+            return;
+        }
+        // Down: it was for what the app shows.
+        edge_ = false;
+        if (view_) view_->touch(View::Touch::Down, downX_, downY_, now_);
+    }
     if (view_ && view_->touch(View::Touch::Move, px, py, now_))
         return;
     dragging_ |= std::abs(px - downX_) + std::abs(py - downY_) > 10;
@@ -545,6 +667,27 @@ void Ui::pointerUp(int x, int y) {
         return;
     }
     float px = x / k, py = y / k, dx = px - downX_, dy = py - downY_;
+    if (edge_) {
+        edge_ = false;
+        if (card_ == Card::Held) {
+            // Far enough, or a quick flick.
+            if (-dy > 60 || (-dy > 28 && now_ - pressed_ < 260)) {
+                section_ = Section::Main; // from any page of Settings
+                action(Action::Back);
+                card_ = Card::Flying;
+            } else card_ = Card::Dropping;
+            dirty_ = true;
+            return;
+        }
+        if (std::abs(dx) > 45 && std::abs(dx) > std::abs(dy)) {
+            const int dir = dx < 0 ? 1 : -1;
+            idle_ = activity_ = used_ = now_;
+            dirty_ = true;
+            open(selected_ + dir, dir);
+            return;
+        }
+        if (view_) view_->touch(View::Touch::Down, downX_, downY_, now_);
+    }
     if (robot_ && robot_->reading() && !dragging_ && now_ - pressed_ >= 600) {
         action(Action::Back);
         return;
@@ -573,12 +716,17 @@ void Ui::pointerUp(int x, int y) {
         if (tickled_) return;
         if (dy < -48 && -dy > std::abs(dx))
             action(Action::Menu);
+        else if (device && strokes_ < 2 && dy > 48 && dy > std::abs(dx)) // one stroke: not a tickle
+            showQuick();
         else if (!dragging_)
             action(Action::NextExpression);
+    } else if (showing(Over::Quick)) {
+        if (dy < -48 || (!dragging_ && py < 72))
+            action(Action::Back);
     } else if (screen_ == Screen::App) {
         if (dy > 48 || (!adaptive() && !dragging_ && py < 72))
             action(Action::Back);
-        else if (std::abs(dx) > 45)
+        else if (std::abs(dx) > 45 && (adaptive() ? builtin() != Settings : !inApp())) // apps change along the rim
             action(dx < 0 ? Action::Next : Action::Previous);
     } else if (dragging_) {
         float v = now_ - moved_ > 90 ? 0 : std::clamp(speed_, -2.5f, 2.5f);
@@ -609,6 +757,14 @@ void Ui::scroll(float delta) {
     aimY_ = delta > 0 ? .6f : -.6f;
     selected_ = int(std::round(target_ / step)) * 3 + 4;
 }
+bool Ui::resting(uint32_t now) const {
+    if (napNow_) return true;
+    const auto mood = Mood(mood_);
+    if (screen_==Screen::Face && !sleeping_ && (mood==Mood::sleepy || mood==Mood::yawn || mood==Mood::doze))
+        return false; // let him finish the yawn
+    const int limit = battery_.level >= 0 && !battery_.plugged ? napOnBattery : napOnCable;
+    return limit && int32_t(now-used_) >= limit*1000;
+}
 bool Ui::update(uint32_t now) {
     now_ = now;
     tickLocal(now);
@@ -620,9 +776,10 @@ bool Ui::update(uint32_t now) {
     }
     const auto elapsed = now - last_;
     const bool listening = robot_ && robot_->listening();
+    if (leaning() || thinking_ || listening || connecting()) used_ = now;
     // A clip may already have ended while its eyes and lighting still return to neutral.
     const bool settling = previous_ != mood_ && now - started_ < 260;
-    bool active = settling || (view_ && view_->scrolling()) || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
+    bool active = settling || card_ != Card::None || (view_ && view_->scrolling()) || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
                   orbit_ != (screen_ == Screen::App ? 1 : 0) || std::abs(target_ - offset_) > .05f ||
                   playing() || down_ || now - scrolled_ < 800 || now - paged_ < 1000 || micro_ != Micro::None || mood_ || attending_ || thinking_ || listening || restingBlink() > 0 ||
                   std::abs(gazeX_ - aimX_) + std::abs(gazeY_ - aimY_) > .02f;
@@ -658,6 +815,14 @@ bool Ui::update(uint32_t now) {
         morph_ = advance(morph_, screen_ != Screen::Face, 355);
     }
     orbit_ = advance(orbit_, screen_ == Screen::App, 280);
+    moveCard(dt);
+    if (const bool held = edge_ && dragging_ && card_ == Card::None; held || rim_ || rimLit_) {
+        const float follow = 1 - std::exp(-dt / 45);
+        rim_ = lerp(rim_, held ? rimAim_ : 0.f, follow);
+        rimLit_ = lerp(rimLit_, held ? 1.f : 0.f, follow);
+        if (!held && std::abs(rim_) + rimLit_ < .01f) rim_ = rimLit_ = 0;
+        settled_ = false;
+    }
     if (!down_ && now - scrolled_ > 110)
         target_ = std::round(target_ / step) * step;
     offset_ = lerp(offset_, target_, 1 - std::exp(-dt / 48));
@@ -1971,6 +2136,8 @@ void Ui::paint(Raster &r, bool staticContent) {
         backdrop = backdrop_;
     }
 #endif
+    const bool carried = card_ != Card::None && !snapping_;
+    if (carried) backdrop = 0;
     auto clear = [&] {
         if (r.dry)
             return;
@@ -2082,14 +2249,12 @@ void Ui::paint(Raster &r, bool staticContent) {
             nothing.clip = {0, 0, 0, 0};
             view_->draw(nothing, canvas_, now_, appAlpha * smooth((now_ - paged_) / 195.f));
         }
+    } else if (carried) {
+        drawCard(r);
     } else if (!staticContent && view_ && appAlpha > 0) {
         view_->draw(r, canvas_, now_, appAlpha * smooth((now_ - paged_) / 195.f));
     } else if (!staticContent && appAlpha > 0 && sample==Clock) {
         clockCard(r, canvas_, date_, 202 + direction_ * 300 * (1-page), appAlpha * (direction_ ? page : 1.f));
-        const float position = lerp(oldApp_, selected_, direction_ ? page : 1);
-        float a = 1.998f - .768f * (position-extra) / (own - 1);
-        if (!r.layout) r.arc(202, 202, 191, 1.144f, 1.998f, 1.4f, mix(0, 0x222932, appAlpha));
-        if (!r.layout) r.arc(202, 202, 191, a - .0854f, a, 1.6f, mix(0, apps[selected_-extra].fg, appAlpha));
     }
     if (playing()) {
         maze.paint(r, color, eyesOnly);
@@ -2100,10 +2265,18 @@ void Ui::paint(Raster &r, bool staticContent) {
         face();
         faceBox_ = r.box;
         r.box.add(before.x0, before.y0, before.x1, before.y1);
-    } else if (!r.layout && r.clip.y0 < faceBox_.y1 && r.clip.y1 > faceBox_.y0) {
+    } else if (!r.layout && !snapping_ && r.clip.y0 < faceBox_.y1 && r.clip.y1 > faceBox_.y0) {
         face(); // the strips of an open app are mostly below it
     }
-    if (robot_) {
+    // The handle to change the app, along the rim.
+    if (!r.dry && !r.layout && !carried && appAlpha > 0 && inApp()) {
+        constexpr float half = 11 * pi / 180;
+        const float at = pi / 2 - rim_;
+        r.arc(202, 202, 189, at - half, at + half, 2.5f + .5f * rimLit_, mix(backdrop ? surface : 0, mix(0x4a6677, paper, rimLit_), appAlpha));
+    }
+    // The panel's handle: it closes upwards.
+    if (!r.dry && showing(Over::Quick) && appAlpha > 0) r.line(182, 356, 222, 356, 2.5f, mix(0, 0x294251, appAlpha));
+    if (robot_ && !snapping_) {
         robot_->decorate(r);
         if (!robot_->badge.empty() && !r.dry) {
             label(r, canvas_, robot_->badge.c_str(), robot_->badgeSmall ? &fredo14 : &fredo22, robot_->badgeX, robot_->badgeY, 0x000000, 1);

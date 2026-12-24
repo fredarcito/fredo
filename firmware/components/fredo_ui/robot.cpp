@@ -139,11 +139,27 @@ void Ui::refreshLocal() {
         };
         const S wifiNow = wifi_ == Wifi::Off ? "Sin conectar" : wifi_ == Wifi::Connected ? wifiName_ :
             wifi_ == Wifi::Setup ? "Configurando" : "Conectando…";
+        auto time = [](int seconds) {
+            return !seconds ? S("No se apaga") : "Se apaga en " +
+                (seconds < 60 ? std::to_string(seconds) + " s" : std::to_string(seconds/60) + " min");
+        };
+        const S charge = std::to_string(battery_.level) + " %";
         if (section_ == Section::Main) { // four rows leave no room for a title
             row("character","droplet","Personaje",eyesOnly ? "Solo ojos" : "Color y forma");
             row("screen","sun","Pantalla","Brillo " + brightnessText + " %");
             row("audio","volume-2","Sonido",soundOn ? "Volumen " + volumeText + " %" : "En silencio");
+            if (battery_.level >= 0) {
+                p.text("title","title","Configuración");
+                row("energy","zap","Energía","Batería " + charge);
+            }
             row("network","wifi","Conexión",wifiNow);
+            p.group("sections",rows,battery_.level >= 0);
+        } else if (section_ == Section::Energy) {
+            p.text("title","title","Energía");
+            rows.add("battery","row",R"("icon":"zap","title":"Batería","subtitle":)" +
+                     quote(charge + (battery_.charging ? " · Cargando" : "")));
+            row("napBattery","moon","Pantalla con batería",time(napOnBattery));
+            row("napCable","monitor","Pantalla con cable",time(napOnCable));
             p.group("sections",rows);
         } else if (section_ == Section::Network) {
             p.text("title","title","Conexión");
@@ -218,8 +234,11 @@ void Ui::refreshLocal() {
             const int s = shown(maze.tenths());
             words.add("time","number",R"("size":"md","value":)" + std::to_string(s%60) +
                       (s < 60 ? R"(,"unit":" s")" : ",\"prefix\":" + quote(std::to_string(s/60) + (s%60 < 10 ? ":0" : ":"))));
+        } else if (maze.reached() > 1) {
+            words.add("level","counter",R"("min":1,"max":)" + std::to_string(maze.reached()) + ",\"value\":" + std::to_string(level));
         } else words.add("level","number",R"("size":"md","prefix":"Nivel ","value":)" + std::to_string(level));
         if (won && maze.record()) words.add("hint","label",R"("text":"Es tu mejor tiempo","tone":"good")");
+        else if (!won && maze.reached() > 1) words.text("hint","label",best ? "Nivel · mejor: " + time(best) : S("Nivel sin terminar"));
         else words.text("hint","label",best ? "Tu mejor tiempo: " + time(best) : "Inclinalo para mover la bolita");
         p.group("words",words);
         p.add("maze","buttons",won ? R"("items":[{"label":"Salir","tone":"neutral"},{"tone":"good","label":"Nivel )" +
@@ -266,6 +285,9 @@ void Ui::localChange(const char *key, int index, double value) {
         timer_ = Countdown{timer_.duration};
     } else if (name=="cycle") {
         nextPhase(index==0);
+    } else if (name=="level") {
+        maze.saved.level = uint16_t(std::clamp(int(value),1,maze.reached()));
+        if (onSetting) onSetting("maze",0,0,settingContext);
     } else if (name=="maze") {
         const bool won = maze.moment() == MazeGame::Moment::Won;
         if (won && !index) {
@@ -296,9 +318,20 @@ void Ui::localChange(const char *key, int index, double value) {
             refresh_ = true;
             return;
         }
-        if (name=="character" || name=="screen" || name=="audio" || name=="network" ||
+        if (name=="napBattery" || name=="napCable") {
+            // Each tap is the next time in the list.
+            static constexpr int battery[] = {15,30,60,120,300}, cable[] = {60,300,900,1800,0};
+            const bool plugged = name=="napCable";
+            const int *times = plugged ? cable : battery;
+            int &nap = plugged ? napOnCable : napOnBattery;
+            nap = times[(std::find(times,times+5,nap)-times+1)%5];
+            if (onSetting) onSetting(key,0,nap,settingContext);
+            refresh_ = true;
+            return;
+        }
+        if (name=="energy" || name=="character" || name=="screen" || name=="audio" || name=="network" ||
             name=="wifi" || name=="computer" || name=="assistants") {
-            section_ = name=="character" ? Section::Character : name=="screen" ? Section::Screen :
+            section_ = name=="energy" ? Section::Energy : name=="character" ? Section::Character : name=="screen" ? Section::Screen :
                 name=="audio" ? Section::Sound : name=="network" ? Section::Network :
                 name=="wifi" ? Section::Wifi : name=="computer" ? Section::Computer : Section::Assistants;
             refresh_ = true;
@@ -332,6 +365,7 @@ void Ui::setWifi(Wifi state, const char *name, const char *key) {
         sound(Sound::Happy);
     }
     if (view_==&local_ && (builtin()==Settings || builtin()==Guests)) refresh_ = true;
+    requick_ = true;
 }
 void Ui::setHub(Hub state, const char *text) {
     if (state == Hub::Connected && hub_ == Hub::Pairing) {
@@ -348,6 +382,130 @@ void Ui::setAssistants(std::vector<Assistant> all, const S &selected) {
     if (section_ == Section::Assistants && assistants_.empty()) section_ = Section::Network;
     if (view_==&local_ && builtin()==Settings) refresh_ = true;
 }
+void Ui::setBattery(Battery now) {
+    if (now == battery_) return;
+    const Battery before = battery_;
+    battery_ = now;
+    if (now.level < 0 || now.plugged) {
+        warned_ = 0;
+        low_ = false;
+        if (showing(Over::Low)) closePower();
+    } else {
+        plugged_ = false;
+        const int warning = now.level <= 5 ? 2 : now.level <= 15 ? 1 : 0;
+        if (warning > warned_) {
+            warned_ = warning;
+            low_ = true;
+        }
+    }
+    if (now.level >= 0 && before.level >= 0 && now.plugged && !before.plugged) {
+        use();
+        plugged_ = true;
+    }
+    if (view_==&local_ && builtin()==Settings) refresh_ = true;
+    requick_ = true;
+}
+void Ui::showQuick() {
+    loadQuick();
+    over_ = Over::Quick;
+    powerUntil_ = 0;
+    showOver();
+}
+void Ui::loadQuick() {
+    requick_ = false;
+    Page p;
+    p.align = "center";
+    p.gap = "lg";
+    p.add("status","label","\"battery\":" + std::to_string(battery_.level) + R"(,"low":)" +
+          (battery_.level <= 15 && !battery_.plugged ? "true" : "false") + ",\"text\":" +
+          quote(wifi_ == Wifi::Connected ? wifiName_ : "Sin Wi-Fi"));
+    p.add("quick","buttons",S(R"("round":true,"items":[{"label":"Sonido","icon":)") + (soundOn ? R"("volume-2","solid":true)" : R"("volume-x")") +
+          R"(},{"label":"Dormir","icon":"moon"},{"label":"Ajustes","icon":"settings"}])");
+    p.add("brightness","slider",R"("icon":"sun","min":10,"max":100,"step":10,"value":)" + std::to_string(brightness));
+    p.add("volume","slider",R"("icon":"volume-2","min":0,"max":100,"step":10,"value":)" + std::to_string(soundOn ? volume : 0));
+    power_.context = this;
+    power_.onChange = [](const char *key,int index,double value,void *ui) {
+        auto &self = *static_cast<Ui *>(ui);
+        auto tell = [&](const char *setting, double now) { if (self.onSetting) self.onSetting(setting,0,now,self.settingContext); };
+        if (S(key)=="brightness") {
+            self.brightness = int(value);
+            tell(key,value);
+        } else if (S(key)=="volume") {
+            // All the way down is silence, and keeps the volume for when it comes back.
+            const bool on = value > 0;
+            if (on) self.volume = int(value);
+            if (on != self.soundOn) self.requick_ = true;
+            self.soundOn = on;
+            tell(key,value);
+        } else if (index==0) {
+            self.soundOn = !self.soundOn;
+            tell("sound",self.soundOn);
+            self.requick_ = true; // once the touch is over
+        } else if (index==1) {
+            self.powerUntil_ = self.now_ | 1;
+            self.napNow_ = true;
+        } else {
+            self.open(self.menuCount()-self.appCount()+Settings);
+        }
+    };
+    power_.load(p.build().c_str(),now_);
+}
+void Ui::showPower(bool low) {
+    Page p;
+    p.align = "center";
+    p.gap = "lg";
+    const S level = std::to_string(battery_.level);
+    p.add("level","progressRing",S(R"("battery":true,"tone":)") + (low ? R"("bad")" : R"("good","big":true)") +
+          ",\"value\":" + level);
+    if (low) {
+        Page words;
+        words.align = "center";
+        words.text("title","title","Me queda " + level + " %");
+        words.text("hint","label","Enchufame cuando puedas.");
+        p.group("words",words);
+        p.add("read","buttons",R"("items":[{"label":"Leído"}])");
+    } else p.text("state","label",battery_.charging ? "Cargando" : "Enchufado");
+    power_.context = this;
+    power_.onChange = [](const char *,int,double,void *ui) {
+        auto &self = *static_cast<Ui *>(ui);
+        self.powerUntil_ = self.now_ | 1; // once the touch is over
+    };
+    power_.load(p.build().c_str(),now_);
+    over_ = low ? Over::Low : Over::Charging;
+    powerUntil_ = low ? 0 : (now_ + 3000) | 1;
+    showOver();
+}
+void Ui::showOver() {
+    powerFrom_ = screen_;
+    view_ = &power_;
+    screen_ = Screen::App;
+    direction_ = 0;
+    paged_ = now_;
+    settled_ = false;
+    dirty_ = true;
+    if (mood_) play(0);
+}
+void Ui::closePower() {
+    view_ = nullptr;
+    screen_ = powerFrom_;
+    paged_ = now_;
+    down_ = false;
+    aimX_ = aimY_ = 0;
+    settled_ = false;
+    dirty_ = true;
+}
+void Ui::wake() {
+    use();
+    if (showing(Over::Quick)) closePower();
+    idle_ = now_;
+    if (sleeping_) play(0);
+#ifndef FREDO_FLOATING
+    painted_ = {0,0,size,size};
+#endif
+    settled_ = false;
+    dirty_ = true;
+}
+
 void Ui::openWifi() {
     open(menuCount()-appCount()+Settings);
     section_ = Section::Wifi;
@@ -378,6 +536,16 @@ void Ui::tickLocal(uint32_t now) {
         hub_ = Hub::Unpaired;
         if (onHub) onHub(false);
     }
+    if (requick_ && !down_ && showing(Over::Quick)) {
+        loadQuick();
+        settled_ = false;
+    }
+    if (view_==&power_ && powerUntil_ && int32_t(now-powerUntil_) >= 0 && !down_) closePower();
+    if ((plugged_ || low_) && screen_!=Screen::App && !down_) {
+        const bool low = !plugged_;
+        plugged_ = low_ = false;
+        showPower(low);
+    }
     for (auto app : {Timer, Pomodoro}) {
         auto &timer = app==Timer ? timer_ : pomodoro_;
         if (timer.running) {
@@ -386,6 +554,7 @@ void Ui::tickLocal(uint32_t now) {
                 timer.running = false;
                 if (app==Pomodoro) nextPhase(false);
                 timer.alarm = true;
+                use();
                 attend();
                 sound(Sound::Happy);
             }
@@ -653,6 +822,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
                 question = item.id;
                 break;
             }
+        if (!question.empty()) ui.use(); // it turns the screen on
         // A card with the same source and title replaces the one being read (it gets a
         // new id): follow it from its first page instead of closing the mailbox.
         S source, title;

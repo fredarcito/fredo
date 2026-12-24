@@ -198,11 +198,30 @@ The power chip (AXP2101) charges it by itself while the cable is in. `power.cpp`
 gentle for the small ones that fit (500 mAh): 200 mA, up to 4.1 V. The chip forgets this
 only when it is left without any power, so Fredo sets it each time he starts.
 
+Nobody uses him: the screen fades out after 30 seconds on the battery and 5 minutes on the
+cable (Ajustes, Energía), and the chip naps between looks at the buttons and the Wi-Fi. Either
+button wakes him, and so does a question from an agent; a card does not. On the battery, after
+15 minutes without the computer, he turns himself off. Two traps, both seen on the board:
+
+- Light sleep leaves its timer armed, and it would turn him on again seconds after turning
+  him off. `buttons::sleep` disables every wake-up source first.
+- The panel driver's own sleep loses the panel's memory. `screen::nap` only sends the plain
+  sleep command, and `screen::on` blackens the panel before showing it.
+
+Every 10 seconds the log says how warm the processor and the power chip are.
+
+### The gestures
+
+Swiping down on the face opens the panel: battery, sound, sleep, brightness and volume.
+In an app, a swipe along the bottom rim goes to the next one, and up from the rim lifts the
+app: a picture of it (`Ui::takePicture`, in PSRAM) shrinks under the finger and flies into its icon.
+Anywhere else, a sideways swipe only moves what the app shows.
+
 ### The maze
 
 A game only the board has: lean it and the ball rolls to Fredo. `maze.cpp` has the mazes, the
 ball and the painting; `motion.cpp` reads the motion sensor (QMI8658), which is on only while a
-game is played. How it is held when a game starts counts as flat. The level and the best times
+game is played. The ball follows real gravity, as on a tray: there is nothing to calibrate. The level and the best times
 stay in the board. The drawing is `design/fredo-laberinto.html`.
 
 ### How a frame is painted
