@@ -11,6 +11,8 @@ lv_display_t *start(fredo::Ui &ui);
 bool due(uint32_t &now);
 // Paints and sends ui.area(). Call it from the LVGL thread, after ui.update().
 void present();
+// Turns the panel off. Nothing may be painted after it.
+void off();
 // Since the last call: frames painted, scans they missed, how long they took to paint
 // and how much of the screen each one sent.
 struct Stats {

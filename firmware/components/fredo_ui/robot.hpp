@@ -25,6 +25,9 @@ class Robot {
     // The pet shows the mailbox badge outside its resting head (Robot::decorate).
     bool badgeOutside() const;
     const std::string &state() const { return status; }
+    // The person holds the button to talk: back to his face, listening, until they let go.
+    void listen(bool on);
+    bool listening() const { return hearing || status == "listening"; }
     // A tap on a button of a view (mode "view"): the host may act on it, such as
     // the Mac pet's "Responder" on an agent's answer. Index is the button's.
     using Tap = void (*)(const char *key, int index, void *context);
@@ -56,7 +59,7 @@ class Robot {
     int reminded = 0;
     void schedule(uint32_t now);
     float progress = -1;
-    bool waiting = false, screenCommand = false;
+    bool waiting = false, screenCommand = false, hearing = false;
     void home();
     bool display(const S &json, const S &emotion = "");
     bool openModule(int index);

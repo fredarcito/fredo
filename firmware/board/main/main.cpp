@@ -2,12 +2,15 @@
 // touch and LVGL, screen.cpp paints; this file only hosts the shared UI.
 #include "bsp/esp-bsp.h"
 #include "bsp/touch.h"
+#include "buttons.hpp"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_wifi.h"
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "hub.hpp"
+#include "microphone.hpp"
 #include "network.hpp"
 #include "robot.hpp"
 #include "screen.hpp"
@@ -25,6 +28,7 @@ static Ui ui;
 static fredo::Robot *robot;
 static nvs_handle_t settings;
 static bool unsaved, retuned;
+static bool talking, leaving;
 
 static void loadSettings() {
     esp_err_t err = nvs_flash_init();
@@ -75,7 +79,72 @@ static void saveSettings() {
     if (nvs_commit(settings) != ESP_OK) ESP_LOGW(TAG, "settings not saved");
 }
 
+static void tell(const char *title, const char *text, uint32_t now) {
+    robot->handle(std::string(R"({"type":"view","view":{"root":"all","elements":{)") +
+                      R"("all":{"type":"center","props":{},"children":["title","text"]},)" +
+                      R"("title":{"type":"title","props":{"text":")" + title + R"("},"children":[]},)" +
+                      R"("text":{"type":"text","props":{"text":")" + text + R"("},"children":[]}}}})", now);
+}
+
+static void stopTalking(bool keep) {
+    if (!talking) return;
+    talking = false;
+    closeMicrophone(keep);
+    robot->listen(false);
+}
+
+// The big button: Fredo listens while it is held, and the answer comes from the computer.
+static void talk(uint32_t now) {
+    constexpr uint32_t tap = 300, longest = 60000;
+    static uint32_t since;
+    static bool held = true; // the press that turned him on does not count
+    const bool down = buttons::big(), pressed = down && !held && !ui.connecting();
+    held = down;
+    if (!pressed && !talking) return;
+    if (!hub::linked()) {
+        stopTalking(false);
+        tell("No estoy conectado", "Abrí Fredo en tu computadora para poder hablarme.", now);
+    } else if (pressed) {
+        since = now;
+        talking = true;
+        openMicrophone();
+        robot->listen(true);
+    } else if (!down || now - since > longest) {
+        const bool said = now - since > tap;
+        stopTalking(said);
+        if (!said) tell("Mantenelo apretado", "Hablame con el botón apretado y soltalo al terminar.", now);
+    }
+}
+
+// The small button, held for a second: he falls asleep and everything goes off.
+static void turnOff(uint32_t now) {
+    constexpr uint32_t hold = 1000, asleep = 2400, dark = 3000;
+    static uint32_t since;
+    static bool ready; // the press that woke him does not count
+    static int brightness;
+    if (!leaving) {
+        const bool down = buttons::small();
+        ready = ready || !down;
+        if (!down || !ready) since = now;
+        if (now - since < hold) return;
+        leaving = true;
+        since = now;
+        brightness = ui.brightness;
+        stopTalking(false);
+        hub::online(false); // the computer sees him go
+        robot->handle(R"({"type":"face","emotion":"sleepy","ms":10000})", now);
+        ui.sound(fredo::Sound::Sleep);
+    }
+    const uint32_t t = now - since;
+    if (t > asleep) ui.brightness = brightness * int(dark - std::min(t, dark)) / int(dark - asleep);
+    if (t < dark) return;
+    screen::off();
+    esp_wifi_stop();
+    buttons::sleep();
+}
+
 static void touch(lv_event_t *event) {
+    if (leaving) return;
     lv_point_t p;
     lv_indev_get_point(lv_event_get_indev(event), &p);
     switch (lv_event_get_code(event)) {
@@ -136,6 +205,8 @@ static void frame(lv_timer_t *) {
 #ifdef FREDO_BENCH
     bench(now);
 #endif
+    turnOff(now);
+    if (!leaving) talk(now);
     for (int i = 0; i < 16; ++i) {
         const auto message = hub::poll();
         if (message.empty()) break;
@@ -177,8 +248,14 @@ extern "C" void app_main() {
     ui.device = true;
     loadSettings();
     startDisplay();
+    buttons::start();
+    ESP_ERROR_CHECK(bsp_audio_init(nullptr)); // the speaker and the microphones share it
     startSpeaker();
-    ui.onSound = say;
+    startMicrophone();
+    // He would hear himself.
+    ui.onSound = [](fredo::Sound sound) {
+        if (!talking) say(sound);
+    };
     ESP_ERROR_CHECK(bsp_display_lock(-1));
     ui.mount(nullptr, uint32_t(esp_timer_get_time() / 1000));
     robot = new fredo::Robot(ui, hub::send);

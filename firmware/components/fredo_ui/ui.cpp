@@ -320,7 +320,7 @@ float Ui::attentionBlink() const {
 // The eyes hold the look while the status lasts, then return to where they were,
 // unless something else moved them meanwhile. The mailbox's look wins while it runs.
 void Ui::applyThinking() {
-    const bool on = robot_ && robot_->status == "thinking";
+    const bool on = robot_ && robot_->status == "thinking" && !robot_->hearing;
     if (on && !thinking_) {
         thinkBackX_ = aimX_;
         thinkBackY_ = aimY_;
@@ -608,11 +608,12 @@ bool Ui::update(uint32_t now) {
         aimY_ = 0;
     }
     const auto elapsed = now - last_;
+    const bool listening = robot_ && robot_->listening();
     // A clip may already have ended while its eyes and lighting still return to neutral.
     const bool settling = previous_ != mood_ && now - started_ < 260;
     bool active = settling || (view_ && view_->scrolling()) || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
                   orbit_ != (screen_ == Screen::App ? 1 : 0) || std::abs(target_ - offset_) > .05f ||
-                  down_ || now - scrolled_ < 800 || now - paged_ < 1000 || micro_ != Micro::None || mood_ || attending_ || thinking_ || restingBlink() > 0 ||
+                  down_ || now - scrolled_ < 800 || now - paged_ < 1000 || micro_ != Micro::None || mood_ || attending_ || thinking_ || listening || restingBlink() > 0 ||
                   std::abs(gazeX_ - aimX_) + std::abs(gazeY_ - aimY_) > .02f;
     if (!dirty_ && elapsed < (active && !sleeping_ ? 16u : 33u))
         return false;
@@ -647,13 +648,13 @@ bool Ui::update(uint32_t now) {
     // plain face, at a random moment, never while something waits in the mailbox.
     if (!idleWait_) restAgain();
     // Away from the plain face, busy or with mail, it stays awake; else it dozes off.
-    const bool calm = screen_ == Screen::Face && !thinking_ && (!robot_ || robot_->inbox.empty());
+    const bool calm = screen_ == Screen::Face && !thinking_ && !listening && (!robot_ || robot_->inbox.empty());
     if (!calm) activity_ = now;
     if (calm && !mood_ && !sleeping_ && now - activity_ > idleMotion.sleepAfterMs) {
         play(int(Mood::sleepy));
         sound(Sound::Sleep);
     }
-    if (screen_ == Screen::Face && !mood_ && !sleeping_ && (!robot_ || robot_->inbox.empty()) &&
+    if (screen_ == Screen::Face && !mood_ && !sleeping_ && !listening && (!robot_ || robot_->inbox.empty()) &&
         now - idle_ > idleWait_) {
         int total = 0;
         for (int i = 0; i < idleMotion.count; i++)

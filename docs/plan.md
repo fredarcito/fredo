@@ -89,7 +89,8 @@ El panel "Ver más" (`View::expand`) lo usan el buzón, el anillo, la lista y el
   - Espacio: quedarían unos 18 MB libres en la flash (estimado, ver `docs/firmware-reuse.md`), unas 2,5 horas a 16 kbps (~3,5 h a 12 kbps, ~1,7 h a 24 kbps).
   - La flash es una espera, no un archivo: al terminar, el robot sube la grabación al hub y la borra.
   - Codificar ocupa casi un cuarto de un núcleo (Muse midió 4,7 ms por cada 20 ms en esta placa): medirlo junto al audio y la cara.
-- Energía: detectar la base de carga, apagar la pantalla de noche y despertar al levantarlo.
+- Hablarle a Fredo: con el botón grande apretado, y la respuesta en su pantalla ✓. Falta: la palabra de activación, que conteste con voz y levantarlo para hablar.
+- Energía: detectar la base de carga, apagar la pantalla de noche y despertar al levantarlo. El botón chico ya lo apaga y lo prende; falta medir cuánto gasta apagado.
 - Configurador de personaje y sitio web (Next.js).
 - `@fredo/react`.
 
@@ -122,7 +123,7 @@ El mismo hub con instalador, para personas que no son desarrolladoras.
 2. Ícono en la barra de menú (Mac) o en la bandeja del sistema (Windows); arranca con la compu.
 3. Configuración inicial: encuentra a Fredo por Bluetooth y le pasa el Wi-Fi.
 4. Un interruptor por cada agente instalado (Claude Desktop, ChatGPT, Cursor, Claude Code) que escribe su configuración. Revisar las extensiones de Claude Desktop que se instalan con un clic.
-5. Voz a texto local y gratis (por ejemplo, whisper.cpp). Notificaciones de la PC en Windows.
+5. Voz a texto local y gratis. En la Mac ya está: el modelo de Apple, que viene con macOS 26 (`packages/desktop/listen`). Para Windows, por ejemplo, whisper.cpp. Notificaciones de la PC en Windows.
 6. Sin robot, el simulador en una ventana. **Prototipo nativo en macOS** disponible con `npm run pet`. La mascota flotante adapta su cuerpo al contenido y comparte la UI C++/LVGL con el ESP32-S3. Para validar la pantalla circular se usa `npm run native`. Ya viaja por npm (`@usefredo/pet-darwin`, ver D1) y adentro de la app. Falta firmarla con Developer ID y notarizarla.
 
 **Estado (23 de diciembre de 2026):** en marcha, en `packages/desktop`. `npm run desktop` compila la app y la abre. Ya tiene el ícono en la barra, el hub adentro con su propio Node y la ventana con Robot, Mascota, Agentes, Buzón y General. En el Buzón también se responden las preguntas, con el texto completo. La primera vez (cuatro pasos) aparece si no hay un robot emparejado; `npm run desktop -- --welcome` la muestra de nuevo. El clic en el ícono de la barra abre el menú con la primera pregunta adentro.

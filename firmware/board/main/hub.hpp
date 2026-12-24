@@ -9,7 +9,12 @@ namespace hub {
 void start(fredo::Ui &ui);
 // From the network: there is Wi-Fi, or not any more.
 void online(bool on);
-// Both from the LVGL thread; neither waits. poll: the next message, or empty.
+// A hub is on the other end.
+bool linked();
+// None of these waits. poll: the next message, or empty.
 void send(const std::string &json);
 std::string poll();
+// What the person says, one Opus packet at a time. The message that ends it goes after all
+// of it.
+void hear(const void *packet, size_t bytes);
 }

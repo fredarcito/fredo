@@ -238,6 +238,7 @@ The Software is provided "as is", without warranty of any kind, express or impli
 `firmware/board` links these unmodified components, downloaded at build time
 (versions in `firmware/board/dependencies.lock`). Each keeps its license file.
 
+- Espressif's `esp_audio_codec` (Opus, on the board): Espressif Modified MIT, only for use with Espressif's chips. https://components.espressif.com/components/espressif/esp_audio_codec
 - ESP-IDF 6.0.3 and Espressif's components (`esp_lvgl_adapter`, `esp_lcd_co5300`, `esp_lcd_touch`, `esp_codec_dev` and others): Apache-2.0 for most of them. https://github.com/espressif/esp-idf
 - `78/esp-wifi-connect` 4.0.0: MIT. https://github.com/78/esp-wifi-connect
 - `espressif/esp_websocket_client` 1.9.0 and `espressif/mdns` 1.16.1: Apache-2.0. https://github.com/espressif/esp-protocols

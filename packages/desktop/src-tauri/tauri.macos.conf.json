@@ -1,4 +1,4 @@
 {
   "$schema": "../../../node_modules/@tauri-apps/cli/config.schema.json",
-  "bundle": { "resources": { "build/pet/": "pet/", "build/call/": "call/" } }
+  "bundle": { "resources": { "build/pet/": "pet/", "build/call/": "call/", "build/listen/": "listen/" } }
 }

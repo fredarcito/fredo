@@ -22,6 +22,9 @@ type State = 'ready' | 'login' | 'missing' | 'unknown';
 const isAgent = (x: unknown): x is Agent => x === 'claude' || x === 'codex';
 const names = { claude: 'Claude Code', codex: 'Codex' };
 
+/** Goes with a question that was spoken: the program that wrote it down mishears, above all English in another language. */
+const SPOKEN = '[Spoken, and written down by a program: words may be wrong, above all names and English terms, spelled as they sound ("pulol rico este" is "pull request"). Answer what they meant.]';
+
 /** How long an answer may take: Claude may use tools and connectors. */
 export const ANSWER_MS = 5 * 60_000;
 
@@ -74,6 +77,8 @@ async function codex(question: string): Promise<Answer> {
 const ANSWER_LINES = 8;
 const text = (value: string, expand = false) =>
   ({ type: 'text', props: expand ? { text: value, expand, lines: ANSWER_LINES } : { text: value } });
+/** What an answer looks like. `fallback`: its text alone, if the view does not fit the screen. */
+export type Card = ReturnType<typeof card> & { fallback?: ReturnType<typeof card> };
 const title = (value: string) => ({ type: 'title', props: { text: value } });
 function card(...nodes: {key?: string; type: string; props: object}[]) {
   const entries = nodes.map(({key, ...node}, i) => [key ?? 'n' + i, { ...node, children: [] }] as const);
@@ -81,6 +86,8 @@ function card(...nodes: {key?: string; type: string; props: object}[]) {
   const view = { root: 'root', elements: { root, ...Object.fromEntries(entries) } };
   return { type: 'view', view: MESSAGES.view.parse({ source: 'Fredo', view }).view };
 }
+
+export const notice = (heading: string, body: string): Card => card(title(heading), text(body));
 
 async function weather(city: string, country: string, lang: string, labels: string[]) {
   const place = await geocode(city, country, lang);
@@ -127,39 +134,45 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask) {
     const question: unknown = body?.question;
     if (typeof question !== 'string' || !question.trim() || question.length > 1000)
       return c.json({error:'invalid'},400);
+    return c.json(await answer(question.trim()));
+  });
+  /** The card with the answer. `spoken`: a program wrote down what they said to a robot. */
+  async function answer(question: string, spoken = false): Promise<Card> {
     const fallback = language(question);
     const local = (es: string, en: string, pt: string) => fallback === 'en' ? en : fallback === 'pt' ? pt : es;
-    if (busy) return c.json(card(title('Fredo'), text(local('Hay una pregunta en curso.', 'One question is in progress.', 'Há uma pergunta em andamento.'))));
+    if (busy) return notice('Fredo', local('Hay una pregunta en curso.', 'One question is in progress.', 'Há uma pergunta em andamento.'));
     busy = true;
     try {
       const state = await agents();
       const agent = state.selected;
-      if (!agent) return c.json(card(title(local('Elegí un agente','Choose an agent','Escolha um agente')), text(local('Clic derecho · Configuración · IA','Right click · Settings · AI','Clique direito · Configuração · IA'))));
-      if (state[agent] !== 'ready') return c.json(card(title(names[agent]), text(local('Revisá tu sesión o cambiá de agente.', 'Sign in or switch agents.', 'Entre ou mude de agente.'))));
-      const result = await ask(agent, question.trim());
-      const answer = result.text.trim();
-      const match = /^CLIMA\|([^|\n]{1,60})\|([A-Z]{2})$/iu.exec(answer);
-      if (!answer) throw Error('empty');
-      const a = decode(answer, fallback);
+      if (!agent) return notice(local('Elegí un agente','Choose an agent','Escolha um agente'), local('Clic derecho · Configuración · IA','Right click · Settings · AI','Clique direito · Configuração · IA'));
+      if (state[agent] !== 'ready') return notice(names[agent], local('Revisá tu sesión o cambiá de agente.', 'Sign in or switch agents.', 'Entre ou mude de agente.'));
+      const result = await ask(agent, spoken ? `${question}\n${SPOKEN}` : question);
+      const raw = result.text.trim();
+      const match = /^CLIMA\|([^|\n]{1,60})\|([A-Z]{2})$/iu.exec(raw);
+      if (!raw) throw Error('empty');
+      const a = decode(raw, fallback);
       const city = match?.[1]?.trim() || a.city;
       const country = match?.[2]?.toUpperCase() || a.country;
       if (city && /^[A-Z]{2}$/.test(country)) {
-        try { return c.json(await weather(city, country, a.lang, a.conditions)); }
-        catch { return c.json(card(title('Open-Meteo'), text(local('Clima no disponible.', 'Weather unavailable.', 'Clima indisponível.')))); }
+        try { return await weather(city, country, a.lang, a.conditions); }
+        catch { return notice('Open-Meteo', local('Clima no disponible.', 'Weather unavailable.', 'Clima indisponível.')); }
       }
-      const view = generated(a, agent === 'claude');
+      // By voice there is nothing to tap to go on: they talk again.
+      const talks = agent === 'claude' && !spoken;
+      const view = generated(a, talks);
       const full = (a.text || local('No pude mostrar la respuesta.', 'Could not display the answer.', 'Não consegui mostrar a resposta.'))
         .replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n');
       const body = text(full.length > 2000 ? full.slice(0,1999) + '…' : full, true);
       if (a.lang !== 'es') Object.assign(body.props, {moreLabel:a.more,backLabel:a.back});
       const replyButton = {key:REPLY_KEY, ...reply(a.label)};
-      const plain = agent === 'claude' ? card(title(names[agent]), body, replyButton) : card(title(names[agent]), body);
+      const plain = talks ? card(title(names[agent]), body, replyButton) : card(title(names[agent]), body);
       // The native renderer is authoritative for layout height and font metrics.
-      return c.json(view ? {type:'view',view,fallback:plain} : plain);
+      return view ? {type:'view',view,fallback:plain} : plain;
     } catch (e) {
       console.error('assistant:', (e as Error).message);
-      return c.json(card(title('Fredo'), text(local('El agente no respondió. Revisá tu sesión.', 'Agent unavailable. Check your login.', 'O agente não respondeu. Verifique a sessão.'))));
+      return notice('Fredo', local('El agente no respondió. Revisá tu sesión.', 'Agent unavailable. Check your login.', 'O agente não respondeu. Verifique a sessão.'));
     } finally { busy = false; }
-  });
-  return app;
+  }
+  return Object.assign(app, { answer });
 }

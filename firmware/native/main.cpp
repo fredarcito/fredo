@@ -209,6 +209,56 @@ static void showPage(int i) {
     check(live.load(gallery[live.page], ticks), "gallery JSON");
     ui.showView(live);
 }
+// The person talks to him while they hold the button.
+template <class Snapshot> static void testTalk(Snapshot snapshot) {
+    fredo::Robot robot(ui, [](const std::string &) {});
+    auto run = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot.update(ticks);
+            render(ticks + 17);
+        }
+    };
+    // The bars at both sides of his head.
+    auto bars = [] {
+        int lit = 0;
+        for (int side : {-1, 1})
+            for (int j = 0; j < 3; ++j) {
+                const int x = int((202 + side * (163 + 5 * j)) * fredo::k), y = int(202 * fredo::k);
+                lit += (fredo::unpack(panel[y * size + x]) >> 8 & 255) > 90;
+            }
+        return lit;
+    };
+    auto mood = [] { return std::string(Ui::expressionName(ui.expression())); };
+    check(robot.handle(R"({"type":"focus","seconds":60,"label":"Concentración"})", ticks), "a timer");
+    run(700);
+    check(ui.showingView() && !bars(), "a timer opens");
+    robot.listen(true);
+    run(700);
+    check(ui.screen() == Screen::Face && !ui.showingView() && bars() == 6, "he goes back to his face to listen");
+    snapshot("listening");
+    robot.handle(R"({"type":"status","state":"thinking"})", ticks);
+    run(Ui::sleepAfterMs() + Ui::idleMaxMs());
+    check(bars() == 6 && mood() == "neutral" && !ui.asleep(), "he pays attention, however long they talk");
+    robot.listen(false);
+    run(400);
+    check(!bars() && mood() == "curious", "then he thinks");
+    robot.handle(R"({"type":"status","state":"idle"})", ticks);
+    // An answer that does not fit the screen brings its text alone.
+    std::string tall = R"({"root":"r","elements":{"r":{"type":"stack","props":{},"children":["n0")", rest;
+    for (int i = 0; i < 16; ++i) {
+        const std::string name = "n" + std::to_string(i);
+        if (i) tall += ",\"" + name + "\"";
+        rest += ",\"" + name + R"(":{"type":"number","props":{"value":7},"children":[]})";
+    }
+    tall += "]}" + rest + "}}";
+    const std::string plain = R"({"root":"t","elements":{"t":{"type":"text","props":{"text":"Siete"},"children":[]}}})";
+    check(!robot.handle(R"({"type":"view","view":)" + tall + "}", ticks), "too tall");
+    check(robot.handle(R"({"type":"view","view":)" + tall + R"(,"fallback":)" + plain + "}", ticks), "its text fits");
+    run(700);
+    snapshot("answer");
+    robot.handle(R"({"type":"clear"})", ticks);
+    run(700);
+}
 static void test(bool capture, bool review, bool motion) {
     std::vector<double> draws;
     auto step = [&](int ms) {
@@ -780,6 +830,7 @@ static void test(bool capture, bool review, bool motion) {
     ui.action(Action::Back);
     step(600);
     testMicro(shot);
+    testTalk(shot);
     std::printf("PASS %zu gallery pages and interactive controls\n", std::size(gallery));
     std::sort(draws.begin(), draws.end());
     std::printf("PASS %d apps, %d motion clips, %zu frames, %d LVGL flushes\n"

@@ -422,6 +422,16 @@ void Robot::home() {
     ui.aimX_ = ui.aimY_ = 0;
     ui.play(0);
 }
+void Robot::listen(bool on) {
+    if (on == hearing) return;
+    hearing = on;
+    if (on) {
+        if (reading()) closeMail();
+        home();
+    }
+    ui.settled_ = false;
+    ui.dirty_ = true;
+}
 bool Robot::display(const S &spec, const S &emotion) {
     if (!content.load(spec.c_str(),ui.now_)) return false;
     content.collapse();
@@ -611,6 +621,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
     if (type == "view") {
         progress = float(number(d,"progress",-1));
         if (display(json(field(d,"view")),emotion(d))) return true;
+        if (field(d,"fallback").IsObject() && display(json(field(d,"fallback")),emotion(d))) return true;
         Page error;
         error.text("heading","title","Vista incompatible");
         error.text("hint","text","Reducí el contenido de esta pantalla.");
@@ -930,7 +941,7 @@ void Robot::decorate(Raster &r) {
         if (progress>0) r.arc(202,202,198,-1.95f,-1.95f+.76f*sat(progress),1.5f,0x71e2cf);
         }
     }
-    if (status=="listening") for (int side:{-1,1}) for(int j=0;j<3;j++) {
+    if (listening()) for (int side:{-1,1}) for(int j=0;j<3;j++) {
         float x=cx+side*((top?30:left?19:163)+j*(left?3:5));
         if (frame) x=cx+side*((top||left?38:49)+j*4);
         float h=(top||left?4:10)*(1+.58f*std::sin(9*t+j*1.7f));

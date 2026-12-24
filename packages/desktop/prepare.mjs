@@ -1,6 +1,6 @@
 // What the app carries inside: the official Node, pinned, and the same hub
-// that npm gets (packages/cli/dist); on a Mac, also the pet and what makes the calls. Tauri takes them
-// from src-tauri/build. The pet stays out of Contents/MacOS: there, macOS would
+// that npm gets (packages/cli/dist); on a Mac, also the pet, what makes the calls and what
+// turns the person's voice into text (listen/). Tauri takes them from src-tauri/build. The pet stays out of Contents/MacOS: there, macOS would
 // take it for the app itself.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -66,6 +66,10 @@ if (process.platform === 'darwin') {
   execFileSync('sh', [join(root, 'firmware/native/run.sh'), '--pack-pet'], { stdio: 'inherit' });
   await mkdir(join(build, 'pet'), { recursive: true });
   await cp(join(root, 'packages/pet-darwin/bin/fredo_pet'), join(build, 'pet/fredo_pet'));
+  await mkdir(join(build, 'listen'), { recursive: true });
+  // It takes macOS 26 to listen; on an older one it says so.
+  execFileSync('swiftc', ['-O', '-swift-version', '5', '-target', `${process.arch === 'arm64' ? 'arm64' : 'x86_64'}-apple-macos13.5`,
+    join(root, 'packages/desktop/listen/main.swift'), '-o', join(build, 'listen/fredo-listen')], { stdio: 'inherit' });
   await buildCaller();
 }
 

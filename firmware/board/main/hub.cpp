@@ -8,6 +8,9 @@
 #include "esp_transport_ssl.h"
 #include "esp_transport_ws.h"
 #include "esp_websocket_client.h"
+#include "freertos/idf_additions.h"
+#include "freertos/message_buffer.h"
+#include "lwip/sockets.h"
 #include "mdns.h"
 #include "nvs.h"
 #include <algorithm>
@@ -31,6 +34,7 @@ static std::string code; // being paired: what the person types there
 static bool pairingLink; // the open connection is a pairing's
 static std::string reply; // and this is what the hub said
 static std::deque<std::string> incoming, outgoing;
+static MessageBufferHandle_t speech; // on its way: up to 20 s of it, if the network stalls
 enum class Link { Closed, Opening, Open };
 static Link link_;
 
@@ -188,18 +192,22 @@ static bool session(const Address &at, const std::string &pairing) {
         pairingLink = pairs;
         reply.clear();
         outgoing.clear();
+        xMessageBufferReset(speech);
         if (!pairs) outgoing.push_back(R"({"type":"hello","protocol":1,"robot":{"kind":"device","name":"Fredo"}})");
     }
     bool opened = false;
     if (esp_websocket_client_start(client) == ESP_OK) {
         for (;;) {
+            EXT_RAM_BSS_ATTR static char piece[4096];
             std::string message, answer;
+            size_t heard = 0;
             Link now;
             {
                 std::lock_guard guard(lock);
                 now = wifi && code == pairing ? link_ : Link::Closed;
                 answer = reply;
-                if (now == Link::Open && !outgoing.empty()) {
+                if (now == Link::Open) heard = xMessageBufferReceive(speech, piece, sizeof piece, 0);
+                if (now == Link::Open && !heard && !outgoing.empty()) {
                     message = std::move(outgoing.front());
                     outgoing.pop_front();
                 }
@@ -213,12 +221,17 @@ static bool session(const Address &at, const std::string &pairing) {
             if (now == Link::Closed) break;
             if (now == Link::Open && !opened) {
                 opened = true;
+                // Everything here is small: nothing waits for the last thing to be acknowledged.
+                const int yes = 1;
+                setsockopt(esp_transport_get_socket(ssl), IPPROTO_TCP, TCP_NODELAY, &yes, sizeof yes);
                 if (!pairs) {
                     ESP_LOGI(TAG, "connected");
                     show(Ui::Hub::Connected);
                 }
             }
-            if (message.empty()) rest(1000);
+            if (heard) {
+                if (esp_websocket_client_send_bin(client, piece, heard, pdMS_TO_TICKS(5000)) < 0) break;
+            } else if (message.empty()) rest(1000);
             else if (esp_websocket_client_send_text(client, message.data(), message.size(), pdMS_TO_TICKS(5000)) < 0) break;
         }
     }
@@ -288,6 +301,20 @@ void hub::send(const std::string &json) {
     wake();
 }
 
+bool hub::linked() {
+    std::lock_guard guard(lock);
+    return link_ == Link::Open && !pairingLink;
+}
+
+void hub::hear(const void *packet, size_t bytes) {
+    {
+        std::lock_guard guard(lock);
+        if (link_ != Link::Open || pairingLink) return;
+        if (!xMessageBufferSend(speech, packet, bytes, 0)) ESP_LOGW(TAG, "too slow: some of the voice is lost");
+    }
+    wake();
+}
+
 std::string hub::poll() {
     std::lock_guard guard(lock);
     if (incoming.empty()) return {};
@@ -299,6 +326,8 @@ std::string hub::poll() {
 void hub::start(Ui &owner) {
     ui = &owner;
     load();
+    speech = xMessageBufferCreateWithCaps(64 * 1024, MALLOC_CAP_SPIRAM);
+    assert(speech);
     // In the LVGL thread.
     ui->onHub = [](bool pairing) {
         std::string next;

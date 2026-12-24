@@ -49,6 +49,16 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 0.5.3
+  espressif/esp_audio_codec:
+    component_hash: 97643cfbc71e68b2bbf6aeaf91d1a5e385ece2accf94660710584c985dd3e1fc
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.4'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 2.7.0
   espressif/esp_codec_dev:
     component_hash: df70f10af8d7b922add7b9d07372c9c97ab356e58d72b7a892050227c2d44348
     dependencies:
@@ -407,11 +417,12 @@ dependencies:
 direct_dependencies:
 - 78/esp-wifi-connect
 - espressif/cjson
+- espressif/esp_audio_codec
 - espressif/esp_websocket_client
 - espressif/mdns
 - idf
 - lvgl/lvgl
 - waveshare/esp32_s3_touch_amoled_1_75c
-manifest_hash: 75143626a7ec1a8cda37369ff6da7f470f35c6c4b8f6875f3c864398f5624081
+manifest_hash: d26855377bb4dfc0bd9b2c9a9782e774e79f86ad0ae49689c7cd9bad81a7da39
 target: esp32s3
 version: 3.0.0

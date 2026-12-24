@@ -267,6 +267,12 @@ void present() {
     ++frames;
 }
 
+void off() {
+    vTaskDelay(pdMS_TO_TICKS(50)); // the last strips
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_disp_on_off(panel, false));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_disp_sleep(panel, true));
+}
+
 Stats stats() {
     const float n = float(std::max(1, frames));
     const Stats all{frames, missed, painting / 1000.f / n, slowest / 1000.f, sentPixels.exchange(0) / n / (size * size)};

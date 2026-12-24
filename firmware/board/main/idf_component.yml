@@ -5,4 +5,5 @@ dependencies:
   espressif/esp_websocket_client: "1.9.0"
   espressif/mdns: "1.16.1"
   espressif/cjson: "1.7.19~2"
+  espressif/esp_audio_codec: "2.7.0"
   waveshare/esp32_s3_touch_amoled_1_75c: "3.0.1"

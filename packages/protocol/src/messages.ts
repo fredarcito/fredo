@@ -8,6 +8,13 @@ import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 1;
 
+/**
+ * EXPERIMENTAL. What the person says to a robot, as they say it, goes to the hub in binary
+ * messages: each one is an Opus packet, mono, with this many milliseconds. A `talk` event
+ * ends it.
+ */
+export const TALK_PACKET_MS = 60;
+
 export const DEFAULTS = {
   /** A thinking or listening status that nobody updates turns itself off after this (EXPERIMENTAL). */
   statusTimeoutMs: 600_000,
@@ -279,7 +286,11 @@ export const RobotCommand = z.discriminatedUnion('type', [
   FocusMessage.extend({ type: z.literal('focus'), ...envelope }),
   FaceMessage.extend({ type: z.literal('face'), ...envelope }),
   ClearMessage.extend({ type: z.literal('clear'), ...envelope }),
-  ViewMessage.extend({ type: z.literal('view'), ...envelope }),
+  ViewMessage.extend({
+    type: z.literal('view'),
+    ...envelope,
+    fallback: ViewMessage.shape.view.optional().describe('Shown instead if the view does not fit the screen.'),
+  }),
   z
     .object({ type: z.literal('status'), ...envelope, state: z.enum(STATUS_STATES) })
     .describe('EXPERIMENTAL. The combined status of every agent, sent on connect and whenever it changes. Not a screen message.'),
@@ -323,7 +334,10 @@ export const DismissEvent = z.object({ type: z.literal('dismiss'), id: text });
 /** The person marked (or unmarked) a source as "always first" in the mailbox. */
 export const PriorityEvent = z.object({ type: z.literal('priority'), source: z.string(), on: z.boolean() });
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent]);
+/** EXPERIMENTAL. The person finished talking: the hub answers. Or it was only a tap, and forgets it. */
+export const TalkEvent = z.object({ type: z.literal('talk'), state: z.enum(['end', 'cancel']) });
+
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────

@@ -172,6 +172,21 @@ The menu and the apps ran at 22 to 40 before. At rest, while nothing moves, the 
 asks for 30 on purpose. 70 KB of internal RAM and 5.7 MB of PSRAM stay free with the
 Wi-Fi on and the hub connected; 55 KB once Fredo has made a sound and opened an app.
 
+### The two buttons
+
+- **The big one, to talk.** Fredo listens while it is held (up to a minute) and thinks
+  once it is let go; the answer appears on his screen. `microphone.cpp` sends what one
+  microphone hears to the hub, as Opus packets of 60 ms, over the same encrypted link. The hub's
+  computer turns it into text and asks the person's agent. The microphones are off the
+  rest of the time, and the log only says how long and how loud it was.
+- **The small one (BOOT), to turn him off.** Held for a second, he falls asleep, the
+  screen goes off and the chip goes into deep sleep; pressing it again starts him from
+  the beginning. It is not a complete power cut: that button is wired to the ESP32, which
+  has to stay barely awake to notice it. While he is off, the board is not on USB either.
+
+The big button also belongs to the power chip. Fredo only lets it cut the power after ten
+seconds, for when he hangs, and never while someone talks (`buttons.cpp`).
+
 ### How a frame is painted
 
 The round UI has no canvas. A dry run of `Ui::paint` first works out what changed and

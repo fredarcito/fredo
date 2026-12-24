@@ -10,7 +10,8 @@ import {
 } from '@fredo/protocol';
 import { Hono, type Context } from 'hono';
 import type { WSEvents } from 'hono/ws';
-import { assistant } from './assistant.ts';
+import { assistant, type Card } from './assistant.ts';
+import { Talk, type Listener } from './talk.ts';
 import { Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './dispatcher.ts';
 import { ConflictError, Inbox } from './inbox.ts';
 import { cleanCode, Lan, LocalNetworkError, type LanOptions } from './lan.ts';
@@ -54,6 +55,8 @@ export interface HubOptions {
   appKey?: string;
   /** Calls the person when an agent waits too long (watch.ts). */
   watch?: WatchOptions;
+  /** What turns the person's voice into text (talk.ts). Default: the Mac app's program. */
+  listen?: () => Listener;
 }
 
 export interface RobotInfo {
@@ -104,6 +107,7 @@ export function createApp(
   localAssistant = false,
   liveBuild?: BuildView,
   appKey?: string,
+  listen?: () => Listener,
 ) {
   const app = new Hono();
   const live = liveBuild &&
@@ -120,7 +124,8 @@ export function createApp(
     await next();
   });
 
-  if (localAssistant) app.route('/assistant', assistant());
+  const agent = localAssistant ? assistant() : undefined;
+  if (agent) app.route('/assistant', agent);
   if (robotDir) {
     app.get('/robot', c => c.redirect('/robot/'));
     app.get('/robot/*', serveStatic({
@@ -249,18 +254,29 @@ export function createApp(
 
   /**
    * One robot's conversation, here or on the local network (lan.ts). One that
-   * cannot answer shows everything, but what the person does on it is ignored.
+   * cannot answer shows everything, but what the person does or says on it is ignored.
    */
   const robotSocket = (answers = true): WSEvents => {
     let link: RobotLink | null = null;
+    const voice = `talk:${++voices}`;
+    const talk = agent && answers ? new Talk({
+      answer: said => agent.answer(said.slice(0, 1000), true),
+      show: card => link?.send(answerCommand(card)),
+      status: state => status.set(voice, state),
+      ...(listen && { listen }),
+    }) : undefined;
     return {
       onOpen(_event, ws) {
         sockets.add(ws);
       },
       onMessage(event, ws) {
+        if (typeof event.data !== 'string') {
+          if (link) talk?.hear(new Uint8Array(event.data as ArrayBuffer));
+          return;
+        }
         let data: unknown;
         try {
-          data = JSON.parse(String(event.data));
+          data = JSON.parse(event.data);
         } catch {
           return;
         }
@@ -292,10 +308,14 @@ export function createApp(
           inbox.dismiss(msg.id);
         } else if (link && msg.type === 'priority') {
           inbox.setPriority(msg.source, msg.on);
+        } else if (link && msg.type === 'talk') {
+          if (msg.state === 'end') void talk?.end();
+          else talk?.cancel();
         }
       },
       onClose(_event, ws) {
         sockets.delete(ws);
+        talk?.cancel();
         if (!link) return;
         dispatcher.removeRobot(link);
         robots.delete(link);
@@ -316,6 +336,15 @@ export function createApp(
 
   return { app, injectWebSocket, closeSockets, live, robotSocket };
 }
+
+let voices = 0;
+let answerSeq = 0;
+const answerCommand = (card: Card): RobotCommand => ({
+  type: 'view',
+  id: `answer-${Date.now().toString(36)}-${++answerSeq}`,
+  view: card.view,
+  ...(card.fallback && { fallback: card.fallback.view }),
+});
 
 let inboxSeq = 0;
 const inboxCommand = (items: InboxItem[]): RobotCommand => ({
@@ -341,7 +370,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const host = opts.host ?? DEFAULT_HOST;
   const liveBuild = opts.live === true ? buildView : opts.live || undefined;
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
-    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST, liveBuild, opts.appKey);
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST, liveBuild, opts.appKey, opts.listen);
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey));
   const watch = new Watch(inbox, opts.watch);

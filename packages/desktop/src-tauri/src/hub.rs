@@ -105,6 +105,7 @@ impl Hub {
             // The hub leaves when this pipe closes, even if the app crashes.
             .env("FREDO_APP", "1")
             .env("FREDO_PJSUA", self.dir.with_file_name("call").join("pjsua"))
+            .env("FREDO_LISTEN", self.dir.with_file_name("listen").join("fredo-listen"))
             .env("PATH", shell::path())
             .stdin(Stdio::piped())
             .stdout(log.try_clone()?)

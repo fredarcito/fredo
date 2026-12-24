@@ -113,6 +113,8 @@ class Ui {
     // otherwise, the computer's name. onHub: open or drop a pairing.
     enum class Hub { Unpaired, Pairing, Connecting, Connected };
     void setHub(Hub state, const char *text = "");
+    // In the middle of getting connected: the screen shows the steps, or the pairing code.
+    bool connecting() const { return wifi_ == Wifi::Setup || hub_ == Hub::Pairing; }
     void (*onHub)(bool pairing) = nullptr;
     // true starts the setup; false leaves it.
     void (*onWifi)(bool setup) = nullptr;
