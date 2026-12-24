@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LiveModules } from '../src/live.ts';
 import { FileModuleStore } from '../src/modules.ts';
+import { priceView } from '../src/price.ts';
 import { startHub, type Hub } from '../src/server.ts';
 import { connectFakeRobot, waitFor, type FakeRobot } from '../src/testing.ts';
 import { weatherView } from '../src/weather.ts';
@@ -57,6 +58,21 @@ it('refreshes live modules, keeps the last good view when offline and leaves fix
   expect(changed).toHaveBeenCalledTimes(1);
   const views = Object.fromEntries((await store.list()).map(m => [m.name, titleOf(m.view)]));
   expect(views).toEqual({ Clima: '18°', Bitcoin: 'fixed' });
+});
+
+it('builds the price of a pair: now, the last 24 hours and the line between', async () => {
+  const hours = Array.from({ length: 300 }, (_, i) => [1e9 - i * 3600, 0, 0, 0, i === 0 ? 50_500 : i === 24 ? 50_000 : 40_000 + i, 1]);
+  const fetch = vi.fn(async () => Response.json(hours));
+  vi.stubGlobal('fetch', fetch);
+  const props = Object.values((await priceView('BTC-USD')).elements).map(e => e.props);
+  expect(String((fetch.mock.calls[0] as unknown[])[0])).toContain('/products/BTC-USD/candles');
+  expect(props).toContainEqual({ value: 50_500, decimals: 0, prefix: '$' });
+  expect(props).toContainEqual({ value: expect.closeTo(1, 5) });
+  const { points } = props.find(p => p?.points) as { points: number[] };
+  expect([points.length, points[0], points.at(-1)]).toEqual([25, 50_000, 50_500]);
+  expect(Object.values((await priceView('DOGE-EUR')).elements).map(e => e.props)).toContainEqual({ value: 50_500, decimals: 0, unit: 'EUR' });
+  fetch.mockResolvedValueOnce(new Response('', { status: 404 }));
+  await expect(priceView('NOPE-USD')).rejects.toThrow('404');
 });
 
 it('builds the weather view for the place of the IP address', async () => {

@@ -5,6 +5,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Module, ModuleSource } from '@fredo/protocol';
 import type { ModuleStore } from './modules.ts';
+import { priceView } from './price.ts';
 import { Usage } from './usage.ts';
 import { weatherView, type BuiltView } from './weather.ts';
 
@@ -14,7 +15,8 @@ const USAGE_EVERY_MS = 5 * 60 * 1000;
 
 export type BuildView = (source: ModuleSource) => Promise<BuiltView>;
 const usage = new Usage();
-export const buildView: BuildView = source => ('usage' in source ? usage.view() : weatherView(source.weather));
+export const buildView: BuildView = source =>
+  ('usage' in source ? usage.view() : 'price' in source ? priceView(source.price.pair) : weatherView(source.weather));
 
 /** Shown until the first refresh of a module saved with only a source. */
 export const pendingView = (name: string): BuiltView => ({

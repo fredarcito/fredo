@@ -164,6 +164,12 @@ export const ModuleSource = z
         .strict()
         .describe('What is left of this computer\'s Claude and Codex plans: the 5-hour window and the week. Suggested icon: "gauge".'),
     }).strict(),
+    z.object({
+      price: z
+        .object({ pair: z.string().regex(/^[A-Z0-9]{2,10}-[A-Z]{3,5}$/, 'a pair of Coinbase, e.g. "BTC-USD"').describe('e.g. "BTC-USD", "ETH-EUR".') })
+        .strict()
+        .describe('What a currency costs now and how it moved in 24 hours, from Coinbase. Suggested icon: "bitcoin".'),
+    }).strict(),
   ])
   .describe('EXPERIMENTAL. Live data: the hub rebuilds the view every 15 minutes.');
 export type ModuleSource = z.output<typeof ModuleSource>;

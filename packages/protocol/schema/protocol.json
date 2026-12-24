@@ -909,6 +909,30 @@
                           "usage"
                         ],
                         "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "price": {
+                            "type": "object",
+                            "properties": {
+                              "pair": {
+                                "type": "string",
+                                "pattern": "^[A-Z0-9]{2,10}-[A-Z]{3,5}$",
+                                "description": "e.g. \"BTC-USD\", \"ETH-EUR\"."
+                              }
+                            },
+                            "required": [
+                              "pair"
+                            ],
+                            "additionalProperties": false,
+                            "description": "What a currency costs now and how it moved in 24 hours, from Coinbase. Suggested icon: \"bitcoin\"."
+                          }
+                        },
+                        "required": [
+                          "price"
+                        ],
+                        "additionalProperties": false
                       }
                     ],
                     "description": "EXPERIMENTAL. Live data: the hub rebuilds the view every 15 minutes."
@@ -1369,6 +1393,30 @@
     "Module": {
       "type": "object",
       "properties": {
+            },
+            {
+              "type": "object",
+              "properties": {
+                "price": {
+                  "type": "object",
+                  "properties": {
+                    "pair": {
+                      "type": "string",
+                      "pattern": "^[A-Z0-9]{2,10}-[A-Z]{3,5}$",
+                      "description": "e.g. \"BTC-USD\", \"ETH-EUR\"."
+                    }
+                  },
+                  "required": [
+                    "pair"
+                  ],
+                  "additionalProperties": false,
+                  "description": "What a currency costs now and how it moved in 24 hours, from Coinbase. Suggested icon: \"bitcoin\"."
+                }
+              },
+              "required": [
+                "price"
+              ],
+              "additionalProperties": false
         "id": {
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9-]{0,47}$",
@@ -1508,6 +1556,30 @@
           "type": "string"
         }
       },
+            },
+            {
+              "type": "object",
+              "properties": {
+                "price": {
+                  "type": "object",
+                  "properties": {
+                    "pair": {
+                      "type": "string",
+                      "pattern": "^[A-Z0-9]{2,10}-[A-Z]{3,5}$",
+                      "description": "e.g. \"BTC-USD\", \"ETH-EUR\"."
+                    }
+                  },
+                  "required": [
+                    "pair"
+                  ],
+                  "additionalProperties": false,
+                  "description": "What a currency costs now and how it moved in 24 hours, from Coinbase. Suggested icon: \"bitcoin\"."
+                }
+              },
+              "required": [
+                "price"
+              ],
+              "additionalProperties": false
       "required": [
         "id",
         "name",
@@ -1664,6 +1736,30 @@
                 "type": "string"
               }
             },
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "price": {
+                        "type": "object",
+                        "properties": {
+                          "pair": {
+                            "type": "string",
+                            "pattern": "^[A-Z0-9]{2,10}-[A-Z]{3,5}$",
+                            "description": "e.g. \"BTC-USD\", \"ETH-EUR\"."
+                          }
+                        },
+                        "required": [
+                          "pair"
+                        ],
+                        "additionalProperties": false,
+                        "description": "What a currency costs now and how it moved in 24 hours, from Coinbase. Suggested icon: \"bitcoin\"."
+                      }
+                    },
+                    "required": [
+                      "price"
+                    ],
+                    "additionalProperties": false
             "required": [
               "id",
               "name",

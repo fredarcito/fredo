@@ -10,9 +10,9 @@ export interface BuiltView {
   elements: Record<string, Node & { children: string[] }>;
 }
 
-const get = async (url: string) => {
+export const get = async (url: string) => {
   const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-  if (!res.ok) throw Error('weather');
+  if (!res.ok) throw Error(`${new URL(url).host}: ${res.status}`);
   return res.json();
 };
 
