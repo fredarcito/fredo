@@ -917,7 +917,7 @@ template <class Snapshot> static void testOrbit(Snapshot snapshot) {
                     lean(.3f, to, 1600);
                     again += o.lane() != 1;
                 } else {
-                    lean(-.15f, to, 120);
+                    lean(-.1f, to, 120);
                     lean(0, 0, 300);
                     rebound += o.lane() != 1;
                     lean(-.3f, o.angle() + .2f, 200);
@@ -927,6 +927,56 @@ template <class Snapshot> static void testOrbit(Snapshot snapshot) {
         }
         std::printf("ORBIT: of 12, %d change again while held, %d with the rebound, %d come back when asked\n", again, rebound, back);
         check(!again && !rebound && back == 12, "one gesture, one change");
+    }
+    {
+        // A real hand: it never comes back to exactly level, goes past it, trembles, and leans
+        // only more or less towards the ship. Every gesture counts, and nothing else does.
+        int missed = 0, unasked = 0, gestures = 0;
+        uint32_t dice = 99;
+        auto any = [&](float from, float to) {
+            dice ^= dice << 13, dice ^= dice >> 17, dice ^= dice << 5;
+            return from + (to - from) * float(dice >> 8) / float(1 << 24);
+        };
+        for (int person = 0; person < 200; ++person) {
+            fredo::Tilt tilt;
+            const float turning = any(1.35f, 2.5f), posture = any(0, 1.2f);
+            float x = 0, y = 0, angle = any(0, 6.28f);
+            int lane = 0;
+            tilt.learn(true);
+            // Moves the hand there in `time` seconds. How many times the orbit changed.
+            auto move = [&](float toX, float toY, float time) {
+                const float fromX = x, fromY = y;
+                int changes = 0;
+                const int steps = int(time * 120);
+                for (int i = 1; i <= steps; ++i) {
+                    x = fromX + (toX - fromX) * i / steps, y = fromY + (toY - fromY) * i / steps;
+                    if (i % 2) { // the sensor is read once a frame
+                        const float right = x + any(-.015f, .015f), a = posture + y + any(-.015f, .015f);
+                        tilt.feel(std::sin(right), std::cos(right) * std::sin(a), std::cos(right) * std::cos(a));
+                    }
+                    tilt.advance(1 / 120.f);
+                    angle += turning / 120;
+                    if (const int to = tilt.gesture(angle, 1 / 120.f); to && (to > 0) != lane) lane = to > 0, ++changes;
+                }
+                return changes;
+            };
+            move(0, 0, 1.8f);
+            tilt.learn(false);
+            for (int i = 0; i < 20; ++i, ++gestures) {
+                const int want = !lane;
+                const float size = any(.2f, .4f), in = any(.08f, .7f), hold = any(.1f, .9f);
+                const float to = angle + turning * in * .5f + any(-.6f, .6f) + (want ? 0 : 3.14159f);
+                int changes = move(size * std::cos(to), size * std::sin(to), in) + move(x, y, .1f);
+                if (lane != want) ++missed;
+                changes = move(x, y, hold);
+                // Back, a little past, and to rest somewhere near level.
+                changes += move(-.25f * size * std::cos(to), -.25f * size * std::sin(to), any(.1f, .25f));
+                changes += move(any(-.06f, .06f), any(-.06f, .06f), .15f) + move(x, y, any(.15f, .7f));
+                unasked += changes > 0;
+            }
+        }
+        std::printf("ORBIT: of %d gestures of a clumsy hand, %d missed and %d changed twice\n", gestures, missed, unasked);
+        check(missed * 100 < gestures * 2 && unasked * 100 < gestures * 2, "a real hand is understood");
     }
     {
         // Fair: whoever looks ahead lasts. And it always ends.

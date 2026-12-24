@@ -253,8 +253,9 @@ dodge meteors, and picks up crystals for its energy. The drawing is `design/fred
 
 - **Leaning** changes the orbit: lower the ship's side of the screen and it falls outwards, raise it
   and it goes in. How the board is held is learned during the "3, 2, 1", also after a pause. Under
-  about 6 degrees nothing happens, and level it stays where it is. Each lean changes it once
-  (`Tilt::gesture`): the ship turns, so a lean that is held would soon mean the opposite.
+  about 4 degrees nothing happens, and level it stays where it is. Only a lean that is moving counts
+  (`Tilt::gesture`): the ship turns, so one that is held would soon mean the opposite. Its numbers
+  come from a simulated clumsy hand, in `testOrbit`.
 - **A tap** is a boost: 0.9 s, faster and through the meteors, for 20 of the 100 of energy.
 - **Control: tocar**, on the first page, is the mode without the sensor: a tap changes the orbit and
   one on the planet boosts. Without readings from the sensor the game works this way by itself.

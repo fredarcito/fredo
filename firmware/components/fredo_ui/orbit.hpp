@@ -11,14 +11,15 @@ struct Raster;
 // How the board leans, compared with how it was held at the start.
 class Tilt {
   public:
-    static constexpr float dead = .10f; // about 6 degrees: under this it is still
-    static constexpr float level = .05f, firm = .20f; // back to level; a lean right after another
+    static constexpr float dead = .07f; // about 4 degrees: under this it is still
+    static constexpr float firm = .13f;   // what it takes to go straight to the other side
+    static constexpr float fresh = .03f;  // how much it has to be moving
     // Where gravity points, in the screen's axes: right, down and into it. Any length.
     void feel(float x, float y, float z);
     void learn(bool on) { learning_ = on; }
     void advance(float dt);
-    // The lean seen from the ship: 1 outwards, -1 inwards, once for each gesture. The next one
-    // waits until the board is level again or leans the other way.
+    // The lean seen from the ship: 1 outwards, -1 inwards, only while the hand moves that
+    // way: the ship turns, and a lean that is held would soon mean the opposite.
     int gesture(float angle, float dt);
     void forget() { *this = Tilt{}; }
     bool sensed() const { return sensed_; }
@@ -28,8 +29,8 @@ class Tilt {
   private:
     struct Vector { float x = 0, y = 0, z = 1; };
     Vector raw_, now_, level_;
-    bool sensed_ = false, learning_ = false, fresh_ = true, held_ = false;
-    float heldX_ = 0, heldY_ = 0, calm_ = 1; // where the gesture went, and the time since it ended
+    bool sensed_ = false, learning_ = false, fresh_ = true;
+    float wasX_ = 0, wasY_ = 0, goneX_ = 0, goneY_ = 0, calm_ = 1; // the last gesture, and the time since it ended
 };
 
 class Orbit {

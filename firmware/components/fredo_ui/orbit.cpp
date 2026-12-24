@@ -33,17 +33,18 @@ float Tilt::right() const { return now_.x - level_.x; }
 float Tilt::down() const { return level_.z * now_.y - level_.y * now_.z; }
 
 int Tilt::gesture(float angle, float dt) {
-    const float x = right(), y = down(), out = x * std::cos(angle) + y * std::sin(angle);
-    calm_ += dt;
-    if (held_) {
-        if (x * heldX_ + y * heldY_ > level) return 0;
-        held_ = false;
-        calm_ = 0;
-    }
+    const float x = right(), y = down(), c = std::cos(angle), s = std::sin(angle);
+    // Where it was a moment ago: what is not moving asks for nothing.
+    const float t = 1 - std::exp(-dt / .15f);
+    wasX_ += (x - wasX_) * t, wasY_ += (y - wasY_) * t;
+    const float out = x * c + y * s, going = (x - wasX_) * c + (y - wasY_) * s;
+    const float along = x * goneX_ + y * goneY_; // still in the last gesture?
+    calm_ = along > dead ? 0 : calm_ + dt;
     // Coming back, a hand goes a little past level.
-    if (std::abs(out) <= (calm_ < .35f ? firm : dead)) return 0;
+    const float enough = calm_ < .4f && along < 0 ? firm : dead;
+    if (std::abs(out) <= enough || going * out <= 0 || std::abs(going) <= fresh) return 0;
     const float length = std::hypot(x, y);
-    held_ = true, heldX_ = x / length, heldY_ = y / length;
+    goneX_ = x / length, goneY_ = y / length;
     return out > 0 ? 1 : -1;
 }
 
