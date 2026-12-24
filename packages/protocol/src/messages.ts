@@ -306,11 +306,18 @@ export const RobotCommand = z.discriminatedUnion('type', [
   z
     .object({ type: z.literal('inbox'), ...envelope, items: z.array(InboxItem) })
     .describe('The mailbox, in order (questions first, then "always first" sources, then the newest), sent on connect and whenever it changes. Not a screen message.'),
+  z
+    .object({
+      type: z.literal('assistants'), ...envelope,
+      assistants: z.array(z.object({ id: text, name: text, model: text.optional() })),
+      selected: text.nullable(),
+    })
+    .describe('EXPERIMENTAL. Who can answer what the person says, by the name they gave each one and the name of its model (if known yet), and who does now. Sent on connect and whenever it changes. Not a screen message.'),
 ]);
 export type RobotCommand = z.output<typeof RobotCommand>;
 export type RobotCommandOf<T extends MessageType> = Extract<RobotCommand, { type: T }>;
-/** Commands that change the screen (everything but the `modules`, `status` and `inbox` syncs). */
-export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' }>;
+/** Commands that change the screen (everything but the `modules`, `status`, `inbox` and `assistants` syncs). */
+export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' }>;
 
 // ── Robot → hub ───────────────────────────────────────────────────────────────
 
@@ -343,7 +350,10 @@ export const PriorityEvent = z.object({ type: z.literal('priority'), source: z.s
 /** EXPERIMENTAL. The person finished talking: the hub answers. Or it was only a tap, and forgets it. */
 export const TalkEvent = z.object({ type: z.literal('talk'), state: z.enum(['end', 'cancel']) });
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent]);
+/** EXPERIMENTAL. The person chose on the robot who answers what they say. */
+export const AssistantEvent = z.object({ type: z.literal('assistant'), id: text });
+
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────

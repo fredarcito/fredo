@@ -161,6 +161,7 @@ export async function start(env: Env & { simulator?: boolean; browser?: boolean 
       modules: new FileModuleStore(),
       inboxFile: join(fredoHome(), 'inbox.json'),
       live: true,
+      assistant: true,
       lan: { file: join(fredoHome(), 'robots.json') },
     });
     close = () => hub.close();

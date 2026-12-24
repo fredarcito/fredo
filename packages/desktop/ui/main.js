@@ -29,6 +29,14 @@ const s = {
   version: '', login: false, dragging: false,
   /** What `fredo agents` says; null until it does. */
   agents: null, changing: '',
+  /** The part of "Agentes" in sight. */
+  part: 'notices',
+  /** Who can answer when the person talks to Fredo; null until the hub tells. */
+  who: null,
+  /** What each program offers, and the model the person uses there (keyOf). */
+  models: {},
+  /** The one being added; `typed`: its name is the person's, not a suggestion. */
+  adding: null,
   /** The first run: its step (null: not in it) and what is chosen in it. */
   step: null, pick: { claude: true, codex: true, hermes: true, openclaw: true }, startAtLogin: true,
   /** Cards opened with "Ver más". */
@@ -85,11 +93,13 @@ const TABS = {
       ] : [])),
     ];
   },
-  agents: () => [
+  agents: () => s.adding ? adding() : [
     h('h2', {}, 'Agentes'),
-    h('p', { class: 'sub' }, 'Los que actives le mandan a Fredo sus avisos y sus permisos.'),
+    h('div', { class: 'tabs', role: 'tablist' }, Object.entries(PARTS).map(([part, name]) =>
+      h('button', { type: 'button', role: 'tab', 'data-key': `part ${part}`, 'aria-selected': String(s.part === part), onclick: () => set({ part, msg: '', bad: false }) }, name))),
+    h('p', { class: 'sub' }, s.part === 'talk' ? 'Cuando le hablás a Fredo, te contesta el que elijas acá.' : 'Los que actives le mandan a Fredo sus avisos y sus permisos.'),
     s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
-    h('div', { class: 'rows' }, Object.keys(AGENTS).map(agentRow)),
+    ...(s.part === 'talk' ? talking() : [h('div', { class: 'rows' }, Object.keys(AGENTS).map(agentRow))]),
   ],
   inbox() {
     const { items } = s.view;
@@ -198,6 +208,113 @@ async function connect(agent) {
   }
 }
 
+// ── Who answers ──────────────────────────────────────────────────────────────
+const PARTS = { notices: 'Avisos y permisos', talk: 'Quién contesta' };
+const MOST = 12;
+const keyOf = ({ agent, profile }) => `${agent} ${profile ?? ''}`;
+
+function talking() {
+  if (!s.who) return [h('p', { class: 'msg' }, 'Buscando…')];
+  const { assistants, selected } = s.who;
+  return [
+    h('div', { class: 'rows', role: 'radiogroup', 'aria-label': PARTS.talk }, assistants.map(a => {
+      const program = AGENTS[a.agent].name, id = `who-${a.id}`, chosen = a.id === selected;
+      const off = a.state === 'missing' ? `${program} no está instalado` : a.state === 'login' && `Falta iniciar sesión en ${program}`;
+      return h('div', { class: 'row' },
+        h('input', { type: 'radio', name: 'who', id, 'data-key': `pick ${a.id}`, checked: chosen, disabled: !!off && !chosen, onchange: () => saveWho({ selected: a.id }) }),
+        h('div', {}, h('h3', {}, h('label', { for: id }, a.name)),
+          (off || a.name !== program) && h('p', { class: off && 'bad' }, off || [program, a.profile].filter(Boolean).join(' · '))),
+        // The first three come by themselves.
+        a.id !== a.agent && !chosen && link(`drop ${a.id}`, 'Quitar', () => saveWho({ assistants: assistants.filter(x => x !== a) })),
+        !off && modelMenu(`model ${a.id}`, a, model => remodel(a, model)));
+    })),
+    assistants.length < MOST && h('div', { class: 'actions' }, btn('add', 'Agregar otro', () => program(s.who.programs.find(p => p.state === 'ready')))),
+  ];
+}
+const nameOf = ({ agent, profile }, id) => s.models[keyOf({ agent, profile })]?.models.find(m => m.id === id)?.name ?? (agent === 'hermes' ? id.slice(id.indexOf(':') + 1) : id);
+/** The first one is whatever the person uses in that program, and changes with it. */
+function modelMenu(key, one, pick) {
+  const got = s.models[keyOf(one)], { name } = AGENTS[one.agent];
+  const option = (id, text) => h('option', { value: id, selected: id === (one.model ?? '') }, text);
+  return h('select', { class: 'text', 'data-key': key, 'aria-label': `Modelo de ${one.name}`, onpointerdown: () => { s.dragging = true; }, onchange: e => pick(e.target.value || undefined) },
+    option('', !got ? 'Buscando el modelo…' : got.current ? `${nameOf(one, got.current)} (el de ${name})` : `El de ${name}`),
+    one.model && !got?.models.some(m => m.id === one.model) && option(one.model, nameOf(one, one.model)),
+    ...[...new Set(got?.models.map(m => m.group))].flatMap(group => {
+      const some = got.models.filter(m => m.group === group).map(m => option(m.id, m.name));
+      return group ? h('optgroup', { label: group }, some) : some;
+    }));
+}
+
+/** Asks each program for its models; Hermes takes a few seconds. */
+const learn = programs => Promise.all(programs.map(async ({ agent, profile }) => {
+  s.models[keyOf({ agent, profile })] = await invoke('models', { agent, profile: profile ?? null }).catch(() => ({ models: [] }));
+  while (s.dragging) await new Promise(r => setTimeout(r, 100)); // a menu is open
+  if (s.tab === 'agents') draw();
+}));
+async function who() {
+  try {
+    set({ who: await invoke('assistants', { change: null }) });
+    await learn([...new Map(s.who.assistants.filter(a => a.state !== 'missing' && a.state !== 'login').map(a => [keyOf(a), a])).values()]);
+  } catch { /* the rest of the tab still works */ }
+}
+let saves = 0;
+async function saveWho(change) {
+  const { who, adding } = s, save = ++saves;
+  set({ who: { ...who, ...change }, adding: null, msg: '', bad: false });
+  try {
+    const now = await invoke('assistants', { change });
+    if (save === saves) set({ who: now });
+  } catch (err) {
+    set({ who, adding, msg: explain(err), bad: true });
+  }
+}
+
+/** Another model for one of the list. Its name goes along if it was the model's. */
+function remodel(a, model) {
+  const program = s.who.programs.find(p => keyOf(p) === keyOf(a))?.name;
+  const called = id => suggest({ ...a, program, model: id }, id && nameOf(a, id));
+  const name = a.id !== a.agent && a.name === called(a.model) ? called(model) : a.name;
+  return saveWho({ assistants: s.who.assistants.map(x => (x === a ? { ...a, model, name } : x)) });
+}
+
+/** Starts adding one, or changes its program. */
+function program(chosen) {
+  if (!chosen) return set({ msg: 'Primero instalá Claude Code, Codex o Hermes e iniciá sesión.', bad: true });
+  const { agent, profile, name } = chosen;
+  set({ adding: { agent, profile, name, program: name, typed: false }, msg: '', bad: false });
+  if (!s.models[keyOf(chosen)]) void learn([chosen]);
+}
+/** "Claude Opus" for one that is always the newest; the others keep their number. */
+function suggest({ agent, program, model }, name) {
+  if (!model) return program;
+  return (agent !== 'claude' ? name : `Claude ${/\d/.test(model) ? name : name.split(' ')[0]}`).slice(0, 24);
+}
+function adding() {
+  const now = s.adding;
+  const add = () => {
+    const name = now.name.trim();
+    if (!name) return set({ msg: 'Escribí un nombre.', bad: true });
+    const { agent, profile, model } = now;
+    return saveWho({ assistants: [...s.who.assistants, { id: Date.now().toString(36), name, agent, profile, model, state: 'ready' }] });
+  };
+  return [
+    h('h2', {}, 'Agregar otro'),
+    h('p', { class: 'sub' }, 'Para tener a mano otro modelo u otra cuenta, y cambiar desde el robot.'),
+    s.msg && h('p', { class: 'msg bad', role: 'status' }, s.msg),
+    h('div', { class: 'rows' },
+      row('Programa', '', h('select', { class: 'text', 'data-key': 'program', 'aria-label': 'Programa', onpointerdown: () => { s.dragging = true; }, onchange: e => program(s.who.programs.find(p => p.name === e.target.value)) },
+        s.who.programs.filter(p => p.state === 'ready').map(p => h('option', { value: p.name, selected: p.name === now.program }, p.name)))),
+      row('Modelo', '', modelMenu('model', now, model => {
+        now.model = model;
+        if (!now.typed) now.name = suggest(now, model && nameOf(now, model));
+        draw();
+      })),
+      row('Nombre', '', h('input', { class: 'text', 'data-key': 'name', 'aria-label': 'Nombre', maxlength: 24, autocomplete: 'off', spellcheck: 'false', value: now.name,
+        oninput: e => { Object.assign(now, { name: e.target.value, typed: true }); } }))),
+    h('div', { class: 'actions' }, btn('save', 'Agregar', add, { class: 'btn main' }), btn('cancel', 'Cancelar', () => set({ adding: null, msg: '', bad: false }))),
+  ];
+}
+
 const petRow = () => row('Mostrar la mascota', 'El mismo Fredo, flotando en tu pantalla.',
   flip('pet', 'Mostrar la mascota', s.view.pet.shown, () => act('show_pet', { on: !s.view.pet.shown })));
 
@@ -216,6 +333,8 @@ function slider(key, title, min, max, step, value, words, send) {
 const letGo = () => { s.dragging = false; };
 addEventListener('pointerup', letGo);
 addEventListener('pointercancel', letGo);
+// A menu that closed without a choice.
+addEventListener('pointermove', e => { if (!e.buttons) letGo(); });
 
 const codeForm = () => [
   h('p', { class: 'path' }, 'En el robot: ', h('b', {}, 'Configuración'), ' › ', h('b', {}, 'Conexión'), ' › ', h('b', {}, 'Computadora'), ' › ', h('b', {}, 'Emparejar')),
@@ -345,10 +464,10 @@ function set(changes) {
 }
 function open(tab) {
   attempt++;
-  set({ tab, pairing: false, busy: false, code: '', msg: '', bad: false, sent: false });
+  set({ tab, pairing: false, adding: null, busy: false, code: '', msg: '', bad: false, sent: false });
   document.getElementById('view').scrollTop = 0;
   if (tab === 'general') void prefs();
-  if (tab === 'agents') void agents();
+  if (tab === 'agents') void Promise.all([agents(), who()]);
 }
 
 const explain = err => FAILED[err] ?? 'No se pudo. Probá de nuevo.';

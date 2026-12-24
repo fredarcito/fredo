@@ -239,8 +239,7 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
                          : (covered || self->ui->screen()!=fredo::Ui::Screen::Face)) return;
             NSString *claude = output[@"claude"] ?: @"failed";
             NSString *codex = output[@"codex"] ?: @"failed";
-            if (!applying && output) self->agents = output;
-            if (applying) [self reloadAgents];
+            [self reloadAgents];
             if (!fredo::Robot::onboarding(self->welcome,claude.UTF8String,codex.UTF8String,applying)) return;
             if (!covered) self->ui->showView(self->welcome);
             BOOL ok = applying && ![claude isEqual:@"failed"] && ![codex isEqual:@"failed"];
@@ -281,7 +280,7 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     });
 }
 - (void)chooseAgent:(NSMenuItem *)item {
-    [self refreshAgents:@{@"favorite": item.representedObject}];
+    [self refreshAgents:@{@"selected": item.representedObject}];
 }
 - (void)hideField {
     [field removeFromSuperview];
@@ -534,20 +533,20 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
                @selector(setRestOpacity:), value, opacity);
     if (ui->agentSetup)
         [settings addItemWithTitle:@"Conectar agentes…" action:@selector(connectAgents) keyEquivalent:@""].target = self;
-    [settings addItemWithTitle:@"Inteligencia artificial" action:nullptr keyEquivalent:@""].submenu = [self agentMenu];
+    [settings addItemWithTitle:@"Quién contesta" action:nullptr keyEquivalent:@""].submenu = [self agentMenu];
     return settings;
 }
 - (NSMenu *)agentMenu {
-    NSMenu *ia = [[NSMenu alloc] initWithTitle:@"Inteligencia artificial"];
-    for (NSString *key in @[@"claude", @"codex"]) {
-        NSString *name = [key isEqual:@"claude"] ? @"Claude Code" : @"Codex";
-        NSString *state = agents[key];
+    NSMenu *ia = [[NSMenu alloc] initWithTitle:@"Quién contesta"];
+    for (NSDictionary *one in agents[@"assistants"]) {
+        NSString *state = one[@"state"];
         NSString *hint = [state isEqual:@"ready"] ? @"" : [state isEqual:@"login"] ? @" · Iniciá sesión" :
             [state isEqual:@"missing"] ? @" · Sin instalar" : @" · Sin verificar";
-        auto item = [ia addItemWithTitle:[name stringByAppendingString:hint] action:@selector(chooseAgent:) keyEquivalent:@""];
+        NSString *model = one[@"using"] ? [@" · " stringByAppendingString:one[@"using"]] : @"";
+        auto item = [ia addItemWithTitle:[NSString stringWithFormat:@"%@%@%@", one[@"name"], model, hint] action:@selector(chooseAgent:) keyEquivalent:@""];
         item.target = self;
-        item.representedObject = key;
-        item.state = [agents[@"selected"] isEqual:key] ? NSControlStateValueOn : NSControlStateValueOff;
+        item.representedObject = one[@"id"];
+        item.state = [agents[@"selected"] isEqual:one[@"id"]] ? NSControlStateValueOn : NSControlStateValueOff;
     }
     [ia addItem:NSMenuItem.separatorItem];
     [ia addItemWithTitle:@"Actualizar" action:@selector(reloadAgents) keyEquivalent:@""].target = self;

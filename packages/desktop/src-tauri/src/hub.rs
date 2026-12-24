@@ -20,6 +20,8 @@ const RETRY: Duration = Duration::from_secs(10);
 /// For what the hub answers right away.
 const QUICK: Duration = Duration::from_secs(2);
 /// The hub waits 120 s for the robot.
+/// Hermes takes a few seconds to list its models.
+const ASK_TIMEOUT: Duration = Duration::from_secs(40);
 const PAIR_TIMEOUT: Duration = Duration::from_secs(130);
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -232,6 +234,29 @@ impl Hub {
             .call()
             .map_err(|_| "no_hub")?;
         res.body_mut().read_json().map_err(|e| e.to_string())
+    }
+
+    /// Who can answer when the person talks to Fredo, or what a program's models are. With a
+    /// change, first makes it.
+    pub fn assistant(&self, path: &str, change: Option<Value>) -> Result<Value, String> {
+        if !self.ours() {
+            return Err("no_hub".into());
+        }
+        let (agent, url) = (agent(ASK_TIMEOUT), url(&format!("/assistant/{path}")));
+        let res = match change {
+            Some(change) => agent.post(url).send_json(change),
+            None => agent.get(url).call(),
+        };
+        let mut res = res.map_err(|_| "no_hub")?;
+        if !res.status().is_success() {
+            return Err(format!("http_{}", res.status().as_u16()));
+        }
+        res.body_mut().read_json().map_err(|e| e.to_string())
+    }
+
+    pub fn models(&self, agent: &str, profile: Option<&str>) -> Result<Value, String> {
+        let of = profile.map(|p| format!("&profile={}", escape(p))).unwrap_or_default();
+        self.assistant(&format!("models?agent={}{of}", escape(agent)), None)
     }
 
     pub fn greet(&self) -> Result<(), String> {

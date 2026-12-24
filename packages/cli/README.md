@@ -45,7 +45,7 @@ The timer and Pomodoro keep counting while you use other apps in Fredo.
 Pomodoro alternates 25-minute focus blocks with 5-minute breaks and a
 15-minute break after four blocks. Press play to start each phase.
 Use the gear to change resting size, opacity, eyes-only mode, connections
-or the preferred assistant. Tap the eyes to return.
+or who answers. Tap the eyes to return.
 
 ### Connect Claude Code from the terminal (optional)
 

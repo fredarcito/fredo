@@ -1,0 +1,203 @@
+// The programs on this computer that can answer the person: whether each one is
+// ready, which models it has and how to ask it one question. Claude Code answers
+// from warm.ts instead: it stays open between questions.
+
+import { execFile, spawn } from 'node:child_process';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { answerRule } from './answers.ts';
+import { type Answer, IDLE_MS, cleanEnv, ownModel } from './warm.ts';
+
+export const AGENTS = ['claude', 'codex', 'hermes'] as const;
+export type Agent = (typeof AGENTS)[number];
+export type State = 'ready' | 'login' | 'missing' | 'unknown';
+export const names: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex', hermes: 'Hermes' };
+
+/** One of a program's models: what the program calls it, its name for a person, and whose it is if it has several. */
+export interface Model { id: string; name: string; group?: string }
+/** `current`: the one the person uses in that program, which answers unless they chose another here. `effort`: how much it thinks, if they set it there and it has to be told. */
+export interface Models { models: Model[]; current?: string; effort?: string }
+
+/** How long an answer may take: Claude may use tools and connectors. */
+export const ANSWER_MS = 5 * 60_000;
+/** Hermes only searches the web. With a model that is gone it would never finish. */
+const HERMES_MS = 2 * 60_000;
+
+function run(agent: Agent, args: string[], cwd: string, input?: string, timeout = input ? ANSWER_MS : 8000) {
+  return new Promise<string>((resolve, reject) => {
+    const child = execFile(agent, args, { cwd, env: cleanEnv(), timeout, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) reject(err);
+        else resolve((input ? stdout : stdout + stderr).trim());
+      });
+    child.stdin?.on('error', () => {}).end(input);
+  });
+}
+
+/** Runs one of the programs until `pick` takes one of the JSON lines it prints. Null: it is not installed. */
+export function query<T>(command: string, args: string[], input: string[], pick: (line: any) => T | undefined): Promise<T | null> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd: homedir(), env: cleanEnv(), stdio: ['pipe', 'pipe', 'ignore'], timeout: 30_000 });
+    child.once('error', (err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? resolve(null) : reject(err)));
+    child.once('close', () => reject(Error(`${command} did not answer`)));
+    child.stdin.on('error', () => {});
+    let text = '';
+    child.stdout.setEncoding('utf8').on('data', (piece: string) => {
+      const lines = (text += piece).split('\n');
+      text = lines.pop()!;
+      for (const line of lines) {
+        try {
+          const found = pick(JSON.parse(line));
+          if (found === undefined) continue;
+          resolve(found);
+          child.kill();
+        } catch (err) {
+          if (err instanceof SyntaxError) continue; // not every line is JSON
+          reject(err);
+          child.kill();
+        }
+      }
+    });
+    // Claude Code waits for the end of its input; the others leave when it comes.
+    if (input.length) child.stdin.write(input.map(line => `${line}\n`).join(''));
+    else child.stdin.end();
+  });
+}
+
+const CHECK: Record<Agent, string[]> = {
+  claude: ['auth', 'status', '--json'],
+  codex: ['login', 'status'],
+  // It may use a different sign-in for each model: only asking tells.
+  hermes: ['--version'],
+};
+
+export async function detect(agent: Agent): Promise<State> {
+  try {
+    const result = await run(agent, CHECK[agent], tmpdir());
+    if (agent === 'hermes') return 'ready';
+    if (agent === 'claude') {
+      const auth = JSON.parse(result);
+      return auth.loggedIn && auth.authMethod === 'claude.ai' ? 'ready' : 'login';
+    }
+    return /logged in using chatgpt/i.test(result) ? 'ready' : 'login';
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' ? 'missing' : String(code) === '1' ? 'login' : 'unknown';
+  }
+}
+
+// ── Models ────────────────────────────────────────────────────────────────────
+
+/** Claude Code without the person's settings, connectors or tools, and without saving a session: only to ask about itself. */
+export const BARE = ['--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--setting-sources=', '--strict-mcp-config', '--tools='];
+const CLIENT = { name: 'fredo', title: 'Fredo', version: '0.1.0' };
+
+/** What Codex's app-server reads to answer each of these, with the ids 2, 3… */
+export const codexAsks = (...methods: string[]) => [
+  { id: 1, method: 'initialize', params: { clientInfo: CLIENT } },
+  { method: 'initialized' },
+  ...methods.map((method, i) => ({ id: 2 + i, method, params: {} })),
+].map(message => JSON.stringify(message));
+
+async function claudeModels(): Promise<Models | null> {
+  const own = await ownModel();
+  return query('claude', ['-p', '--input-format', 'stream-json', ...BARE],
+    [JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } })], line => {
+      if (line.type !== 'control_response') return undefined;
+      const all = line.response.response.models as { value: string; displayName: string; resolvedModel?: string }[];
+      const named = all.filter(m => m.value !== 'default');
+      // "default", or a full name, is one of the others by its short one.
+      const real = all.find(m => m.value === own)?.resolvedModel ?? own;
+      const current = (named.find(m => m.value === own) ?? named.find(m => m.resolvedModel === real))?.value ?? own;
+      return { models: named.map((m): Model => ({ id: m.value, name: m.displayName })), current };
+    });
+}
+
+function codexModels(): Promise<Models | null> {
+  const got: Record<number, any> = {};
+  return query('codex', ['app-server'], codexAsks('model/list', 'config/read'), line => {
+    if (line.id > 1) got[line.id] = line.result ?? {};
+    if (!got[2] || !got[3]) return undefined;
+    const all = got[2].data as { model: string; displayName: string; hidden: boolean; isDefault?: boolean }[];
+    const { model: current = all.find(m => m.isDefault)?.model, model_reasoning_effort: effort } = got[3].config ?? {};
+    return { models: all.filter(m => !m.hidden).map((m): Model => ({ id: m.model, name: m.displayName })), ...(current && { current }), ...(effort && { effort }) };
+  });
+}
+
+/** Over the Agent Client Protocol: "openai-codex:gpt-6.2-sol", named "ChatGPT or Codex Subscription · gpt-6.2-sol". */
+const hermesModels = (profile?: string) => query('hermes', [...inProfile(profile), 'acp'], [
+  { id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: {}, clientInfo: CLIENT } },
+  { id: 2, method: 'session/new', params: { cwd: homedir(), mcpServers: [] } },
+].map(message => JSON.stringify({ jsonrpc: '2.0', ...message })), line => {
+  if (line.id !== 2) return undefined;
+  const { availableModels, currentModelId } = line.result.models as { availableModels: { modelId: string; name: string }[]; currentModelId: string };
+  const own = (id: string) => Number(id.split(':')[0] === currentModelId.split(':')[0]);
+  const models = availableModels.map(({ modelId, name }): Model => {
+    const [group, ...rest] = name.split(' · ');
+    return rest.length ? { id: modelId, name: rest.join(' · '), group: group! } : { id: modelId, name };
+  }).sort((a, b) => own(b.id) - own(a.id)); // the account it uses goes first
+  return { models, current: currentModelId };
+});
+
+/** The models the person may choose with the account they are signed in to. Nothing is spent. */
+export const models = async (agent: Agent, profile?: string): Promise<Models> =>
+  (await (agent === 'claude' ? claudeModels() : agent === 'codex' ? codexModels() : hermesModels(profile))) ?? { models: [] };
+
+// ── Asking ────────────────────────────────────────────────────────────────────
+
+/** Without the person's settings, so also without their model and effort: they have to come along. */
+export async function codex(question: string, model?: string, effort?: string): Promise<Answer> {
+  const cwd = await mkdtemp(join(tmpdir(), 'fredo-chat-'));
+  try {
+    const args = ['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
+      '--sandbox', 'read-only', '-c', 'features.shell_tool=false', ...(model ? ['--model', model] : []),
+      ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), '-'];
+    return { text: await run('codex', args, cwd, answerRule + '\nNo tools are available. Do not claim access to private data.\nQuestion: ' + question) };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+const inProfile = (profile?: string) => (profile ? ['--profile', profile] : []);
+
+/** Hermes keeps each account, with its settings, in a profile. These are the ones besides its own. */
+export const profiles = (root = process.env.HERMES_HOME ?? join(homedir(), '.hermes')): Promise<string[]> =>
+  readdir(join(root, 'profiles'), { withFileTypes: true })
+    .then(all => all.filter(d => d.isDirectory() && PROFILE.test(d.name)).map(d => d.name).sort(), () => []);
+export const PROFILE = /^[a-z0-9][\w-]{0,63}$/i;
+
+/** Hermes, with a conversation for each profile and model: one keeps the model and the tools it started with. */
+export class Hermes {
+  private talks = new Map<string, { session: string; at: number }>();
+  private readonly run: typeof run;
+  private readonly now: () => number;
+
+  constructor(start = run, now = Date.now) {
+    this.run = start;
+    this.now = now;
+  }
+
+  async ask(question: string, model?: string, profile?: string): Promise<Answer> {
+    const key = `${profile ?? ''} ${model ?? ''}`;
+    const talk = this.talks.get(key);
+    const session = talk && this.now() - talk.at < IDLE_MS ? talk.session : undefined;
+    const [provider, ...name] = (model ?? '').split(':');
+    const args = [...inProfile(profile), 'chat', '--query-file', '-', '--format', 'stream-json', '--source', 'tool',
+      // Only the web: what they say is misheard at times, and its other tools change things.
+      ...(session ? ['--resume', session] : ['--toolsets', 'web', ...(model ? ['--provider', provider!, '--model', name.join(':')] : [])])];
+    const rule = session ? '[Fredo UI: only the JSON object, as before, in the language of this question.]' : answerRule;
+    try {
+      const lines = (await this.run('hermes', args, homedir(), `${rule}\nQuestion: ${question}`, HERMES_MS)).split('\n');
+      const result = lines.map(line => { try { return JSON.parse(line); } catch { return null; } }).findLast(line => line?.type === 'result');
+      if (!result || result.exit_code) throw Error(`hermes: ${result?.error ?? 'no answer'}`);
+      this.talks.set(key, { session: result.session_id, at: this.now() });
+      return { text: result.text, session: result.session_id };
+    } catch (err) {
+      this.talks.delete(key);
+      // The conversation is gone from Hermes: a new one.
+      if (session && !(err as { killed?: boolean }).killed) return this.ask(question, model, profile);
+      throw err;
+    }
+  }
+}

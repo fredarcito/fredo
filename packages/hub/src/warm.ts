@@ -15,6 +15,10 @@ type Spawn = (args: string[]) => ChildProcessWithoutNullStreams;
 export const IDLE_MS = 2 * 60 * 60_000;
 interface Options { answerMs: number; idleMs?: number; start?: Spawn; now?: () => number }
 
+/** The model the person chose in Claude Code. */
+export const ownModel = () => readFile(join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json'), 'utf8')
+  .then(text => String((JSON.parse(text) as { model?: unknown }).model ?? 'default')).catch(() => 'default');
+
 /** Claude Code's env without API keys: only the person's own sign-in, no extra billing. */
 export function cleanEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
@@ -42,6 +46,9 @@ export class ClaudeSession {
   private writes: Promise<void> = Promise.resolve();
   /** The saved session this process resumed, until it answers once. */
   private resuming: string | undefined;
+  /** The model it was asked for, if not the person's own, and the one its last answer came from. */
+  private model: string | undefined;
+  private last: string | undefined;
   private lastError = '';
   private readonly file: string;
   private readonly args: string[];
@@ -65,15 +72,18 @@ export class ClaudeSession {
     if (!this.loaded) {
       this.loaded = true;
       const saved = await readFile(this.file, 'utf8').then(t => JSON.parse(t) as unknown, () => null);
-      const { session, at } = (saved ?? {}) as { session?: unknown; at?: unknown };
+      const { session, at, model } = (saved ?? {}) as { session?: unknown; at?: unknown; model?: unknown };
       if (typeof session === 'string' && typeof at === 'number' && this.now() - at < this.idleMs) {
         this.session = session;
         this.at = at;
+        if (typeof model === 'string') this.last = model;
         this.armIdle();
       }
     }
+    // A resumed conversation keeps the model it had, unless told.
+    const model = this.model ?? (this.session && this.last ? await ownModel() : undefined);
     if (this.child) return;
-    const child = this.start(this.session ? [...this.args, '--resume', this.session] : this.args);
+    const child = this.start([...this.args, ...(model ? ['--model', model] : []), ...(this.session ? ['--resume', this.session] : [])]);
     this.child = child;
     this.resuming = this.session;
     child.stdout.setEncoding('utf8');
@@ -87,7 +97,12 @@ export class ClaudeSession {
   }
 
   /** Sends a question to the conversation and resolves with its answer. */
-  async ask(question: string): Promise<Answer> {
+  async ask(question: string, model?: string): Promise<Answer> {
+    // With another model the conversation goes on, in a new process.
+    if (!this.waiting && this.model !== model) {
+      this.stop();
+      this.model = model;
+    }
     // Checked against the clock too: timers stand still while the Mac sleeps.
     if (this.session && !this.waiting && this.now() - this.at >= this.idleMs) await this.renew();
     await this.warm();
@@ -128,6 +143,7 @@ export class ClaudeSession {
         this.resuming = undefined;
         this.session = message.session_id;
         this.at = this.now();
+        this.last = this.model;
         void this.save(message.session_id, this.at);
         this.armIdle();
       }
@@ -180,7 +196,7 @@ export class ClaudeSession {
     return this.write(async () => {
       await mkdir(join(this.file, '..'), { recursive: true });
       const tmp = `${this.file}.${process.pid}`;
-      await writeFile(tmp, JSON.stringify({ session, at }), { mode: 0o600 });
+      await writeFile(tmp, JSON.stringify({ session, at, ...(this.last && { model: this.last }) }), { mode: 0o600 });
       await rename(tmp, this.file);
     });
   }

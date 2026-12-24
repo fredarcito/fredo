@@ -82,13 +82,14 @@ struct Page {
     void text(const S &key, const S &type, const S &s) {
         if (!s.empty()) add(key,type,"\"text\":" + quote(s));
     }
-    // A column of elements that counts as one child of the page (a stack holds six).
-    void group(const S &key, const Page &inner, const char *type = "stack") {
+    // A column of elements that counts as one child of the page (a stack holds six). A list
+    // of rows shows three and scrolls to the rest.
+    void group(const S &key, const Page &inner, bool list = false) {
         if (inner.children.empty()) return;
         if (!children.empty()) children += ",";
         children += quote(key);
-        nodes += "," + quote(key) + R"(:{"type":)" + quote(type) + R"(,"props":{"gap":"sm"},"children":[)" + inner.children + "]}" +
-                 inner.nodes;
+        nodes += "," + quote(key) + (list ? R"(:{"type":"list","props":{"scrollable":true},"children":[)" :
+                 R"(:{"type":"stack","props":{"gap":"sm"},"children":[)") + inner.children + "]}" + inner.nodes;
     }
     S build() const {
         return R"({"root":"root","elements":{"root":{"type":"center","props":{"gap":)" + quote(gap) + R"(,"align":)" + quote(align) + R"(},"children":[)" +
@@ -149,7 +150,19 @@ void Ui::refreshLocal() {
             row("wifi","wifi","Wi-Fi",wifiNow);
             row("computer","monitor","Computadora",hub_ == Hub::Connected ? hubText_ :
                 hub_ == Hub::Connecting ? "Buscando…" : "Sin emparejar");
+            if (!assistants_.empty()) {
+                auto it = std::find_if(assistants_.begin(),assistants_.end(),[&](auto &a) { return a.id == assistant_; });
+                row("assistants","message-circle","Quién contesta",it == assistants_.end() ? "Elegí a alguien" :
+                    it->model.empty() ? it->name : it->name + " · " + it->model);
+            }
             p.group("sections",rows);
+        } else if (section_ == Section::Assistants) {
+            p.text("title","title","Quién contesta");
+            for (size_t i = 0; i < assistants_.size(); ++i)
+                rows.add("assistant" + std::to_string(i),"row",R"("press":true,"icon":)" +
+                         quote(assistants_[i].id == assistant_ ? "circle-check" : "circle") + ",\"title\":" + quote(assistants_[i].name) +
+                         (assistants_[i].model.empty() ? "" : ",\"subtitle\":" + quote(assistants_[i].model)));
+            p.group("list",rows,true);
         } else if (section_ == Section::Computer) {
             p.text("title","title","Computadora");
             if (wifi_ != Wifi::Connected) {
@@ -206,7 +219,7 @@ void Ui::refreshLocal() {
         p.add("opacity","slider",R"("label":"Opacidad · %","min":20,"max":100,"step":10,"value":)" + std::to_string(restOpacity));
         p.add("eyes","toggle",S(R"("label":"Solo ojos","value":)") + (eyesOnly ? "true" : "false"));
 #ifdef FREDO_FLOATING
-        p.add("settings","buttons",agentSetup ? R"("items":[{"label":"Agentes"},{"label":"IA favorita"}])" : R"("items":[{"label":"IA favorita"}])");
+        p.add("settings","buttons",agentSetup ? R"("items":[{"label":"Agentes"},{"label":"Quién contesta"}])" : R"("items":[{"label":"Quién contesta"}])");
 #endif
     }
     local_.load(p.build().c_str(),now_);
@@ -237,11 +250,21 @@ void Ui::localChange(const char *key, int index, double value) {
         if (onWifi) onWifi(true);
     } else {
         if (builtin()!=Settings) return;
+        if (section_==Section::Assistants) {
+            const size_t i = std::strtoul(name.c_str() + std::strlen("assistant"),nullptr,10);
+            if (robot_ && i < assistants_.size()) {
+                robot_->send(R"({"type":"assistant","id":)" + quote(assistants_[i].id) + "}");
+                assistant_ = assistants_[i].id; // the hub confirms it
+                section_ = Section::Network;
+            }
+            refresh_ = true;
+            return;
+        }
         if (name=="character" || name=="screen" || name=="audio" || name=="network" ||
-            name=="wifi" || name=="computer") {
+            name=="wifi" || name=="computer" || name=="assistants") {
             section_ = name=="character" ? Section::Character : name=="screen" ? Section::Screen :
                 name=="audio" ? Section::Sound : name=="network" ? Section::Network :
-                name=="wifi" ? Section::Wifi : Section::Computer;
+                name=="wifi" ? Section::Wifi : name=="computer" ? Section::Computer : Section::Assistants;
             refresh_ = true;
             return;
         }
@@ -281,6 +304,12 @@ void Ui::setHub(Hub state, const char *text) {
     }
     hub_ = state;
     hubText_ = text;
+    if (view_==&local_ && builtin()==Settings) refresh_ = true;
+}
+void Ui::setAssistants(std::vector<Assistant> all, const S &selected) {
+    assistants_ = std::move(all);
+    assistant_ = selected;
+    if (section_ == Section::Assistants && assistants_.empty()) section_ = Section::Network;
     if (view_==&local_ && builtin()==Settings) refresh_ = true;
 }
 void Ui::openWifi() {
@@ -503,7 +532,16 @@ bool Robot::handle(const S &raw, uint32_t now) {
         inbox.clear();
         remindAt = 0;
         status.clear();
+        ui.setAssistants({},"");
         ui.settled_ = false;
+        return true;
+    }
+    if (type == "assistants") {
+        auto &all = field(d,"assistants");
+        if (!all.IsArray()) return false;
+        std::vector<Ui::Assistant> next;
+        for (auto &a : all.GetArray()) next.push_back({str(a,"id"),str(a,"name"),str(a,"model")});
+        ui.setAssistants(std::move(next),str(d,"selected"));
         return true;
     }
     if (type == "status") {

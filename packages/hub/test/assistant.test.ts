@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REPLY_KEY, assistant, claudeArgs } from '../src/assistant.ts';
+import { Hermes } from '../src/programs.ts';
+import { startHub } from '../src/server.ts';
+import { connectFakeRobot, waitFor } from '../src/testing.ts';
 import { ClaudeSession, IDLE_MS } from '../src/warm.ts';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -19,6 +22,8 @@ const post = (data: object) => ({
   method:'POST', headers:{host:'127.0.0.1:7777','content-type':'application/json'}, body:JSON.stringify(data),
 });
 const ready = async () => 'ready' as const;
+const only = (agent: string) => async (a: string) => (a === agent ? 'ready' as const : 'missing' as const);
+const get = {headers:{host:'127.0.0.1:7777'}};
 const question = post({question:'¿Qué hora es?'});
 /** A stand-in for the Claude Code process: its pipes, and an exit when killed. */
 function fakeChild() {
@@ -34,21 +39,21 @@ it('waits for a choice, persists it and never silently sends to the other agent'
   const app = assistant(home, ready, ask);
   await app.request('/question', question);
   expect(ask).not.toHaveBeenCalled();
-  await app.request('/agents', post({favorite:'codex'}));
+  await app.request('/agents', post({selected:'codex'}));
   const result = await assistant(home, ready, ask).request('/question', question);
   expect(await result.text()).toContain('Respuesta de prueba');
-  expect(ask).toHaveBeenCalledWith('codex','¿Qué hora es?');
+  expect(ask).toHaveBeenCalledWith(expect.objectContaining({agent:'codex'}),'¿Qué hora es?');
   await assistant(home, async a => a === 'codex' ? 'login' : 'ready', ask).request('/question', question);
   expect(ask).toHaveBeenCalledTimes(1);
 });
 it('uses the sole logged-in agent and current weather observations', async () => {
   const ask = vi.fn(async () => ({text:'CLIMA|Cúcuta|CO'}));
-  const app = assistant(home, async a => a === 'claude' ? 'ready' : 'missing', ask);
+  const app = assistant(home, only('claude'), ask);
   vi.stubGlobal('fetch', vi.fn()
     .mockResolvedValueOnce(Response.json({results:[{name:'Cúcuta', latitude:7.89, longitude:-72.5}]}))
     .mockResolvedValueOnce(Response.json({current:{temperature_2m:31.5,relative_humidity_2m:47,weather_code:1,time:'2026-12-15T09:15'}})));
   const result = await app.request('/question', post({question:'clima de Cúcuta'}));
-  expect(ask).toHaveBeenCalledWith('claude','clima de Cúcuta');
+  expect(ask).toHaveBeenCalledWith(expect.objectContaining({agent:'claude'}),'clima de Cúcuta');
   const response = await result.text();
   expect(response).toContain('31.5');
   expect(response).toContain('"sky":"sun"');
@@ -57,22 +62,157 @@ it('uses the sole logged-in agent and current weather observations', async () =>
 it('rejects browsers, invalid choices and empty prompts', async () => {
   const app = assistant(home, ready);
   expect((await app.request('/agents', {headers:{host:'127.0.0.1',origin:'http://localhost'}})).status).toBe(403);
-  expect((await app.request('/agents', post({favorite:'shell'}))).status).toBe(400);
+  const one = {id:'x', name:'X', agent:'claude'};
+  for (const wrong of [{}, {selected:'shell'}, {assistants:[]}, {assistants:[one,one]}, {assistants:[{...one, name:' '}]}, {assistants:[{...one, agent:'shell'}]},
+    {assistants:[{...one, model:'--dangerously-skip-permissions'}]}, {assistants:[{...one, agent:'hermes', profile:'../x'}]}, {assistants:[one], selected:'y'}])
+    expect((await app.request('/agents', post(wrong))).status, JSON.stringify(wrong)).toBe(400);
+  expect((await app.request('/models?agent=shell', get)).status).toBe(400);
   expect((await app.request('/question', post({question:' '}))).status).toBe(400);
+});
+const opus = {id:'a1', name:'Claude Opus', agent:'claude' as const, model:'opus'};
+const chat = {id:'a2', name:'ChatGPT', agent:'hermes' as const, model:'openai-codex:gpt-6.2-sol', profile:'work'};
+it('starts with what is installed, and remembers a choice from before there was a list', async () => {
+  const states = await (await assistant(home, async a => a === 'codex' ? 'login' : a === 'hermes' ? 'missing' : 'ready').request('/agents', get)).json();
+  expect(states.assistants).toEqual([{id:'claude', name:'Claude Code', agent:'claude', state:'ready'}, {id:'codex', name:'Codex', agent:'codex', state:'login'}]);
+  expect(states.selected).toBe('claude'); // the only one ready
+  await writeFile(join(home, 'agent.json'), '"codex"');
+  const all = await (await assistant(home, ready).request('/agents', get)).json();
+  expect(all.assistants.map((a: {id: string}) => a.id)).toEqual(['claude','codex','hermes']);
+  expect(all.selected).toBe('codex');
+  await writeFile(join(home, 'agent.json'), '{damaged');
+  expect((await (await assistant(home, ready).request('/agents', get)).json()).selected).toBe(null);
+});
+it('keeps the list the person made, and answers with the name they gave', async () => {
+  const ask = vi.fn(async () => ({text:'Hola'}));
+  const app = assistant(home, ready, ask);
+  expect((await app.request('/agents', post({assistants:[opus, chat], selected:'a2'}))).status).toBe(200);
+  const later = assistant(home, ready, ask);
+  expect(await later.who()).toMatchObject({assistants:[opus, chat], selected:chat});
+  const card = await (await later.request('/question', question)).text();
+  expect(ask).toHaveBeenLastCalledWith(chat, '¿Qué hora es?');
+  expect(card).toContain('"text":"ChatGPT"');
+  // The one that answered is gone from the list: nobody is chosen for them.
+  await later.request('/agents', post({assistants:[opus, {...opus, id:'a3', name:'Claude Sonnet', model:'sonnet'}]}));
+  expect((await later.who()).selected).toBe(undefined);
+  await later.request('/question', question);
+  expect(ask).toHaveBeenCalledTimes(1);
+});
+it('says who did not answer', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const app = assistant(home, ready, async () => { throw Error('no such model'); });
+  await app.request('/agents', post({assistants:[opus], selected:'a1'}));
+  const card = await (await app.request('/question', question)).text();
+  expect(card).toContain('Claude Opus');
+  expect(card).toContain('modelo');
+  vi.restoreAllMocks();
+});
+it('tells every robot who can answer and with which model, and lets them choose', async () => {
+  let own = 'opus';
+  const offered = vi.fn(async (agent: string) => {
+    if (agent === 'codex') throw Error('no answer');
+    return agent === 'claude' ? {models:[{id:'opus', name:'Opus 5.6'}, {id:'sonnet', name:'Sonnet 5.6'}], current:own} : {models:[], current:'openai-codex:gpt-6.2-sol'};
+  });
+  const app = (changed?: () => void) => assistant(home, ready, async () => ({text:'Hola'}), changed, offered);
+  const hub = await startHub({port:0, appKey:'key', assistant: app});
+  const one = await connectFakeRobot(hub, 'one', 'key'), other = await connectFakeRobot(hub, 'other', 'key'), stranger = await connectFakeRobot(hub, 'stranger');
+  const claude = {id:'claude', name:'Claude Code', model:'Opus 5.6'}, codex = {id:'codex', name:'Codex'}, hermes = {id:'hermes', name:'Hermes', model:'gpt-6.2-sol'};
+  await waitFor(() => [one, other].every(r => r.assistants.at(-1)?.assistants[0]?.model));
+  expect(one.assistants.at(-1)).toMatchObject({assistants:[claude, codex, hermes], selected:null});
+  one.assistant('nobody');
+  stranger.assistant('claude');
+  one.assistant('hermes');
+  await waitFor(() => other.assistants.at(-1)?.selected === 'hermes' && one.assistants.at(-1)?.selected === 'hermes');
+  // Their choice there and here is another; asked again by the app, the robots hear of it.
+  own = 'sonnet';
+  const list = {assistants:[{id:'claude', name:'Claude Code', agent:'claude'}, {id:'codex', name:'Codex', agent:'codex', model:'gpt-6-sol'}]};
+  const local = (path: string, init?: RequestInit) => fetch(`${hub.url}/assistant/${path}`, init);
+  await local('agents', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(list)});
+  expect(await (await local('models?agent=claude')).json()).toMatchObject({current:'sonnet'});
+  await waitFor(() => other.assistants.at(-1)?.assistants[0]?.model === 'Sonnet 5.6');
+  expect(other.assistants.at(-1)!.assistants).toMatchObject([{model:'Sonnet 5.6'}, {model:'gpt-6-sol'}]);
+  await Promise.all([one.close(), other.close(), stranger.close()]);
+  await hub.close();
+});
+it('goes on with the same Claude conversation when the model changes', async () => {
+  vi.stubEnv('CLAUDE_CONFIG_DIR', home);
+  await writeFile(join(home, 'settings.json'), JSON.stringify({model:'fable'}));
+  const starts: string[][] = [];
+  const fake = (args: string[]) => {
+    starts.push(args.slice(claudeArgs.length));
+    const child = fakeChild();
+    child.stdin.on('data', () => child.stdout.write(JSON.stringify({type:'result', session_id:'s1', result:'ok'}) + '\n'));
+    return child as never;
+  };
+  const one = new ClaudeSession(home, claudeArgs, {answerMs: 1000, start: fake});
+  await one.ask('hola');
+  await one.ask('¿y?');
+  await one.ask('con otro', 'sonnet');
+  await one.ask('sigue ese', 'sonnet');
+  await vi.waitFor(async () => expect(JSON.parse(await readFile(join(home, 'claude-session.json'), 'utf8')).model).toBe('sonnet'));
+  one.stop();
+  // A resumed conversation would keep Sonnet: theirs is asked for by name.
+  const two = new ClaudeSession(home, claudeArgs, {answerMs: 1000, start: fake});
+  await two.ask('con el mío');
+  two.stop();
+  expect(starts).toEqual([[], ['--model','sonnet','--resume','s1'], ['--model','fable','--resume','s1']]);
+  vi.unstubAllEnvs();
+});
+it('asks Codex with the model and the effort the person set there, or with the one they chose here', async () => {
+  const bin = join(home, 'bin');
+  await mkdir(bin);
+  await writeFile(join(bin, 'codex'), `#!/bin/sh
+if [ "$1" = app-server ]; then
+  echo '{"id":2,"result":{"data":[{"model":"gpt-6-sol","displayName":"GPT-6 Sol","isDefault":true},{"model":"own","displayName":"Own"}]}}'
+  echo '{"id":3,"result":{"config":{"model":"own","model_reasoning_effort":"medium"}}}'
+  cat >/dev/null
+else cat >/dev/null; echo "$@" >> '${home}/asked'; echo hola; fi
+`, {mode:0o755});
+  vi.stubEnv('PATH', `${bin}:/usr/bin:/bin`);
+  const app = assistant(home, only('codex'));
+  expect(await (await app.request('/question', question)).text()).toContain('hola');
+  await app.request('/agents', post({assistants:[{id:'x', name:'Sol', agent:'codex', model:'gpt-6-sol'}], selected:'x'}));
+  await app.request('/question', question);
+  const [own, chosen] = (await readFile(join(home, 'asked'), 'utf8')).trim().split('\n');
+  expect(own).toMatch(/ --model own -c model_reasoning_effort=medium -$/);
+  expect(chosen).toMatch(/ --model gpt-6-sol -$/);
+  vi.unstubAllEnvs();
+});
+it('keeps a Hermes conversation for each model, with only the web', async () => {
+  let clock = 0, gone = false;
+  const calls: {args: string[]; input: string}[] = [];
+  const hermes = new Hermes(async (_agent, args, _cwd, input) => {
+    calls.push({args: args.slice(args.indexOf('tool') + 1), input: input!});
+    if (gone && args.includes('--resume')) throw Error('No session found');
+    return `Session: x\n${JSON.stringify({type:'text', text:'ho'})}\n${JSON.stringify({type:'result', exit_code:0, text:'hola', session_id:'h' + calls.length})}`;
+  }, () => clock);
+  expect(await hermes.ask('uno', 'openrouter:meta/llama:free')).toEqual({text:'hola', session:'h1'});
+  expect(calls[0]!.args).toEqual(['--toolsets','web','--provider','openrouter','--model','meta/llama:free']);
+  expect(calls[0]!.input).toMatch(/ONLY one JSON object[^]*Question: uno$/);
+  await hermes.ask('dos', 'openrouter:meta/llama:free');
+  expect(calls[1]!.args).toEqual(['--resume','h1']);
+  expect(calls[1]!.input).not.toContain('catalog');
+  await hermes.ask('tres');
+  expect(calls[2]!.args).toEqual(['--toolsets','web']);
+  gone = true;
+  await hermes.ask('cuatro');
+  expect(calls.slice(3).map(c => c.args)).toEqual([['--resume','h3'], ['--toolsets','web']]);
+  clock += IDLE_MS;
+  await hermes.ask('mañana');
+  expect(calls.at(-1)!.args).toEqual(['--toolsets','web']);
 });
 it('starts Claude Code as the user\'s own Claude and returns the whole answer', async () => {
   for (const flag of ['--tools','--strict-mcp-config','--setting-sources','--disable-slash-commands','--system-prompt','--no-session-persistence'])
     expect(claudeArgs).not.toContain(flag);
   expect(claudeArgs).toContain('--append-system-prompt');
   const long = 'El último comentario dice que el deploy quedó listo y que falta revisar los permisos. '.repeat(6);
-  const app = assistant(home, async a => a === 'claude' ? 'ready' : 'missing', async () => ({text: long}));
+  const app = assistant(home, only('claude'), async () => ({text: long}));
   const body = await (await app.request('/question', question)).json();
   const node = Object.values(body.view.elements as Record<string, {type: string; props: {text?: string; expand?: boolean}}>)
     .find(n => n.type === 'text')!;
   expect(node.props).toEqual({text: long.trim(), expand: true, lines: 8});
 });
 it('shows Responder on every Claude answer', async () => {
-  const app = assistant(home, async a => a === 'claude' ? 'ready' : 'missing', async () => ({text: '¿Cuál?'}));
+  const app = assistant(home, only('claude'), async () => ({text: '¿Cuál?'}));
   const first = await (await app.request('/question', question)).json();
   expect(first.view.elements[REPLY_KEY].type).toBe('buttons');
   const second = await (await app.request('/question', post({question:'La segunda', reply:true}))).json();
@@ -186,7 +326,7 @@ it('renders a scrollable collection, localizes controls per turn and preserves s
   const ask = vi.fn()
     .mockResolvedValueOnce({text:JSON.stringify({lang:'es', reply:'Tenés siete resultados', title:'PRs abiertos', rows, text:'Siete resultados'})})
     .mockResolvedValueOnce({text:JSON.stringify({lang:'en', title:'Open PRs', rows, text:'Seven results'})});
-  const app = assistant(home, async a => a === 'claude' ? 'ready' : 'missing', ask);
+  const app = assistant(home, only('claude'), ask);
   for (const [prompt,button,back] of [['Mis PRs','Responder','Tocá para volver'], ['My PRs','Reply','Tap to return']]) {
     const result = await (await app.request('/question', post({question:prompt}))).json();
     const nodes = result.view.elements;
@@ -226,7 +366,7 @@ it('prefers Claude structured_output over its text summary', async () => {
 });
 
 it('renders a compact English component with a real reply label', async () => {
-  const app = assistant(home, async a => a === 'claude' ? 'ready' : 'missing', async () => ({
+  const app = assistant(home, only('claude'), async () => ({
     text:JSON.stringify({lang:'en',text:'Timer',reply:'Your timer is ready',
       viewJson:JSON.stringify({type:'timer',props:{seconds:1500,running:false}})}),
   }));

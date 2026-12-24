@@ -10,7 +10,7 @@ import {
 } from '@fredo/protocol';
 import { Hono, type Context } from 'hono';
 import type { WSEvents } from 'hono/ws';
-import { assistant, type Card } from './assistant.ts';
+import { type Answers, type Card, assistant } from './assistant.ts';
 import { Talk, type Listener } from './talk.ts';
 import { Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './dispatcher.ts';
 import { ConflictError, Inbox } from './inbox.ts';
@@ -55,6 +55,8 @@ export interface HubOptions {
   appKey?: string;
   /** Calls the person when an agent waits too long (watch.ts). */
   watch?: WatchOptions;
+  /** Answers what the person says or types, with the agents of this computer (true). Only on 127.0.0.1. Default: off. */
+  assistant?: boolean | ((changed: () => void) => Answers);
   /** What turns the person's voice into text (talk.ts). Default: the Mac app's program. */
   listen?: () => Listener;
 }
@@ -104,7 +106,7 @@ export function createApp(
   status: StatusBoard = new StatusBoard(() => {}),
   inbox: Inbox = new Inbox(items => dispatcher.sync(inboxCommand(items))),
   robotDir?: string,
-  localAssistant = false,
+  newAssistant?: (changed: () => void) => Answers,
   liveBuild?: BuildView,
   appKey?: string,
   listen?: () => Listener,
@@ -124,7 +126,13 @@ export function createApp(
     await next();
   });
 
-  const agent = localAssistant ? assistant() : undefined;
+  // ── Who answers (EXPERIMENTAL) ──────────────────────────────────────────────
+  let assistantsSeq = 0;
+  const assistantsCommand = async (from: Answers): Promise<RobotCommand> => {
+    const shown = await from.shown();
+    return { type: 'assistants', id: `assistants-${Date.now().toString(36)}-${++assistantsSeq}`, ...shown };
+  };
+  const agent: Answers | undefined = newAssistant?.(() => void assistantsCommand(agent!).then(cmd => dispatcher.sync(cmd)));
   if (agent) app.route('/assistant', agent);
   if (robotDir) {
     app.get('/robot', c => c.redirect('/robot/'));
@@ -296,6 +304,9 @@ export function createApp(
           void modulesCommand().then(cmd => {
             if (link === self) self.send(cmd);
           });
+          if (agent && answers) void assistantsCommand(agent).then(cmd => {
+            if (link === self) self.send(cmd);
+          });
           self.send(statusCommand(status.state));
           self.send(inboxCommand(inbox.list()));
         } else if (link && msg.type === 'seen') {
@@ -311,6 +322,8 @@ export function createApp(
         } else if (link && msg.type === 'talk') {
           if (msg.state === 'end') void talk?.end();
           else talk?.cancel();
+        } else if (link && msg.type === 'assistant') {
+          void agent?.change({ selected: msg.id });
         }
       },
       onClose(_event, ws) {
@@ -369,8 +382,9 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   });
   const host = opts.host ?? DEFAULT_HOST;
   const liveBuild = opts.live === true ? buildView : opts.live || undefined;
+  const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed) : opts.assistant || undefined;
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
-    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST, liveBuild, opts.appKey, opts.listen);
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen);
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey));
   const watch = new Watch(inbox, opts.watch);

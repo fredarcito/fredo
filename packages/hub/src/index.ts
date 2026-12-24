@@ -5,4 +5,4 @@ export { DEFAULT_LAN_PORT, Lan, type LanOptions } from './lan.ts';
 export { person } from './person.ts';
 export { StatusBoard } from './status.ts';
 export { FileModuleStore, MemoryModuleStore, defaultModulesDir, fredoHome, type ModuleStore } from './modules.ts';
-export { detect as detectAgent } from './assistant.ts';
+export { detect as detectAgent } from './programs.ts';

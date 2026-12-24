@@ -152,7 +152,7 @@ describe('a robot', () => {
     vi.stubEnv('FREDO_HOME', dir);
     vi.stubEnv('PATH', '/usr/bin:/bin'); // no agents here
     await program('cat >/dev/null; echo hola');
-    hub = await startHub({ port: 0 });
+    hub = await startHub({ port: 0, assistant: true });
     const other = await connectFakeRobot(hub, 'other');
     const ws = new WebSocket(`${hub.url.replace('http', 'ws')}/ws`);
     const got: Array<{ type: string }> = [];
@@ -163,7 +163,7 @@ describe('a robot', () => {
     ws.send(piece);
     ws.send(JSON.stringify({ type: 'talk', state: 'end' }));
     await waitFor(() => got.some(m => m.type === 'view'));
-    expect(JSON.stringify(got.find(m => m.type === 'view'))).toContain('Elegí un agente');
+    expect(JSON.stringify(got.find(m => m.type === 'view'))).toContain('¿Quién contesta?');
     await waitFor(() => other.statuses.at(-1) === 'idle' && other.statuses.includes('thinking'));
     expect(other.statuses).toContain('listening');
     expect(other.received).toHaveLength(0);
@@ -173,7 +173,7 @@ describe('a robot', () => {
 
   it('that cannot answer for the person cannot talk for them either', async () => {
     const heard = vi.fn();
-    hub = await startHub({ port: 0, appKey: 'the-key', listen: () => ({ hear: heard, text: async () => 'hola', cancel() {} }) });
+    hub = await startHub({ port: 0, appKey: 'the-key', assistant: changed => assistant(dir, async () => 'missing', undefined, changed, async () => ({ models: [] })), listen: () => ({ hear: heard, text: async () => 'hola', cancel() {} }) });
     const stranger = await connectFakeRobot(hub, 'stranger');
     const ws = new WebSocket(`${hub.url.replace('http', 'ws')}/ws`);
     await new Promise(resolve => ws.once('open', resolve));
@@ -193,10 +193,10 @@ it('tells the agent that a question was spoken, and leaves out the button to wri
   const ask = vi.fn(async () => ({ text: 'Respuesta' }));
   const app = assistant(dir, async a => (a === 'claude' ? 'ready' : 'missing'), ask);
   const spoken = JSON.stringify(await app.answer('aprobá el pulol rico este', true));
-  expect(ask).toHaveBeenLastCalledWith('claude', expect.stringMatching(/^aprobá el pulol rico este\n\[Spoken/));
+  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ agent: 'claude' }), expect.stringMatching(/^aprobá el pulol rico este\n\[Spoken/));
   expect(spoken).toContain('Respuesta');
   expect(spoken).not.toContain('Responder');
   const written = JSON.stringify(await app.answer('hola'));
-  expect(ask).toHaveBeenLastCalledWith('claude', 'hola');
+  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ agent: 'claude' }), 'hola');
   expect(written).toContain('Responder');
 });

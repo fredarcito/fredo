@@ -550,6 +550,46 @@ static void test(bool capture, bool review, bool motion) {
     ui.setHub(Ui::Hub::Connecting,"Mi Mac");
     ui.setHub(Ui::Hub::Connected,"Mi Mac");
     check(takeHeard().empty(),"a reconnection to the computer is silent");
+    { // Who answers: the hub's list, and a tap chooses.
+    static std::string said;
+    fredo::Robot chooser(ui,[](const std::string &json) { said += json; });
+    const auto assistants = [&](const char *selected, int count) {
+        std::string all;
+        for (int i = 0; i < count; ++i)
+            all += std::string(i ? "," : "") + R"({"id":"a)" + std::to_string(i) + R"(","name":")" +
+                   (i==0 ? "Claude Code\",\"model\":\"Opus 5.6" : i==1 ? "Codex\",\"model\":\"GPT-6.3-Astra" :
+                    i==2 ? "ChatGPT" : "Hermes\",\"model\":\"gpt-6.2-sol") + "\"}";
+        return chooser.handle(R"({"type":"assistants","id":"1","assistants":[)" + all + R"(],"selected":)" + selected + "}",ticks);
+    };
+    check(assistants("null",5),"the hub says who can answer");
+    ui.action(Action::Back);
+    step(600);
+    shot("settings-network-assistants");
+    section("settings-assistants",295);
+    tap(202,215);
+    check(said==R"({"type":"assistant","id":"a1"})","the person chooses who answers");
+    step(600);
+    shot("settings-assistants-chosen");
+    assistants("\"a4\"",5);
+    section("settings-assistants-again",295);
+    ui.pointerDown(202*fredo::k,290*fredo::k);
+    for (int y = 280; y >= 90; y -= 10) {
+        ui.pointerMove(202*fredo::k,y*fredo::k);
+        render(ticks+17);
+    }
+    ui.pointerUp(202*fredo::k,90*fredo::k);
+    step(600);
+    shot("settings-assistants-scrolled");
+    said.clear();
+    tap(202,290);
+    check(said==R"({"type":"assistant","id":"a4"})","also one further down the list");
+    step(600);
+    section("settings-assistants-lost",295);
+    chooser.handle(R"({"type":"offline"})",ticks);
+    step(600);
+    shot("settings-assistants-offline");
+    section("settings-computer-again",260);
+    }
     ui.setHub(Ui::Hub::Pairing,"abcde-fgh23");
     render(ticks+17);
     ui.action(Action::Back);

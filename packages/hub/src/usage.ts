@@ -4,9 +4,7 @@
 // Code sends `/usage` with a structured report, which its docs call experimental;
 // Codex answers `account/rateLimits/read` in its app-server.
 
-import { spawn } from 'node:child_process';
-import { homedir } from 'node:os';
-import { cleanEnv } from './warm.ts';
+import { BARE, codexAsks, query } from './programs.ts';
 import type { BuiltView } from './weather.ts';
 
 /** What is left of a window, 0 to 100, and when it is whole again. */
@@ -15,42 +13,9 @@ export interface Plan { hours?: Window; week?: Window }
 /** Null: not installed, or not signed in to a plan. It throws when it could not tell. */
 type Ask = () => Promise<Plan | null>;
 
-/** Runs one of the programs until `pick` takes one of the JSON lines it prints. */
-function ask<T>(command: string, args: string[], input: string[], pick: (line: any) => T | undefined): Promise<T | null> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: homedir(), env: cleanEnv(), stdio: ['pipe', 'pipe', 'ignore'], timeout: 30_000 });
-    child.once('error', (err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? resolve(null) : reject(err)));
-    child.once('close', () => reject(Error(`${command} did not answer`)));
-    child.stdin.on('error', () => {});
-    let text = '';
-    child.stdout.setEncoding('utf8').on('data', (piece: string) => {
-      const lines = (text += piece).split('\n');
-      text = lines.pop()!;
-      for (const line of lines) {
-        try {
-          const found = pick(JSON.parse(line));
-          if (found === undefined) continue;
-          resolve(found);
-          child.kill();
-        } catch (err) {
-          if (err instanceof SyntaxError) continue; // not every line is JSON
-          reject(err);
-          child.kill();
-        }
-      }
-    });
-    // Claude Code waits for the end of its input; Codex leaves when it comes.
-    if (input.length) child.stdin.write(input.map(line => `${line}\n`).join(''));
-    else child.stdin.end();
-  });
-}
-
 const left = (used: number) => Math.min(100, Math.max(0, Math.round(100 - used)));
 
-/** Without the person's settings, hooks, connectors or tools: only the report. */
-const CLAUDE = ['-p', '/usage', '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
-  '--setting-sources=', '--strict-mcp-config', '--tools='];
-export const askClaude: Ask = () => ask('claude', CLAUDE, [], line => {
+export const askClaude: Ask = () => query('claude', ['-p', '/usage', ...BARE], [], line => {
   if (line.type === 'result') return null;
   if (!line.usage_report) return undefined;
   const limits: { kind: string; percent: number; resets_at: string | null }[] | undefined = line.usage_report.rate_limits?.limits;
@@ -62,12 +27,7 @@ export const askClaude: Ask = () => ask('claude', CLAUDE, [], line => {
   return plan(of('session'), of('weekly_all'));
 });
 
-const CODEX = [
-  { id: 1, method: 'initialize', params: { clientInfo: { name: 'fredo', title: 'Fredo', version: '0.1.0' } } },
-  { method: 'initialized' },
-  { id: 2, method: 'account/rateLimits/read' },
-].map(message => JSON.stringify(message));
-export const askCodex: Ask = () => ask('codex', ['app-server'], CODEX, line => {
+export const askCodex: Ask = () => query('codex', ['app-server'], codexAsks('account/rateLimits/read'), line => {
   if (line.id !== 2) return undefined;
   if (line.error) return null;
   const { primary, secondary } = line.result.rateLimits;

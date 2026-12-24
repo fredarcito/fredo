@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 #include <lvgl.h>
 #include <cstdint>
 #include "voice.hpp"
@@ -113,6 +114,10 @@ class Ui {
     // otherwise, the computer's name. onHub: open or drop a pairing.
     enum class Hub { Unpaired, Pairing, Connecting, Connected };
     void setHub(Hub state, const char *text = "");
+    // Who can answer what the person says, each with its model (empty until it is known), and
+    // the id of who does. The hub's list: empty without one.
+    struct Assistant { std::string id, name, model; };
+    void setAssistants(std::vector<Assistant> all, const std::string &selected);
     // In the middle of getting connected: the screen shows the steps, or the pairing code.
     bool connecting() const { return wifi_ == Wifi::Setup || hub_ == Hub::Pairing; }
     void (*onHub)(bool pairing) = nullptr;
@@ -150,13 +155,15 @@ class Ui {
     Countdown timer_{300000}, pomodoro_{1500000};
     int phase_ = 0; // even phases focus, odd phases rest
     bool refresh_ = false;
-    enum class Section { Main, Character, Screen, Sound, Network, Wifi, Computer };
+    enum class Section { Main, Character, Screen, Sound, Network, Wifi, Computer, Assistants };
     Section section_ = Section::Main;
     Wifi wifi_ = Wifi::Off;
     bool setup_ = false; // a setup is under way: greet the new network
     std::string wifiName_, wifiKey_;
     Hub hub_ = Hub::Unpaired;
     std::string hubText_;
+    std::vector<Assistant> assistants_;
+    std::string assistant_;
     lv_obj_t *canvas_ = nullptr;
     Box faceBox_{0, 0, size, size}; // where this frame's face shows
 #ifdef FREDO_FLOATING

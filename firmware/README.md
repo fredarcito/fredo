@@ -46,12 +46,13 @@ Only the floating window allocates the extra coverage plane. Run
 ### Ask the desktop pet
 
 Start the local hub with `npm run hub`. In the floating pet, right-click and
-choose **Configuración → Inteligencia artificial**. The hub probes Claude Code
-and Codex through their own login commands. With one ready agent and no saved
-choice it uses that agent. With two, select a favorite first. The hub saves its
-name in `$FREDO_HOME/agent.json` (default `~/.fredo/agent.json`). Use **Actualizar**
-after signing in, then reopen the menu. A saved favorite never silently fails
-over to another provider.
+choose **Configuración → Quién contesta**. The hub probes Claude Code, Codex and
+Hermes through their own commands. With one ready and no saved choice it uses
+that one. With more, choose first. The Mac app adds others, each with its model
+and a name; the board chooses under **Configuración → Conexión**. The hub keeps
+the list and the choice in `$FREDO_HOME/agent.json` (default `~/.fredo/agent.json`).
+Use **Actualizar** after signing in, then reopen the menu. The chosen one never
+silently fails over to another.
 
 Click the idle face or choose **Preguntarle a Fredo**, type a question and press
 Return. Escape closes the input. Click the eyes to return. A pending notification
@@ -59,10 +60,11 @@ takes priority on a face click. Double-click still opens apps. For a one-command
 demo with the hub running and no pet open, use
 `npm run native -- --question "¿Cómo está el clima en Cúcuta?"`.
 
-Each question starts a separate CLI request in an empty temporary directory.
-It consumes the selected provider's usage allowance. The hub sends current
+Claude Code and Hermes go on with the same conversation for two hours; each
+question to Codex starts from nothing, in an empty temporary directory.
+Questions use the selected provider's allowance. The hub sends current
 weather lookups to Open-Meteo using the city and country identified by the agent.
-General answers are short text cards. No conversation history is restored.
+General answers are short text cards.
 The local-only HTTP endpoint returns a shared Fredo view. The input field is
 native to macOS. Connecting a physical device's input remains separate work.
 
@@ -187,8 +189,6 @@ Wi-Fi on and the hub connected; 55 KB once Fredo has made a sound and opened an 
 The big button also belongs to the power chip. Fredo only lets it cut the power after ten
 seconds, for when he hangs, and never while someone talks (`buttons.cpp`).
 
-### How a frame is painted
-
 With no power left (a battery just fitted), the ESP32 is off and cannot see the small
 button: hold the big one, or plug the cable in.
 
@@ -197,6 +197,8 @@ button: hold the big one, or plug the cable in.
 The power chip (AXP2101) charges it by itself while the cable is in. `power.cpp` keeps it
 gentle for the small ones that fit (500 mAh): 200 mA, up to 4.1 V. The chip forgets this
 only when it is left without any power, so Fredo sets it each time he starts.
+
+### How a frame is painted
 
 The round UI has no canvas. A dry run of `Ui::paint` first works out what changed and
 whatever is computed once per frame; then the same code fills the screen in pieces.

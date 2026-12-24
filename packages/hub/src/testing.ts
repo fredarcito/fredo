@@ -13,6 +13,8 @@ export interface FakeRobot {
   readonly statuses: StatusState[];
   /** Every mailbox received, in order (one on connect, one per change). */
   readonly inboxes: InboxItem[][];
+  /** Every list of who can answer, in order (one on connect if the hub answers, one per change). */
+  readonly assistants: { assistants: { id: string; name: string; model?: string | undefined }[]; selected: string | null }[];
   /** The latest mailbox. */
   readonly inbox: InboxItem[];
   /** Wait until the latest mailbox passes the check. */
@@ -21,6 +23,8 @@ export interface FakeRobot {
   dismiss(id: string): void;
   /** Mark a source "always first" (or not). */
   priority(source: string, on: boolean): void;
+  /** Choose who answers what the person says. */
+  assistant(id: string): void;
   /** Tap the head while it shows an alert. */
   seen(): void;
   /** The next command received, in order (waits if none yet). */
@@ -49,12 +53,14 @@ export async function connectFakeRobot(hub: Hub, name = 'test', key?: string): P
   const modules: Module[][] = [];
   const statuses: StatusState[] = [];
   const inboxes: InboxItem[][] = [];
+  const assistants: FakeRobot['assistants'][number][] = [];
   const waiters: Array<() => void> = [];
   ws.addEventListener('message', e => {
     const cmd = JSON.parse(String(e.data)) as RobotCommand;
     if (cmd.type === 'modules') modules.push(cmd.modules);
     else if (cmd.type === 'status') statuses.push(cmd.state);
     else if (cmd.type === 'inbox') inboxes.push(cmd.items);
+    else if (cmd.type === 'assistants') assistants.push(cmd);
     else received.push(cmd);
     waiters.splice(0).forEach(w => w());
   });
@@ -69,6 +75,7 @@ export async function connectFakeRobot(hub: Hub, name = 'test', key?: string): P
     modules,
     statuses,
     inboxes,
+    assistants,
     get inbox() {
       return inboxes[inboxes.length - 1] ?? [];
     },
@@ -81,6 +88,9 @@ export async function connectFakeRobot(hub: Hub, name = 'test', key?: string): P
     },
     priority(source, on) {
       send({ type: 'priority', source, on });
+    },
+    assistant(id) {
+      send({ type: 'assistant', id });
     },
     seen() {
       send({ type: 'seen' });
