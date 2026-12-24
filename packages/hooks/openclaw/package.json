@@ -1,0 +1,12 @@
+{
+  "name": "fredo",
+  "version": "0.1.0",
+  "description": "OpenClaw on Fredo: answer its approvals on the robot and see when it is done.",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "openclaw": {
+    "extensions": ["./index.js"],
+    "compat": { "pluginApi": ">=2026.12.0", "minGatewayVersion": "2026.12.0" }
+  }
+}

@@ -116,7 +116,7 @@ export class Watch {
     for (const wait of all) wait.called = true;
     // Only who waits: the call goes through Linphone's servers.
     const source = waiting[0]?.source ?? '';
-    const who = /^claude/.test(source) ? 'Claude' : /^codex/.test(source) ? 'Codex' : /^hermes/.test(source) ? 'Hermes' : 'Un agente';
+    const who = /^claude/.test(source) ? 'Claude' : /^codex/.test(source) ? 'Codex' : /^hermes/.test(source) ? 'Hermes' : /^openclaw/.test(source) ? 'OpenClaw' : 'Un agente';
     void this.dial(`Hola, soy Fredo. ${who} te está esperando en la computadora.`, [...ids]);
   }
 

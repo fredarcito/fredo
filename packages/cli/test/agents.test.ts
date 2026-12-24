@@ -20,8 +20,10 @@ beforeEach(async () => {
     codexReady: vi.fn(async () => false),
     hermesState: vi.fn(async () => ({ installed: true, connected: false, review: false })),
     repairHermes: vi.fn(async () => {}),
-    connect: { claude: vi.fn(put('claude')), codex: vi.fn(put('codex')), hermes: vi.fn(async () => {}) },
-    disconnect: { claude: vi.fn(async () => {}), codex: vi.fn(async () => {}), hermes: vi.fn(async () => {}) },
+    openclawState: vi.fn(async () => ({ installed: false, connected: false, review: false })),
+    repairOpenclaw: vi.fn(async () => {}),
+    connect: { claude: vi.fn(put('claude')), codex: vi.fn(put('codex')), hermes: vi.fn(async () => {}), openclaw: vi.fn(async () => {}) },
+    disconnect: { claude: vi.fn(async () => {}), codex: vi.fn(async () => {}), hermes: vi.fn(async () => {}), openclaw: vi.fn(async () => {}) },
   };
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -31,6 +33,7 @@ it('tells how each agent is without changing anything', async () => {
     claude: { installed: true, connected: false, review: false },
     codex: { installed: false, connected: false, review: false },
     hermes: { installed: true, connected: false, review: false },
+    openclaw: { installed: false, connected: false, review: false },
   });
   expect(await readFile(files.claude, 'utf8')).toBe('{"model":"opus"}');
   expect(actions.codexReady).not.toHaveBeenCalled();

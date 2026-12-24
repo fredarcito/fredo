@@ -30,7 +30,7 @@ const s = {
   /** What `fredo agents` says; null until it does. */
   agents: null, changing: '',
   /** The first run: its step (null: not in it) and what is chosen in it. */
-  step: null, pick: { claude: true, codex: true, hermes: true }, startAtLogin: true,
+  step: null, pick: { claude: true, codex: true, hermes: true, openclaw: true }, startAtLogin: true,
   /** Cards opened with "Ver más". */
   whole: new Set(),
 };
@@ -166,6 +166,7 @@ const AGENTS = {
   claude: { name: 'Claude Code', found: 'Lo encontré en tu computadora' },
   codex: { name: 'Codex', found: 'Después te va a pedir autorizarlo', left: 'Falta autorizarlo: escribí /hooks en Codex.' },
   hermes: { name: 'Hermes', found: 'Después vas a tener que reiniciarlo', left: 'Falta reiniciarlo: hermes gateway restart' },
+  openclaw: { name: 'OpenClaw', found: 'Lo encontré en tu computadora' },
 };
 
 function agentRow(key) {
@@ -247,7 +248,7 @@ const STEPS = [
       h('p', { class: 'sub' }, 'Te aviso cuando tus agentes terminan y te muestro los permisos que piden. ¿A cuáles escucho?'),
       h('div', { class: 'rows' }, 
         // The two best known always; the others if they are here.
-        Object.entries(AGENTS).filter(([a]) => a !== 'hermes' || s.agents?.hermes.installed).map(pick)),
+        Object.entries(AGENTS).filter(([a]) => ['claude', 'codex'].includes(a) || s.agents?.[a].installed).map(pick)),
       s.msg && h('p', { class: 'msg bad', role: 'status' }, s.msg),
     ], [
       btn('next', s.busy ? 'Conectando…' : chosen.length ? 'Conectar' : 'Seguir sin agentes', () => connectAll(chosen), { class: 'btn main', disabled: s.busy || (!s.agents && !s.bad) }),

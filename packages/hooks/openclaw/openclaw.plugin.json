@@ -1,0 +1,9 @@
+{
+  "id": "fredo",
+  "name": "Fredo",
+  "description": "Answer OpenClaw's approvals on Fredo and see when it is done.",
+  "version": "0.1.0",
+  "contracts": { "conversationAccess": ["read"] },
+  "activation": { "onStartup": true },
+  "configSchema": { "type": "object", "additionalProperties": false }
+}
