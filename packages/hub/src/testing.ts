@@ -25,6 +25,8 @@ export interface FakeRobot {
   priority(source: string, on: boolean): void;
   /** Choose who answers what the person says. */
   assistant(id: string): void;
+  /** Delete a note in the notes app. */
+  forget(id: string): void;
   /** Tap the head while it shows an alert. */
   seen(): void;
   /** The next command received, in order (waits if none yet). */
@@ -91,6 +93,9 @@ export async function connectFakeRobot(hub: Hub, name = 'test', key?: string): P
     },
     assistant(id) {
       send({ type: 'assistant', id });
+    },
+    forget(id) {
+      send({ type: 'forget', id });
     },
     seen() {
       send({ type: 'seen' });

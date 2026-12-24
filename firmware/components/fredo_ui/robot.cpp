@@ -676,6 +676,9 @@ bool Robot::onboarding(View &view, const S &claude, const S &codex, bool result)
     return view.load(p.build().c_str(),0);
 }
 
+// The hub's own app (packages/hub/src/notes.ts): a row opens its note, to read or delete it.
+constexpr const char *notesApp = "fredo-notas";
+
 Robot::Robot(Ui &owner, Sender fn) : ui(owner), send(fn) {
     ui.robot_ = this;
     mail.context = this;
@@ -692,6 +695,8 @@ Robot::Robot(Ui &owner, Sender fn) : ui(owner), send(fn) {
             robot->content.expand(robot->detail.c_str());
         else if (const char *text = robot->content.cutText(key))
             robot->content.expand(text);
+        else if (robot->mode=="module" && robot->module==notesApp)
+            robot->openNote(key[0]=='!' ? S(key)+std::to_string(index) : S(key));
         else if (robot->mode=="view" && robot->onViewTap)
             robot->onViewTap(key, index, robot->tapContext);
     };
@@ -738,6 +743,21 @@ bool Robot::display(const S &spec, const S &emotion) {
         if (!mood.empty()) ui.express(mood.c_str());
     }
     return true;
+}
+void Robot::openNote(const S &key) {
+    if (key == "!note1") send("{\"type\":\"forget\",\"id\":"+quote(note)+"}"); // the list comes back without it
+    if (key[0] == '!') { openModule(ui.selected_); return; }
+    const S text = content.prop(key.c_str(),"detail"), when = content.prop(key.c_str(),"subtitle"), at = content.prop(key.c_str(),"time");
+    if (text.empty()) return;
+    note = key;
+    Page p;
+    p.align = "center";
+    p.gap = "lg";
+    p.text("when","label",at.empty() ? when : when+" · "+at);
+    const float wide = textWidth(text)*27/22;
+    p.add("title","title","\"text\":"+quote(text)+",\"expand\":true,\"lines\":"+std::to_string(wide<=240 ? 1 : wide<=460 ? 2 : 3));
+    p.add("!note","buttons",R"("items":[{"label":"Volver","tone":"neutral"},{"label":"Borrar","tone":"bad"}])");
+    display(p.build());
 }
 bool Robot::openModule(int index) {
     if (index < 0 || index >= int(saved())) {
@@ -1180,6 +1200,16 @@ void Robot::mailbox() {
     opened = inbox.front().id;
     showMail();
 }
+// "15:00" for a reminder: this board's own, or what the computer says. Empty for the rest.
+S Robot::hour(const Item &item) {
+    if (auto *r = reminder(item.id); r && r->due) {
+        const std::time_t due = r->due;
+        std::tm at{};
+        char text[6];
+        if (localtime_r(&due,&at) && std::strftime(text,sizeof text,"%H:%M",&at)) return text;
+    }
+    return item.id.rfind("reminder-",0)==0 && item.detail.size()==5 && item.detail[2]==':' ? item.detail : "";
+}
 void Robot::showMail() {
     int i = current();
     if (i < 0) return;
@@ -1188,6 +1218,19 @@ void Robot::showMail() {
     Page p;
     // Who, and which of how many. The agents' source carries the session: only their name shows.
     const bool choices = item.ask && item.options.size() >= 2;
+    if (const S at = choices ? hour(item) : S(); !at.empty()) {
+        // A reminder looks like a clock: its hour, what it is, and its two buttons.
+        p.align = "center";
+        p.gap = "md";
+        p.add("time","clock","\"time\":"+quote(at)+",\"tone\":\"warm\"");
+        const int lines = textWidth(item.title)*27/22 <= 240 ? 1 : 2;
+        p.add("title","title","\"text\":"+quote(item.title)+",\"expand\":true,\"lines\":"+std::to_string(lines));
+        p.add("answer","buttons","\"items\":[{\"label\":"+quote(first(item.options[0],16))+",\"tone\":\"neutral\"},{\"label\":"+
+              quote(first(item.options[1],16))+",\"tone\":\"info\",\"solid\":true}]");
+        full = item.title;
+        present(p.build(),i,true);
+        return;
+    }
     S who = first(item.label.empty()?item.source:item.label,20);
     for (auto &[source,name] : {std::pair{"claude-code:","Claude Code"},{"codex:","Codex"},{"hermes:","Hermes"},{"openclaw:","OpenClaw"}})
         if (item.source.rfind(source,0)==0) who = name;
@@ -1281,10 +1324,13 @@ void Robot::showMail() {
         p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"info"}])");
     if (!item.source.empty() && !reminder(item.id))
         p.add("priority","label",S(R"("text":)")+(item.priority?"\"Desfijar\"":"\"Priorizar\"")+R"(,"press":true)");
-    if (!mail.load(p.build().c_str(),ui.now_)) { closeMail(); return; }
+    present(p.build(),i,cut);
+}
+void Robot::present(const S &page, int i, bool cut) {
+    if (!mail.load(page.c_str(),ui.now_)) { closeMail(); return; }
     // An update keeps the open panel on the same item; another item closes it.
     if (mail.expanded()) {
-        if (cut && fullId==item.id) mail.expand(full.c_str(), true);
+        if (cut && fullId==inbox[i].id) mail.expand(full.c_str(), true);
         else mail.collapse();
     }
     mail.page=i;
@@ -1316,7 +1362,7 @@ void Robot::changed(const char *key, int index) {
     if (i<0 || waiting || ui.now_-ui.paged_<240) return;
     auto &item = inbox[i];
     S name(key);
-    if (name=="body" && !full.empty()) name = "more";
+    if ((name=="body" && !full.empty()) || (name=="title" && mail.cutText(key))) name = "more";
     if (name=="more") {
         fullId = item.id;
         mail.expand(full.c_str());

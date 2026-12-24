@@ -1,0 +1,37 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "props": {
+        "align": "center"
+      },
+      "children": [
+        "n0",
+        "n1",
+        "n2"
+      ]
+    },
+    "n0": {
+      "type": "icon",
+      "props": {
+        "name": "pencil-line",
+        "tone": "warm"
+      }
+    },
+    "n1": {
+      "type": "title",
+      "props": {
+        "text": "La clave del portón es verde",
+        "lines": 2,
+        "expand": true
+      }
+    },
+    "n2": {
+      "type": "label",
+      "props": {
+        "text": "Nota guardada"
+      }
+    }
+  }
+}

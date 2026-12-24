@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { fredoHome } from './modules.ts';
 import { AGENTS, type Agent, ANSWER_MS, Hermes, type Models, PROFILE, type State, codex, detect, models, names, profiles } from './programs.ts';
 import { forecast, geocode, notFound } from './weather.ts';
-import { clock, type Memo, type Note, type Notes, when } from './notes.ts';
+import { clock, day, hour, type Memo, type Note, type Notes, rows as rowsOf, when } from './notes.ts';
 import type { Speech } from './voice.ts';
 import { type Along, type Answer, ClaudeSession } from './warm.ts';
 
@@ -76,6 +76,19 @@ async function weather(city: string, country: string, lang: string, labels: stri
   return { ...card(...nodes), say: { text: `${said.join(', ')}.`, lang } };
 }
 
+/** What was saved, as it looks when it rings: the hour on a clock's face. A note has its pencil instead. */
+function saved({ text: said, due, lang }: Note, heading: string, words: object): Card {
+  const lines = said.length <= 20 ? 1 : due || said.length <= 40 ? 2 : 3;
+  const what = { type: 'title', props: { text: said, lines, expand: true, ...words } };
+  const looks = due
+    ? card({ type: 'label', props: { text: day(due, lang) } }, { type: 'clock', props: { time: hour(due) } }, what,
+        { type: 'icon', props: { name: 'bell', size: 'sm' } })
+    : card({ type: 'icon', props: { name: 'pencil-line', tone: 'warm' } }, what, { type: 'label', props: { text: heading } });
+  looks.view.elements.root!.props = { align: 'center' };
+  // A board with an older program has no clock.
+  return { ...looks, fallback: card(title(heading), text(said, true)) };
+}
+
 type Local = (es: string, en: string, pt: string) => string;
 
 /** Carries out what they asked to remember, and shows what was really done. */
@@ -84,20 +97,27 @@ function remember(notes: Notes, a: ReturnType<typeof decode>, asked: Local): Car
   const lost = local('No pude guardarlo', 'I could not save it', 'Não consegui salvar');
   if (!a.memo) return notice(lost, local('Decímelo de nuevo, con el día y la hora.', 'Tell me again, with the day and time.', 'Fale de novo, com o dia e a hora.'));
   const rows = (heading: string, all: Note[]): Card => {
-    const shown = all.slice(0, 24).map(({ text, due }) => ({
-      title: text, subtitle: due ? when(due, a.lang) : local('Nota', 'Note', 'Nota'), detail: due ? `${when(due, a.lang)}\n${text}` : text,
-    }));
-    const more = all.length > shown.length ? ` (${shown.length}/${all.length})` : '';
-    const view = generated({ ...a, data: { title: heading + more, rows: shown } }, false);
-    const plain = card(title(heading), text(shown.map(r => r.title).join('\n').slice(0, 1999), true));
-    return view ? { type: 'view', view, fallback: plain } : plain;
+    const list = rowsOf(all, a.lang, false);
+    const plain = card(title(heading), text(all.map(note => note.text).join('\n').slice(0, 1999), true));
+    for (const { props } of Object.values(list)) if (a.lang !== 'es') Object.assign(props, { backLabel: a.back });
+    const view = MESSAGES.view.parse({ source: 'Fredo', view: { root: 'root', elements: {
+      root: { type: 'center', props: {}, children: ['title', 'list'] },
+      title: { type: 'title', props: { text: heading }, children: [] },
+      list: { type: 'list', props: { scrollable: true }, children: Object.keys(list) },
+      ...list,
+    } } }).view;
+    return { type: 'view', view, fallback: plain };
   };
   const did: { heading: string; body: string }[] = [];
   let ok = true, shows: Card | undefined;
   const one = (memo: Memo) => {
     const got = notes.apply(memo, a.lang);
     switch (got.did) {
-      case 'saved': return did.push({ heading: got.note.due ? when(got.note.due, a.lang) : local('Nota guardada', 'Note saved', 'Nota salva'), body: got.note.text });
+      case 'saved': {
+        const heading = got.note.due ? when(got.note.due, a.lang) : local('Nota guardada', 'Note saved', 'Nota salva');
+        if (a.memo!.length === 1) shows = saved({ ...got.note, lang: a.lang }, heading, a.lang === 'es' ? {} : { moreLabel: a.more, backLabel: a.back });
+        return did.push({ heading, body: got.note.text });
+      }
       case 'forgot': return did.push({ heading: local('Borrado', 'Deleted', 'Apagado'), body: got.note.text });
       case 'list':
         if (got.notes.length) return void (shows = rows(local('Tus notas', 'Your notes', 'Suas notas'), got.notes));

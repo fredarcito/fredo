@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { assistant } from '../src/assistant.ts';
 import { Inbox } from '../src/inbox.ts';
-import { clock, Notes, REMINDER } from '../src/notes.ts';
+import { clock, day, Notes, notesApp, REMINDER } from '../src/notes.ts';
 import { startHub } from '../src/server.ts';
-import { waitFor } from '../src/testing.ts';
+import { validateView } from '@fredo/ui';
+import { connectFakeRobot, waitFor } from '../src/testing.ts';
 import { Watch } from '../src/watch.ts';
 
 let dir: string, file: string, now: number, inbox: Inbox;
@@ -114,7 +115,7 @@ const told = async (notes: Notes, memo: unknown, text = 'Listo, anotado.') => {
 it('shows what was really saved, with its day and hour', async () => {
   const notes = start();
   const { shown, say } = await told(notes, [{ do: 'remind', text: 'Llamar a Ana', when: '2026-12-25T15:00:00' }]);
-  expect(shown).toMatch(/vie.*25.*15:00/);
+  expect(shown).toMatch(/vie.*25.*"clock".*15:00/);
   expect(shown).toContain('Llamar a Ana');
   expect(say).toBe('Listo, anotado.');
   expect((await told(notes, [{ do: 'list' }])).shown).toMatch(/Tus notas.*Llamar a Ana/);
@@ -207,6 +208,47 @@ it('only tells the boards that may answer, and keeps them up to date', async () 
     expect(board.lists()[1]).toEqual([]);
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual([]);
     expect([...stranger.lists(), ...pet.lists()]).toEqual([]);
+  } finally {
+    await hub.close();
+  }
+});
+
+it('shows them as an app, whole or less of each, always a valid view', () => {
+  const notes = start();
+  expect(validateView(notesApp(notes.list()).view).ok).toBe(true);
+  notes.apply({ do: 'note', text: 'Leche' }, 'es');
+  notes.apply({ do: 'remind', text: 'Llamar a Ana', when: '2026-12-25T15:00' }, 'es');
+  const { list, root, ...rows } = notesApp(notes.list()).view.elements;
+  expect(Object.values(rows).map(r => r.props)).toMatchObject([{ title: 'Llamar a Ana', time: '15:00' }, { title: 'Leche', icon: 'pencil-line' }]);
+  for (let i = 0; i < 40; i++) notes.apply({ do: 'note', text: `${i} ${'ñ'.repeat(490)}` }, 'es');
+  const { view } = notesApp(notes.list());
+  expect(validateView(view)).toMatchObject({ ok: true });
+  expect(Buffer.byteLength(JSON.stringify(view))).toBeLessThan(8192);
+  expect(view.elements.more?.props?.title).toMatch(/^\+\d+$/);
+});
+
+it('calls today and tomorrow by their name', () => {
+  const now = new Date(2026, 11, 24, 23, 0);
+  expect(day(new Date(2026, 11, 24, 23, 30).toISOString(), 'es', now)).toBe('Hoy, jue, 24 dic');
+  expect(day(new Date(2026, 11, 25, 0, 30).toISOString(), 'es', now)).toBe('Mañana, vie, 25 dic');
+  expect(day(new Date(2026, 11, 26, 0, 30).toISOString(), 'es', now)).toBe('sáb, 26 dic');
+});
+
+it('gives the app, and lets delete, only to the robots of the person', async () => {
+  await writeFile(file, JSON.stringify([{ id: 'a', text: 'Secreto', at: '2026-01-01T00:00:00.000Z', lang: 'es' }]));
+  const hub = await startHub({ port: 0, appKey: 'k', notesFile: file, assistant: changed => assistant(dir, async () => 'missing', undefined, changed, async () => ({ models: [] })) });
+  try {
+    const mine = await connectFakeRobot(hub, 'mine', 'k'), stranger = await connectFakeRobot(hub, 'stranger');
+    expect(mine.modules[0]?.map(m => m.id)).toEqual(['fredo-notas']);
+    stranger.forget('a');
+    await new Promise(r => setTimeout(r, 50));
+    expect(JSON.parse(await readFile(file, 'utf8'))).toHaveLength(1);
+    mine.forget('a');
+    await waitFor(() => mine.modules.length === 2);
+    expect(JSON.stringify(mine.modules[1])).toContain('Sin notas');
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual([]);
+    expect(JSON.stringify(stranger.modules)).not.toMatch(/Secreto|fredo-notas/);
+    expect(await (await fetch(`${hub.url}/modules`)).text()).not.toContain('fredo-notas');
   } finally {
     await hub.close();
   }

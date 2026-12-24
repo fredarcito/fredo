@@ -12,6 +12,7 @@ LV_FONT_DECLARE(fredo22)
 LV_FONT_DECLARE(fredo34)
 LV_FONT_DECLARE(fredo48)
 LV_FONT_DECLARE(fredo68)
+LV_FONT_DECLARE(fredo86) // digits and a colon
 }
 namespace fredo {
 namespace {
@@ -34,6 +35,7 @@ double num(const Json &o, const char *key, double fallback = 0) {
     const auto &v = get(o, key);
     return v.IsNumber() ? std::clamp(v.GetDouble(), -1.e12, 1.e12) : fallback;
 }
+int titleLines(const Json &p) { return std::clamp(int(num(p, "lines", 1)), 1, 3); }
 int textLines(const Json &p);
 bool flag(const Json &o, const char *key) {
     const auto &v = get(o, key);
@@ -60,13 +62,14 @@ Color tone(const Json &p, Color fallback = cyan) {
            : eq(t, "bad")     ? coral
            : eq(t, "neutral") ? grey
            : eq(t, "info")    ? cyan
+           : eq(t, "warm")    ? gold
                               : fallback;
 }
 constexpr const char *types[] = {
     "stack",        "center",    "ring",     "list",    "title",     "label",    "text",     "number",
     "delta",        "sparkline", "tag",      "buttons", "icon",      "monogram", "row",      "panel",
     "progressRing", "gauge",     "counter",  "timer",   "toggle",    "slider",   "barChart", "donutChart",
-    "calendar",     "timeline",  "carousel", "qrCode",  "checklist", "waveform",
+    "calendar",     "timeline",  "carousel", "qrCode",  "checklist", "waveform", "clock",
     "character"};
 enum Kind {
     Stack,
@@ -99,6 +102,7 @@ enum Kind {
     QR,
     Checklist,
     Wave,
+    Clock,
     Character // Settings only: the portrait and its colors
 };
 struct Box {
@@ -121,6 +125,14 @@ struct Node {
     bool running = false;
     int code = -1;
 };
+// "15:00" in minutes, or -1.
+int minutes(const char *s) {
+    for (int i = 0; i < 5; ++i)
+        if (i == 2 ? s[i] != ':' : s[i] < '0' || s[i] > '9')
+            return -1;
+    const int h = (s[0] - '0') * 10 + s[1] - '0', m = (s[3] - '0') * 10 + s[4] - '0';
+    return s[5] || h > 23 || m > 59 ? -1 : h * 60 + m;
+}
 // Two centered rows of colors, wide enough apart for a finger.
 Box swatch(const Box &b, int i) {
     const int first = (characterColors() + 1) / 2, row = i >= first;
@@ -131,7 +143,7 @@ Box swatch(const Box &b, int i) {
 constexpr struct { float span, shift; } thick{180, 14};
 constexpr int qrBytes = qrcodegen_BUFFER_LEN_FOR_VERSION(6);
 constexpr int heights[] = {0,   0,   244, 0,  37,  26, 48, 70,  29,  77,  32,  49,  48,  48,  65,
-                           174, 126, 170, 91, 158, 60, 78, 150, 172, 221, 182, 165, 188, 182, 109, 230};
+                           174, 126, 170, 91, 158, 60, 78, 150, 172, 221, 182, 165, 188, 182, 109, 78,  230};
 static_assert(std::size(types) == std::size(heights));
 } // namespace
 } // namespace fredo
@@ -199,7 +211,8 @@ struct Painter {
               const char *more = nullptr) {
         if (!s || !*s || width < 4)
             return false;
-        const lv_font_t *font = size >= 68   ? &fredo68
+        const lv_font_t *font = size >= 86   ? &fredo86
+                                : size >= 68 ? &fredo68
                                 : size >= 48 ? &fredo48
                                 : size >= 34 ? &fredo34
                                              : &fredo22;
@@ -243,7 +256,7 @@ struct Painter {
         } else {
             measure();
             if (lines == 1 && dim.y > font->line_height && font != &fredo22) {
-                font = font == &fredo68 ? &fredo48 : font == &fredo48 ? &fredo34 : &fredo22;
+                font = font == &fredo86 ? &fredo68 : font == &fredo68 ? &fredo48 : font == &fredo48 ? &fredo34 : &fredo22;
                 measure();
             }
         }
@@ -318,6 +331,22 @@ struct Painter {
     void gauge(float x, float y, float radius, float start, float span, float ratio, Color c) {
         arc(x, y, radius, start + span * ratio, start + span, 2, track);
         arc(x, y, radius, start, start + span * ratio, 2, c);
+    }
+    // The edge of the screen as a clock's face, with a dot at the hour. The head covers the
+    // top: no marks there, and the dot goes right under it.
+    void dial(int at, bool paged, Color c) {
+        constexpr float top = 80, under = 74;
+        for (int i = 0; i < 60; ++i) {
+            const float a = i * pi / 30 - pi / 2, dx = std::cos(a), dy = std::sin(a);
+            if (202 + 189 * dy < top || (paged && std::abs(a - pi / 2) < .5f)) // the pages' arc is there
+                continue;
+            const bool hour = i % 5 == 0;
+            const float from = hour ? 178 : 184;
+            line(202 + from * dx, 202 + from * dy, 202 + 191 * dx, 202 + 191 * dy, hour ? 1.7f : 1.2f,
+                 hour ? mix(track, grey, .5f) : track);
+        }
+        const float a = (at % 720) * pi / 360 - pi / 2;
+        dot(202 + 180 * std::cos(a), std::max(under, 202 + 180 * std::sin(a)), 12.5f, c);
     }
     void dot(float x, float y, float radius, Color c) { r.circle(x, y, radius, ink(c)); }
     void line(float x, float y, float a, float b, float width, Color c) {
@@ -471,6 +500,9 @@ struct View::Impl {
         if (type == Row && !*str(p, "title"))
             return -1;
         if (type == Title && eq(str(p, "size"), "lg")) node.height = 51;
+        else if (type == Title) node.height += 30 * (titleLines(p) - 1);
+        if (type == Clock && (node.value = minutes(str(p, "time"))) < 0)
+            return -1;
         if (type == Number) {
             node.height = eq(str(p, "size"), "sm") ? 36 : eq(str(p, "size"), "md") ? 51 : 70;
             skyVisible |= node.height >= 60 && *str(p, "sky");
@@ -626,6 +658,11 @@ const char *View::cutText(const char *key) const {
     }
     return nullptr;
 }
+const char *View::prop(const char *key, const char *name) const {
+    for (int i = 0; impl && i < impl->used; i++)
+        if (eq(impl->nodes[i].key, key)) return str(*impl->nodes[i].props, name);
+    return "";
+}
 bool View::scrolling() const {
     if (open_) return goal_ != scroll_;
     return impl && impl->list && impl->target != impl->list->value;
@@ -707,7 +744,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             float cw = row ? each : g.r.layout ? w : std::min(w, std::max(158.f, safe));
             float cx = row ? x - w / 2 + each / 2 + j * (each + space) : x;
             if (scrolling) cw = w - 16;
-            if (node.type == List && j && top - space / 2 > g.clipTop)
+            if (node.type == List && j && !flag(*nodes[id2].props, "rail") && top - space / 2 > g.clipTop)
                 g.line(x - cw * .4f, top - space / 2, x + cw * .4f, top - space / 2, .65f, track);
             paint(g, id2, {cx, cy, cw, ch});
             if (scrolling) {
@@ -791,7 +828,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         } else
             // "expand": a cut text ends with "… Ver más" and opens the full text when tapped.
             node.cut = g.text(str(p, "text"), x, y, w, node.type == Title || skyVisible ? white : tone(p, grey),
-                              node.type != Title ? 22 : eq(str(p, "size"), "lg") ? 48 : 34, alignment, node.type == Text ? textLines(p) : 1, false,
+                              node.type != Title ? 22 : eq(str(p, "size"), "lg") ? 48 : 34, alignment, node.type == Text ? textLines(p) : node.type == Title ? titleLines(p) : 1, false,
                               flag(p, "expand") ? str(p, "moreLabel", "Ver más") : nullptr) &&
                        flag(p, "expand");
         break;
@@ -803,6 +840,9 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         } else label(buf, y, white, h < 40 ? 34 : h < 60 ? 48 : 68);
         break;
     }
+    case Clock: // its dial goes around the whole screen: View::draw
+        g.text(str(p, "time"), x, y, w, tone(p, white), 86);
+        break;
     case Delta: {
         // Lucide trending-up / trending-down / minus before the value, as in the design.
         formatNumber(digits, sizeof digits, std::fabs(node.value), std::clamp(integer(p, "decimals", 1), 0, 4), false);
@@ -856,7 +896,16 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     case Row: {
         float start = x - w / 2 + 7;
         const char *name = str(p, "icon"), *mono = str(p, "monogram");
-        if (*name || *mono) {
+        if (flag(p, "rail")) {
+            // A stop on a timeline: its hour or its icon, the line, and what it is.
+            const float at = x - w / 2 + 74, a = std::max(g.clipTop, y - h / 2 - 5), z = std::min(g.clipBottom, y + h / 2 + 5);
+            if (*str(p, "time"))
+                g.text(str(p, "time"), at - 41, y, 68, cyan, 34, LV_TEXT_ALIGN_RIGHT);
+            else if (*name && y - 14 >= g.clipTop && y + 14 <= g.clipBottom)
+                g.icon(name, at - 22, y, 25, accent);
+            if (z > a) g.line(at, a, at, z, 1.2f, track);
+            start = at + 12;
+        } else if (*name || *mono) {
             const bool showIcon = y - 17 >= g.clipTop && y + 17 <= g.clipBottom;
             if (showIcon) g.dot(start + 19, y, 17, track);
             if (*name && showIcon)
@@ -1203,7 +1252,7 @@ void View::measure(float &width, float &height) const {
         case Timer: case Progress: width=std::max(width,330.f); break;
         case Gauge: case QR: case Donut:
             width=std::max(width,292.f); break;
-        case Text: case Sparkline: case Wave: case Number: case Carousel:
+        case Text: case Sparkline: case Wave: case Number: case Clock: case Carousel:
             width=std::max(width,326.f); break;
         case Title:
             if (strlen(str(*node.props,"text"))>13) width=354;
@@ -1247,9 +1296,12 @@ void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
     if (r.layout && !open_) {
         const float width=std::min(304.f,r.layout->width-68);
         v.paint(g, 0, {202, 217 + 6 * (1-t), width, v.nodes[0].height});
-    } else if (!open_)
+    } else if (!open_) {
+        for (int i = 0; i < v.used; ++i)
+            if (v.nodes[i].type == Clock) g.dial(int(v.nodes[i].value), pages > 1, tone(*v.nodes[i].props));
         // Centered, but never under the head: a tall view moves down into the free space.
         v.paint(g, 0, {202, std::max(207.f, 66 + v.nodes[0].height / 2) + 9 * (1 - t), 304, v.nodes[0].height});
+    }
     if (pages > 1 && r.layout) {
         float y = 202 + r.layout->height/2 - 32;
         g.line(166,y,238,y,1.5f,track);
@@ -1546,7 +1598,7 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
     case Text:
     case Title:
     case Row:
-        if (n.type == Row && *str(p, "detail")) {
+        if (n.type == Row && *str(p, "detail") && !flag(p, "press")) {
             expand(str(p, "detail"));
             return true;
         }

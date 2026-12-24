@@ -24,6 +24,7 @@ class View {
     bool setText(const char *key, const char *text);
     // The whole text of a cut title or text with "expand", for its "Ver más" panel.
     const char *cutText(const char *key) const;
+    const char *prop(const char *key, const char *name) const;
 #ifdef FREDO_FLOATING
     void measure(float &width, float &height) const;
 #endif

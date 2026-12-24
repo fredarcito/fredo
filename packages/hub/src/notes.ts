@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { z } from 'zod';
-import type { RobotCommand } from '@fredo/protocol';
+import type { Module, RobotCommand } from '@fredo/protocol';
 import type { Inbox } from './inbox.ts';
 
 const TICK_MS = 1000;
@@ -149,6 +149,11 @@ export class Notes {
     return items;
   }
 
+  /** Deleted in the notes app. */
+  forget(id: string): void {
+    if (this.notes.some(note => note.id === id)) this.remove(id);
+  }
+
   /** Answered on a board: put off until `due`, in seconds, or read. */
   settle(id: string, due: number | null): void {
     const note = this.notes.find(one => one.due && REMINDER + one.id === id);
@@ -164,10 +169,10 @@ export class Notes {
     clearInterval(this.timer);
   }
 
-  private async remind({ id, text, lang }: Note): Promise<void> {
+  private async remind({ id, text, lang, due }: Note): Promise<void> {
     const say = WORDS[lang] ?? WORDS.en!;
     try {
-      const { result } = this.inbox.ask({ id: REMINDER + id, source: say.source, title: text, options: [say.later, say.done] });
+      const { result } = this.inbox.ask({ id: REMINDER + id, source: say.source, title: text, detail: hour(due!), options: [say.later, say.done] });
       const { choice } = await result;
       // Not answered: the hub closes, and it comes back with the next one.
       if (choice === say.done) this.remove(id);
@@ -217,11 +222,76 @@ export class Notes {
   }
 }
 
+/** What a robot takes in one view, with room for the rest of it. */
+const VIEW_BYTES = 7000;
+const short = (s: string, max: number) => ([...s].length > max ? `${[...s].slice(0, max - 1).join('')}…` : s);
+
+/** The rows of a list of notes, as a timeline: the reminders at their hour, then the notes. `press`: a tap opens it in the notes app. */
+export function rows(all: Note[], lang: string, press: boolean) {
+  const build = (count: number, most: number) => {
+    const shown = all.slice(0, all.length > count ? count - 1 : count);
+    const list: [string, { type: 'row'; props: Record<string, unknown>; children: never[] }][] = shown.map(({ id, text, due }) => [id, {
+      type: 'row', children: [], props: {
+        rail: true, title: short(text, 40), detail: short(due && !press ? `${when(due, lang)}\n${text}` : text, most),
+        subtitle: due ? date(due, lang) : lang === 'en' ? 'Note' : 'Nota',
+        ...(due ? { time: hour(due) } : { icon: 'pencil-line', tone: 'warm' }), ...(press && { press }),
+      },
+    }]);
+    if (all.length > shown.length) list.push(['more', { type: 'row', children: [], props: { rail: true, title: `+${all.length - shown.length}` } }]);
+    return Object.fromEntries(list);
+  };
+  // With many long ones, less of each; then fewer.
+  for (const [count, most] of [[24, 500], [24, 200], [24, 100], [16, 100]] as const) {
+    const made = build(count, most);
+    if (Buffer.byteLength(JSON.stringify(made)) <= VIEW_BYTES) return made;
+  }
+  return build(12, 60);
+}
+
+/** The app in the robot's menu. Its id is also in the firmware (robot.cpp), which opens each note. */
+export function notesApp(notes: Note[]): Module {
+  const elements: Module['view']['elements'] = notes.length
+    ? { root: { type: 'center', props: {}, children: ['list'] }, list: { type: 'list', props: { scrollable: true }, children: [] } }
+    : {
+        root: { type: 'center', props: { align: 'center' }, children: ['icon', 'title', 'text'] },
+        icon: { type: 'icon', props: { name: 'pencil-line', tone: 'warm' }, children: [] },
+        title: { type: 'title', props: { text: 'Sin notas' }, children: [] },
+        text: { type: 'text', props: { text: 'Decime «anotá que…» o «recordame mañana a las 9…»', lines: 3 }, children: [] },
+      };
+  if (notes.length) {
+    const list = rows(notes, 'es', true);
+    elements.list!.children = Object.keys(list);
+    Object.assign(elements, list);
+  }
+  return { id: 'fredo-notas', name: 'Notas', icon: 'notebook-pen', view: { root: 'root', elements }, createdAt: '', updatedAt: '' };
+}
+
 /** Goes with each question: the agent has no other way to know what "tomorrow at 9" is. */
 export function clock(at = new Date()): string {
   const two = (n: number) => String(n).padStart(2, '0');
   const day = at.toLocaleDateString('en', { weekday: 'long' });
   return `[Local time: ${day} ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}]`;
+}
+
+/** "15:00", as the clock on the screen takes it. */
+export const hour = (due: string): string =>
+  new Date(due).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+/** "vie, 25 dic", with the year only if it is another one. */
+export function date(due: string, lang: string, now = new Date()): string {
+  const at = new Date(due);
+  return new Intl.DateTimeFormat(lang, {
+    weekday: 'short', day: 'numeric', month: 'short', ...(at.getFullYear() !== now.getFullYear() && { year: 'numeric' }),
+  }).format(at);
+}
+
+/** "Mañana, vie, 25 dic": today and tomorrow by their name. Only for what is shown right away: tomorrow it is another day. */
+export function day(due: string, lang: string, now = new Date()): string {
+  const parts = date(due, lang, now);
+  const away = Math.round((new Date(due).setHours(12, 0, 0, 0) - new Date(now).setHours(12, 0, 0, 0)) / 86_400_000);
+  if (away !== 0 && away !== 1) return parts;
+  const name = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(away, 'day');
+  return `${name[0]!.toUpperCase()}${name.slice(1)}, ${parts}`;
 }
 
 /** "vie, 25 dic, 15:00", with the year only if it is another one. */

@@ -23,8 +23,8 @@ const fail = (input: unknown) => {
 };
 
 describe('catalog', () => {
-  it('has the four layouts and 26 components', () => {
-    expect(COMPONENTS).toHaveLength(26);
+  it('has the four layouts and 27 components', () => {
+    expect(COMPONENTS).toHaveLength(27);
     expect(catalog.componentNames.sort()).toEqual([...LAYOUTS, ...COMPONENTS].sort());
   });
 

@@ -1,0 +1,44 @@
+{
+  "root": "root",
+  "elements": {
+    "root": {
+      "type": "center",
+      "props": {
+        "align": "center"
+      },
+      "children": [
+        "n0",
+        "n1",
+        "n2",
+        "n3"
+      ]
+    },
+    "n0": {
+      "type": "label",
+      "props": {
+        "text": "Hoy, jue, 24 dic"
+      }
+    },
+    "n1": {
+      "type": "clock",
+      "props": {
+        "time": "12:00"
+      }
+    },
+    "n2": {
+      "type": "title",
+      "props": {
+        "text": "Llevar los papeles del seguro y la copia de la llave a la casa de Ana antes de que cierre",
+        "lines": 2,
+        "expand": true
+      }
+    },
+    "n3": {
+      "type": "icon",
+      "props": {
+        "name": "bell",
+        "size": "sm"
+      }
+    }
+  }
+}

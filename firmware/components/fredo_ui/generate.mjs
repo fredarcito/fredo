@@ -153,7 +153,7 @@ for (const [index, icon] of builtins.entries()) {
   lines.push('{'+[str(icon),appAccent(icon,index),'{'+iconMask(icon)+'}']+'},');
 }
 lines.push('};','constexpr struct { const char *name; uint8_t mask[Ui::iconSize * Ui::iconSize]; } viewIcons[] = {');
-for (const icon of [...moduleIcons.filter(icon => !builtins.includes(icon)), 'gauge','zap','volume-x','cloud','calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','monitor','droplet','check','circle','circle-check','trending-up','trending-down','minus']) {
+for (const icon of [...moduleIcons.filter(icon => !builtins.includes(icon)), 'pencil-line','gauge','zap','volume-x','cloud','calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','monitor','droplet','check','circle','circle-check','trending-up','trending-down','minus']) {
   lines.push('{'+str(icon)+',{'+iconMask(icon)+'}},');
 }
 lines.push('};','}');
@@ -162,6 +162,6 @@ for (const size of [14,22,34,48,68,86]) {
   const weight = size === 14 || size >= 68 ? '700Bold' : '500Medium';
   const font = root+'node_modules/@expo-google-fonts/space-grotesk/'+weight+'/SpaceGrotesk_'+weight+'.ttf';
   execFileSync(root+'node_modules/.bin/lv_font_conv',['--font',font,'--size',String(Math.round((size === 34 ? 27 : size) * displaySize / face.canvas.targetSize)),'--bpp',retina ? '8' : '4','--no-compress',
-    '--format','lvgl','--lv-include','lvgl.h','-r',size===86?'0x30-0x39':size===14?'0x2b,0x30-0x39':size===68?'0x20-0x7e,0xb0':'0x20-0x7e,0xa1-0xff,0x2026','-o',out+'/fredo'+size+'.c']);
+    '--format','lvgl','--lv-include','lvgl.h','-r',size===86?'0x30-0x3a':size===14?'0x2b,0x30-0x39':size===68?'0x20-0x7e,0xb0':'0x20-0x7e,0xa1-0xff,0x2026','-o',out+'/fredo'+size+'.c']);
 }
 writeFileSync(out+'/assets.hpp',lines.join('\n'));

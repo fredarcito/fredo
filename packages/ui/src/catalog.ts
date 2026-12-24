@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { isIconName, suggestIcons } from './icons.ts';
 
 const line = (max: number) => z.string().min(1).max(max);
-const tone = z.enum(['neutral', 'good', 'bad', 'info']);
+const tone = z.enum(['neutral', 'good', 'bad', 'info', 'warm']);
 const size = z.enum(['sm', 'md', 'lg']);
 
 const iconName = z
@@ -26,7 +26,7 @@ const iconName = z
 export const LAYOUTS = ['stack', 'center', 'ring', 'list'] as const;
 export const COMPONENTS = [
   'progressRing', 'gauge', 'counter', 'timer', 'toggle', 'slider', 'barChart', 'donutChart',
-  'calendar', 'timeline', 'carousel', 'qrCode', 'checklist', 'waveform',
+  'calendar', 'timeline', 'carousel', 'qrCode', 'checklist', 'waveform', 'clock',
   'title', 'label', 'text', 'number', 'delta', 'sparkline', 'tag', 'buttons', 'icon', 'monogram', 'row', 'panel',
 ] as const;
 export type LayoutType = (typeof LAYOUTS)[number];
@@ -68,7 +68,10 @@ export const PROPS = {
   }),
   list: z.object({ scrollable: z.boolean().optional() }),
   // ── Components ─────────────────────────────────────────────────────────────
-  title: z.object({ text: line(60) }),
+  title: z.object({
+    text: line(500), expand: z.boolean().optional().describe('When true, a cut title ends in "… Ver más" and tapping it opens the full text.'),
+    lines: z.number().int().min(1).max(3).optional().describe('Most lines before it is cut. Default 1.'),
+  }),
   label: z.object({ text: line(40) }),
   text: z.object({
     text: line(2000), moreLabel: line(16).optional(), backLabel: line(40).optional(),
@@ -119,6 +122,9 @@ export const PROPS = {
     monogram: z.string().min(1).max(2).optional().describe('One or two letters on the left (instead of an icon).'),
     trailing: line(10).optional().describe('Short text on the right, e.g. "10:00" or "$97K".'),
     delta: z.number().optional().describe('A change in percent on the right (instead of trailing).'),
+    rail: z.boolean().optional().describe('Draw it as a stop on a timeline: `time` or the icon at the left of a line. For every row of the list.'),
+    time: line(5).optional().describe('With rail, e.g. "15:00".'),
+    tone: tone.optional().describe('Of the icon.'),
     unread: z.boolean().optional().describe('A dot that marks something new.'),
   }),
   panel: z.object({
@@ -157,6 +163,7 @@ export const PROPS = {
   checklist: z.object({
     items: z.array(z.union([itemTitle, z.object({ title: itemTitle, checked: z.boolean().optional() })])).min(1).max(3),
   }),
+  clock: z.object({ time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).describe('"HH:MM", 24 hours.'), tone: tone.optional() }),
   waveform: z.object({ values: z.array(sample).min(1).max(120), paused: z.boolean().optional() }),
 } as const satisfies Record<ElementType, z.ZodObject>;
 
@@ -165,7 +172,7 @@ export const DESCRIPTIONS: Record<ElementType, string> = {
   center: 'Layout. Children centered in the middle of the screen, tightly grouped. Good for one big value.',
   ring: 'Layout. Children placed around the edge of the round screen, starting at the top, clockwise.',
   list: 'Layout. Children as rows with dividers, one line each (use row for an icon, a subtitle and a value on the right). Up to 3 rows, or set scrollable:true for up to 24 row children with vertical scrolling.',
-  title: 'Main text. One line; longer text ends in "…".',
+  title: 'Main text. One line (or `lines`); longer text ends in "…".',
   label: 'Small caption above or below a value. One line.',
   text: 'Secondary text. Up to two lines (or `lines`); longer text ends in "…" (or "… Ver más" with expand).',
   number: 'A big numeric value. For weather use sky and a large temperature.',
@@ -189,6 +196,7 @@ export const DESCRIPTIONS: Record<ElementType, string> = {
   carousel: 'Tap left or right to browse 1–8 slides, each a string or { title, icon?, detail? }.',
   qrCode: 'Scannable text or URL. Keep within 106 UTF-8 bytes, at most two codes per view.',
   checklist: 'Tap to check 1–3 tasks, each a string or { title, checked? }.',
+  clock: 'A time of day, very large, with the edge of the screen as its dial. One per view.',
   waveform: '1–120 amplitude samples. Tap to pause the animation. No audio playback.',
   panel: 'A framed summary: an optional caption and one to three one-line bullets.',
 };

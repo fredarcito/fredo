@@ -19,7 +19,7 @@ import { cleanCode, Lan, LocalNetworkError, type LanOptions } from './lan.ts';
 import { buildView, LiveModules, pendingView, type BuildView } from './live.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
 import { keyCheck, person } from './person.ts';
-import { Notes } from './notes.ts';
+import { Notes, notesApp } from './notes.ts';
 import { Relay, type RelayOptions } from './relay.ts';
 import { StatusBoard } from './status.ts';
 import { Watch, type WatchOptions } from './watch.ts';
@@ -126,12 +126,17 @@ export function createApp(
 ) {
   const app = new Hono();
   const live = liveBuild &&
-    new LiveModules(modules, () => void modulesCommand().then(cmd => dispatcher.sync(cmd)), liveBuild);
+    new LiveModules(modules, () => void sendModules(), liveBuild);
   const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
   const robots = new Map<RobotLink, RobotInfo>();
   /** The ones that ring by themselves. */
   const boards = new Set<RobotLink>();
-  if (notes) notes.changed = () => { for (const board of boards) board.send(remindersCommand(notes)); };
+  /** The robots that answer for the person: only they get what is in the notes. */
+  const own = new Set<RobotLink>();
+  if (notes) notes.changed = () => {
+    for (const board of boards) board.send(remindersCommand(notes));
+    void sendModules(own);
+  };
   const sockets = new Set<{ close(code?: number, reason?: string): void }>();
 
   // JSON only: forces a CORS preflight, so other websites cannot post to the hub.
@@ -227,11 +232,17 @@ export function createApp(
 
   // ── Modules (EXPERIMENTAL) ──────────────────────────────────────────────────
   let modulesSeq = 0;
-  const modulesCommand = async (): Promise<RobotCommand> => ({
+  const modulesCommand = async (to: RobotLink): Promise<RobotCommand> => ({
     type: 'modules',
     id: `modules-${Date.now().toString(36)}-${++modulesSeq}`,
-    modules: await modules.list(),
+    modules: [...(notes && own.has(to) ? [notesApp(notes.list())] : []), ...await modules.list()],
   });
+  const sendModules = async (to: Iterable<RobotLink> = robots.keys()): Promise<void> => {
+    for (const link of [...to]) {
+      const cmd = await modulesCommand(link);
+      if (robots.has(link)) link.send(cmd);
+    }
+  };
 
   app.get('/modules', async c => c.json({ modules: await modules.list() }));
 
@@ -240,7 +251,7 @@ export function createApp(
     if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
     const { view, ...input } = parsed.data;
     const module = await modules.save({ ...input, view: view ?? pendingView(input.name) });
-    dispatcher.sync(await modulesCommand());
+    await sendModules();
     // A live module gets its real view right away, then every 15 minutes.
     if (module.source) void live?.refresh(id => id === module.id);
     return c.json(module, 201);
@@ -249,7 +260,7 @@ export function createApp(
   app.delete('/modules/:id', async c => {
     const id = c.req.param('id');
     if (!(await modules.remove(id))) return fail(c, 404, { error: 'not_found' });
-    dispatcher.sync(await modulesCommand());
+    await sendModules();
     return c.json({ id, deleted: true as const });
   });
 
@@ -334,7 +345,8 @@ export function createApp(
             connectedAt: new Date().toISOString(),
           });
           dispatcher.addRobot(self);
-          void modulesCommand().then(cmd => {
+          if (agent && notes && answers) own.add(self);
+          void modulesCommand(self).then(cmd => {
             if (link === self) self.send(cmd);
           });
           if (agent && answers) void assistantsCommand(agent).then(cmd => {
@@ -361,6 +373,13 @@ export function createApp(
           } catch (err) {
             console.error('notes:', (err as Error).message); // the board says it again
           }
+        } else if (link && msg.type === 'forget') {
+          try {
+            notes?.forget(msg.id);
+          } catch (err) {
+            console.error('notes:', (err as Error).message);
+            void sendModules([link]); // it is still there
+          }
         } else if (link && msg.type === 'dismiss') {
           inbox.dismiss(msg.id);
         } else if (link && msg.type === 'priority') {
@@ -383,6 +402,7 @@ export function createApp(
         dispatcher.removeRobot(link);
         robots.delete(link);
         boards.delete(link);
+        own.delete(link);
         link = null;
       },
     };

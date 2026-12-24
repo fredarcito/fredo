@@ -371,7 +371,10 @@ export const AssistantEvent = z.object({ type: z.literal('assistant'), id: text 
 /** EXPERIMENTAL. The person answered a reminder on a board, perhaps a while ago, without the computer: put off until `due` (seconds since 1970), or read (null). The board says it again until `reminders` agrees. */
 export const ReminderEvent = z.object({ type: z.literal('reminder'), id: text, due: z.number().int().positive().max(8.64e12).nullable() });
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent]);
+/** EXPERIMENTAL. The person deleted a note, or a reminder, in the notes app. */
+export const ForgetEvent = z.object({ type: z.literal('forget'), id: text });
+
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────

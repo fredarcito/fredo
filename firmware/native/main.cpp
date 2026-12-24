@@ -138,6 +138,42 @@ static void testVoice() {
 }
 // Reminders: the board rings by itself, and what they answer reaches the computer later.
 static std::time_t wallNow;
+// The notes app: a tap reads one, and from there it can be deleted.
+template <class Snapshot> static void testNotes(Snapshot snapshot) {
+    static std::vector<std::string> sent;
+    sent.clear();
+    fredo::Robot robot(ui, [](const std::string &message) { sent.push_back(message); });
+    auto run = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot.update(ticks);
+            render(ticks + 17);
+        }
+    };
+    auto tap = [&](int x, int y) {
+        ui.pointerDown(int(x * fredo::k), int(y * fredo::k));
+        ui.pointerUp(int(x * fredo::k), int(y * fredo::k));
+        run(700);
+    };
+    const std::string row = R"({"type":"row","props":{"rail":true,"press":true,)";
+    const std::string app = R"({"type":"modules","modules":[{"id":"fredo-notas","name":"Notas","icon":"notebook-pen","view":{"root":"root","elements":{"root":{"type":"center","props":{},"children":["list"]},"list":{"type":"list","props":{"scrollable":true},"children":["a","b","c","d"]},"a":)" +
+        row + R"("time":"20:00","title":"Comprar pan","detail":"Comprar pan","subtitle":"jue, 24 dic"}},"b":)" +
+        row + R"("time":"15:00","title":"Llamar a Ana","detail":"Llamar a Ana por el regalo de su hermana y los pasajes","subtitle":"vie, 25 dic"}},"c":)" +
+        row + R"("icon":"pencil-line","tone":"warm","title":"La clave del portón es verde","detail":"La clave del portón es verde","subtitle":"Nota"}},"d":)" +
+        row + R"("icon":"pencil-line","tone":"warm","title":"Leche","detail":"Leche","subtitle":"Nota"}}}}}]})";
+    check(robot.handle(app, ticks) && robot.openModule(0), "notes app");
+    run(700);
+    snapshot("notes");
+    tap(230, 217);
+    snapshot("notes-open");
+    tap(136, 292);
+    check(sent.empty(), "back deletes nothing");
+    tap(230, 217);
+    tap(268, 292);
+    check(sent == std::vector<std::string>{R"({"type":"forget","id":"b"})"}, "deleted");
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    run(700);
+}
 template <class Snapshot> static void testAlarm(Snapshot snapshot) {
     static std::vector<std::string> sent;
     static std::string saved;
@@ -163,8 +199,8 @@ template <class Snapshot> static void testAlarm(Snapshot snapshot) {
     };
     auto tap = [&](int x) {
         run(300);
-        ui.pointerDown(int(x * fredo::k), int(250 * fredo::k));
-        ui.pointerUp(int(x * fredo::k), int(250 * fredo::k));
+        ui.pointerDown(int(x * fredo::k), int(272 * fredo::k));
+        ui.pointerUp(int(x * fredo::k), int(272 * fredo::k));
         run(34);
     };
     auto list = [&](const char *id, long long due) {
@@ -1695,6 +1731,7 @@ static void test(bool capture, bool review, bool motion) {
     testMaze(shot);
     testPotato(shot);
     testAlarm(shot);
+    testNotes(shot);
     testBattery(shot);
     std::printf("PASS %zu gallery pages and interactive controls\n", std::size(gallery));
     std::sort(draws.begin(), draws.end());

@@ -38,6 +38,7 @@ class Robot {
     void remember(const std::string &json);
     bool ringing() const { return !ring.empty(); }
     void postpone();
+    bool openModule(int index);
     std::time_t (*wall)() = [] { return std::time(nullptr); };
     static constexpr uint32_t ringMs = 60000;
     static constexpr int snoozeSeconds = 600, mostRings = 3;
@@ -50,6 +51,8 @@ class Robot {
   private:
     friend class Ui;
     using S = std::string;
+    S note; // the one that is open in the notes app
+    void openNote(const S &key);
     struct Module { S id, icon, initials, view, mood; };
     struct Item { S id, source, title, detail, label; bool ask, priority; std::vector<S> options; bool own = false; };
     // `due` in seconds since 1970. Quiet: it rang enough, and only waits in the mailbox.
@@ -99,10 +102,11 @@ class Robot {
     bool waiting = false, screenCommand = false, hearing = false;
     void home();
     bool display(const S &json, const S &emotion = "");
-    bool openModule(int index);
     void showList();
     void clock(uint32_t now);
     void showMail();
+    void present(const S &page, int i, bool cut);
+    S hour(const Item &item);
     void closeMail();
     int current() const;
     bool action(Ui::Action a);
