@@ -222,7 +222,9 @@ WebSocket over TLS with that shared key (ECDHE-PSK), so it is encrypted and only
 paired boards get in. On a Mac, the terminal's app needs the Local Network
 permission. The microphones, sensors and OTA are also pending.
 
-The shared menu includes Calendar, Clock, Timer, Settings and Pomodoro.
+The shared menu includes Calendar, Clock, Timer, Settings and Pomodoro. The board
+has one more: the code of its own Wi-Fi, which visitors scan to join. The password
+stays on the board; the hub never gets it.
 Saved modules appear before them. Clock and Calendar use the host's local time.
 Both desktop hosts remember opacity
 and eyes-only mode independently. Countdown state lasts for the process lifetime.

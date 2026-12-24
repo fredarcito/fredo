@@ -39,17 +39,26 @@ static std::string closeSetupNetwork() {
     return key;
 }
 
+// The key it joined with, for the code that visitors scan. Never in the log.
+static std::string keyOf(const std::string &name) {
+    for (const auto &saved : SsidManager::GetInstance().GetSsidList())
+        if (saved.ssid == name) return saved.password;
+    return "";
+}
+
 static void changed(WifiEvent event, const std::string &data) {
     static bool timed;
     switch (event) {
     case WifiEvent::Scanning: show(Ui::Wifi::Connecting); break;
     case WifiEvent::Connecting: show(Ui::Wifi::Connecting, data); break;
-    case WifiEvent::Connected:
-        ESP_LOGI(TAG, "connected");
-        show(Ui::Wifi::Connected, data);
+    case WifiEvent::Connected: {
+        const auto key = keyOf(data);
+        ESP_LOGI(TAG, "connected%s", key.empty() ? " to an open network" : "");
+        show(Ui::Wifi::Connected, data, key);
         hub::online(true);
         if (!timed) timed = esp_netif_sntp_start() == ESP_OK;
         break;
+    }
     case WifiEvent::Disconnected:
         hub::online(false);
         show(Ui::Wifi::Connecting);

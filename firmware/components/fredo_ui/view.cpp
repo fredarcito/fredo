@@ -556,8 +556,12 @@ struct View::Impl {
                 return -1;
             uint8_t scratch[qrBytes];
             node.code = codes++;
-            if (!qrcodegen_encodeText(str(p, "text"), scratch, qr[node.code], qrcodegen_Ecc_MEDIUM, 1, 6,
-                                      qrcodegen_Mask_AUTO, true))
+            auto encode = [&](qrcodegen_Ecc correction) {
+                return qrcodegen_encodeText(str(p, "text"), scratch, qr[node.code], correction, 1, 6,
+                                            qrcodegen_Mask_AUTO, true);
+            };
+            // A long Wi-Fi key only fits with less correction.
+            if (!encode(qrcodegen_Ecc_MEDIUM) && !encode(qrcodegen_Ecc_LOW))
                 return -1;
         }
         return index;

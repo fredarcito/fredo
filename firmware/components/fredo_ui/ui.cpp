@@ -46,7 +46,7 @@ constexpr int step = 82;
 bool Ui::showingSky() const {
     return screen_ == Screen::App && view_ && view_->hasSky();
 }
-int Ui::menuCount() const { return count + (robot_ ? int(robot_->saved()) : 0); }
+int Ui::menuCount() const { return appCount() + (robot_ ? int(robot_->saved()) : 0); }
 float Ui::scrollLimit() const { return std::max(0, (menuCount()+2)/3 - 3) * step; }
 const uint8_t *iconMask(const char *name) {
     for (const auto &app : apps)
@@ -71,8 +71,8 @@ void Ui::showView(View &view) {
     dirty_ = true;
     play(0);
 }
-int Ui::appCount() {
-    return count;
+int Ui::appCount() const {
+    return device ? count : count - 1; // the last one shares the board's own Wi-Fi
 }
 int Ui::duration(int i) {
     return i >= 0 && i < moods ? expressions[i].duration : 0;
@@ -386,7 +386,7 @@ void Ui::open(int i, int dir) {
     oldApp_ = selected_;
     selected_ = (i + menuCount()) % menuCount();
     view_ = nullptr;
-    direction_ = oldApp_ < menuCount()-count ? 0 : dir;
+    direction_ = oldApp_ < menuCount()-appCount() ? 0 : dir;
     paged_ = now_;
     screen_ = Screen::App;
     revealSelection();
@@ -1963,7 +1963,7 @@ void Ui::paint(Raster &r, bool staticContent) {
     };
     const float m = morph_, o = orbit_;
     const float menu = r.layout ? (screen_==Screen::Menu ? smooth(r.layout->reveal)*(1-smooth(o)) : 0) : smooth((m - .21f) / .76f) * (1 - smooth(o / .53f));
-    const int extra = menuCount()-count;
+    const int own = appCount(), extra = menuCount()-own;
     const float page = smooth((now_ - paged_) / 175.f);
     const int sample = selected_ - extra;
     const bool clock = top && !view_ && sample == Clock;
@@ -1979,8 +1979,8 @@ void Ui::paint(Raster &r, bool staticContent) {
         const float wink = clock ? smooth((t-320)/155) * (1-smooth((t-810)/180)) : 0;
         Color target = popAqua;
         if (clock || showingSky()) target = popGold;
-        else if (focus >= 0) target = apps[focus < extra ? focus % count : focus-extra].fg;
-        else if (top && !view_ && sample >= 0 && sample < count) target = apps[sample].fg;
+        else if (focus >= 0) target = apps[focus < extra ? focus % own : focus-extra].fg;
+        else if (top && !view_ && sample >= 0 && sample < own) target = apps[sample].fg;
         if (target != accent_) {
             previousAccent_ = accent_ ? mix(previousAccent_, accent_, smooth((now_-accentChanged_)/160.f)) : target;
             accent_ = target;
@@ -2018,7 +2018,7 @@ void Ui::paint(Raster &r, bool staticContent) {
             if (p.y < -38 || p.y > 442)
                 continue;
             const auto *saved = i<extra ? &robot_->modules[i] : nullptr;
-            const auto &app = apps[saved ? i%count : i-extra];
+            const auto &app = apps[saved ? i%own : i-extra];
             const auto mask = saved ? iconMask(saved->icon.c_str()) : app.mask;
             const float scale = menu * slotScale(p.y, r.layout);
             if (scale < .025f)

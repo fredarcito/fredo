@@ -59,6 +59,18 @@ S first(const S &s, size_t n) {
     }
     return s.substr(0,p);
 }
+// What a phone's camera reads to join a network. Its own marks go escaped.
+S wifiCode(const S &name, const S &key) {
+    auto escaped = [](const S &text) {
+        S out;
+        for (char c : text) {
+            if (std::strchr("\\;,:\"", c)) out += '\\';
+            out += c;
+        }
+        return out;
+    };
+    return "WIFI:T:" + S(key.empty() ? "nopass" : "WPA") + ";S:" + escaped(name) + ";P:" + escaped(key) + ";;";
+}
 // Compose local screens from the same primitives as fredo_view.
 struct Page {
     S children, nodes, gap = "sm", align = "start";
@@ -166,7 +178,7 @@ void Ui::refreshLocal() {
         } else if (wifi_ == Wifi::Setup) {
             p.align = "center";
             p.text("title","label","Escaneá para conectarme");
-            p.add("code","qrCode","\"text\":" + quote("WIFI:T:WPA;S:" + wifiName_ + ";P:" + wifiKey_ + ";;"));
+            p.add("code","qrCode","\"text\":" + quote(wifiCode(wifiName_,wifiKey_)));
             p.text("name","label",wifiName_ + " · " + wifiKey_);
             p.text("address","label","192.168.4.1");
         } else {
@@ -176,6 +188,15 @@ void Ui::refreshLocal() {
             p.add("setup","buttons",S(R"("items":[{"tone":"good","label":)") +
                   (wifi_ == Wifi::Off ? "\"Conectar\"" : "\"Cambiar red\"") + "}]");
         }
+    } else if (builtin() == Guests && wifi_ == Wifi::Connected) {
+        p.align = "center";
+        p.text("title","label","Escaneá para conectarte");
+        p.add("code","qrCode","\"text\":" + quote(wifiCode(wifiName_,wifiKey_)));
+        p.text("name","label",wifiName_);
+    } else if (builtin() == Guests) {
+        p.text("title","title","Wi-Fi");
+        p.text("state","text",wifi_ == Wifi::Off ? S("Primero conectame al Wi-Fi.") : "Conectando…\n" + wifiName_);
+        if (wifi_ == Wifi::Off) p.add("setup","buttons",R"("items":[{"tone":"good","label":"Conectar"}])");
     } else if (builtin() == Settings) {
 #ifdef FREDO_FLOATING
         p.add("size","slider",R"("label":"Tamaño · pt","min":60,"max":135,"step":15,"value":)" + std::to_string(restSize*3/4));
@@ -209,6 +230,11 @@ void Ui::localChange(const char *key, int index, double value) {
         timer_ = Countdown{timer_.duration};
     } else if (name=="cycle") {
         nextPhase(index==0);
+    } else if (name=="setup") {
+        // Its code shows in Settings.
+        selected_ = menuCount()-appCount()+Settings;
+        section_ = Section::Wifi;
+        if (onWifi) onWifi(true);
     } else {
         if (builtin()!=Settings) return;
         if (name=="character" || name=="screen" || name=="audio" || name=="network" ||
@@ -217,10 +243,6 @@ void Ui::localChange(const char *key, int index, double value) {
                 name=="audio" ? Section::Sound : name=="network" ? Section::Network :
                 name=="wifi" ? Section::Wifi : Section::Computer;
             refresh_ = true;
-            return;
-        }
-        if (name=="setup") {
-            if (onWifi) onWifi(true);
             return;
         }
         if (name=="pair") {
@@ -250,7 +272,7 @@ void Ui::setWifi(Wifi state, const char *name, const char *key) {
         express("happy");
         sound(Sound::Happy);
     }
-    if (view_==&local_ && builtin()==Settings) refresh_ = true;
+    if (view_==&local_ && (builtin()==Settings || builtin()==Guests)) refresh_ = true;
 }
 void Ui::setHub(Hub state, const char *text) {
     if (state == Hub::Connected && hub_ == Hub::Pairing) {

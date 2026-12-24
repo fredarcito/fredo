@@ -301,10 +301,10 @@ static void test(bool capture, bool review, bool motion) {
         check(lowerEdge(side * 21) >= lowerEdge(0) + 2, "upper rim cheek");
         check(lowerEdge(side * 100) > 23, "upper rim shoulder");
     }
-    for (int i = 1; i <= Ui::appCount(); i++) {
+    for (int i = 1; i <= ui.appCount(); i++) {
         ui.action(Action::Next);
         step(480);
-        check(ui.selected() == (1 + i) % Ui::appCount(), "app navigation");
+        check(ui.selected() == (1 + i) % ui.appCount(), "app navigation");
         shot("app-" + std::to_string(ui.selected()));
     }
     ui.pointerDown(200, 100);
@@ -473,6 +473,41 @@ static void test(bool capture, bool review, bool motion) {
     ui.action(Action::Back);
     check(ui.screen()==Screen::Face,"Settings goes back to the face");
     step(1100);
+    // For visitors: the code of the network it is on. Only the board has one to share.
+    const auto guests = [&](const char *name) {
+        ui.action(Action::Menu);
+        step(600);
+        for (int i = 0; i < 9 && ui.selected() != 5; ++i) ui.action(ui.selected() < 5 ? Action::Next : Action::Previous);
+        ui.action(Action::Select);
+        step(600);
+        shot(name);
+    };
+    const auto codeShows = [&] { return std::count(std::begin(panel),std::end(panel),fredo::pack(0xffffff)) > 12000; };
+    check(ui.appCount()==6,"the board has one app more");
+    ui.setWifi(Ui::Wifi::Connected,"Casa; de \"Ana\"","una:clave,con\\marcas");
+    guests("guests");
+    check(ui.selected()==5 && codeShows(),"visitors scan the code");
+    ui.setWifi(Ui::Wifi::Connected,std::string(32,'n').c_str(),std::string(63,'k').c_str());
+    step(600);
+    shot("guests-long");
+    check(codeShows(),"the longest name and key fit");
+    ui.setWifi(Ui::Wifi::Off);
+    step(600);
+    shot("guests-off");
+    check(!codeShows(),"no network, no code");
+    wifi.clear();
+    tap(202,255);
+    ui.setWifi(Ui::Wifi::Setup,"Fredo-B9BD","abcdefgh23");
+    step(600);
+    check(wifi=="S" && ui.selected()==3 && codeShows(),"without a network it goes to connect");
+    ui.setWifi(Ui::Wifi::Connected,"Mi casa","clave");
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    step(1100);
+    check(ui.screen()==Screen::Face,"and back to the face");
+    takeHeard();
     const auto resting = panel[int(290*fredo::k)*size + size/2];
     ui.color = 2;
     step(1100);
@@ -708,7 +743,7 @@ static void test(bool capture, bool review, bool motion) {
     std::sort(draws.begin(), draws.end());
     std::printf("PASS %d apps, %d motion clips, %zu frames, %d LVGL flushes\n"
                 "Host render + memory flush, no vsync: median %.3f ms, p95 %.3f ms, max %.3f ms\n",
-                Ui::appCount(), Ui::expressionCount() - 1, draws.size(), flushes, draws[draws.size() / 2],
+                ui.appCount(), Ui::expressionCount() - 1, draws.size(), flushes, draws[draws.size() / 2],
                 draws[draws.size() * 95 / 100], draws.back());
 }
 // Measure the full desktop presentation loop, separately from headless render time.

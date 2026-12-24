@@ -91,7 +91,7 @@ class Ui {
     enum class Micro { None, Glance, Brow, Tilt };
     Micro microGesture() const { return micro_; }
     bool asleep() const { return sleeping_; }
-    static int appCount();
+    int appCount() const;
     uint32_t timerRemaining(bool pomodoro = false) const { return pomodoro ? pomodoro_.remaining : timer_.remaining; }
     bool eyesOnly = false;
     /// The pet can connect agents itself. Not when the desktop app opened it.
@@ -132,7 +132,7 @@ class Ui {
     float scrollLimit() const;
     View *view_ = nullptr;
     View local_;
-    enum Builtin { Calendar, Clock, Timer, Settings, Pomodoro };
+    enum Builtin { Calendar, Clock, Timer, Settings, Pomodoro, Guests };
     int builtin() const { return selected_ - (menuCount() - appCount()); }
     void refreshLocal();
     void localChange(const char *key, int index, double value);

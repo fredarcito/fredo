@@ -148,12 +148,12 @@ function iconMask(icon) {
   return mask.join(',');
 }
 lines.push('constexpr App apps[] = {');
-const builtins = ['calendar-days', 'clock', 'timer', 'settings', 'target'];
+const builtins = ['calendar-days', 'clock', 'timer', 'settings', 'target', 'wifi'];
 for (const [index, icon] of builtins.entries()) {
   lines.push('{'+[str(icon),appAccent(icon,index),'{'+iconMask(icon)+'}']+'},');
 }
 lines.push('};','constexpr struct { const char *name; uint8_t mask[Ui::iconSize * Ui::iconSize]; } viewIcons[] = {');
-for (const icon of [...moduleIcons.filter(icon => !builtins.includes(icon)), 'gauge','cloud','calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','wifi','monitor','droplet','check','trending-up','trending-down','minus']) {
+for (const icon of [...moduleIcons.filter(icon => !builtins.includes(icon)), 'gauge','cloud','calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','monitor','droplet','check','trending-up','trending-down','minus']) {
   lines.push('{'+str(icon)+',{'+iconMask(icon)+'}},');
 }
 lines.push('};','}');
