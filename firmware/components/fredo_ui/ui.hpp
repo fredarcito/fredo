@@ -188,6 +188,12 @@ class Ui {
     float morph_ = 0, orbit_ = 0, offset_ = 0, target_ = 0, speed_ = 0, pull_ = 0;
     float downX_ = 0, downY_ = 0, lastY_ = 0, startOffset_ = 0;
     bool down_ = false, dragging_ = false, sleeping_ = false, dirty_ = true;
+    // Tickles: strokes over the face, each one back against the last.
+    void rub(float x, float y);
+    float rubX_ = 0, rubY_ = 0, strokeX_ = 0, strokeY_ = 0;
+    int strokes_ = 0;
+    uint32_t strokeAt_ = 0, laughedAt_ = 0;
+    bool tickled_ = false;
     // Life at rest (motion.idle): the next random wait, the last move and whether
     // the clip playing is one of them (a lone yawn goes back instead of dozing).
     uint32_t idleWait_ = 0, seed_ = 0x9e3779b9u;

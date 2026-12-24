@@ -30,7 +30,7 @@
 <body>
 <main>
   <h1>¿Cómo suena Fredo?</h1>
-  <p>Son los mismos 9 momentos en tres estilos. Repetí un botón: cada vez sale un poco distinto, como lo haría Fredo.</p>
+  <p>Son los mismos 10 momentos en tres estilos. Repetí un botón: cada vez sale un poco distinto, como lo haría Fredo.</p>
   <div class="controls">
     <label>Volumen <input id="volume" type="range" min="0" max="100" value="60"></label>
     <label><input id="small" type="checkbox" checked> Imitar un parlante chico</label>
@@ -53,6 +53,13 @@ const SOUNDS = [
     { at:0, length:.10, pitch:[850,1100], mouth:[.3,.8], loud:.8 },
     { at:.12, length:.10, pitch:[1050,1350], mouth:[.3,.9], loud:.9 },
     { at:.24, length:.34, pitch:[1300,1750,1600], mouth:[.4,1,.5], loud:1, vibrato:[17,.05] } ] },
+  // A giggle: short notes that climb once and then come down.
+  { id:'laugh', name:'Le hacés cosquillas', level:1, say:[
+    { at:0, length:.10, pitch:[1250,1500,1350], mouth:[.2,.8,.4], loud:.8 },
+    { at:.16, length:.10, pitch:[1450,1700,1500], mouth:[.2,.9,.4], loud:1 },
+    { at:.32, length:.10, pitch:[1350,1600,1400], mouth:[.2,.9,.4], loud:.95 },
+    { at:.48, length:.10, pitch:[1200,1450,1250], mouth:[.2,.8,.3], loud:.85 },
+    { at:.64, length:.22, pitch:[1100,1300,950], mouth:[.2,.7,.1], loud:.7, vibrato:[14,.03] } ] },
   { id:'surprised', name:'Sorprendido', level:1, say:[
     { at:0, length:.24, pitch:[560,900,2100], mouth:[0,.5,1], loud:1 } ] },
   { id:'dizzy', name:'Mareado', level:.85, say:[

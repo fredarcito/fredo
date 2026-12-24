@@ -4,13 +4,13 @@
 namespace fredo {
 // Fredo's sounds, chosen in design/fredo-sonidos.html: he wakes up in bubbles
 // ("Gelatina") and says everything else as a little robot ("Robotito").
-enum class Sound { Wake, Touch, Happy, Surprised, Dizzy, Sleep, Question, Approve, Yawn };
+enum class Sound { Wake, Touch, Happy, Surprised, Dizzy, Sleep, Question, Approve, Yawn, Laugh };
 
 // Generates one sound at a time, in pieces, with no recordings or allocations.
 class Voice {
   public:
     static constexpr int rate = 24000;
-    static constexpr int sounds = 9;
+    static constexpr int sounds = 10;
     // The seed varies pitch and pace a little: never twice the same.
     void start(Sound sound, uint32_t seed);
     // Mono samples. Returns how many it wrote: fewer than asked once it ends.

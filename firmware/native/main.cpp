@@ -76,7 +76,7 @@ static void check(bool ok, const char *what) {
 static std::string heard;
 static std::string takeHeard() { return std::exchange(heard, {}); }
 static void listen() {
-    ui.onSound = [](fredo::Sound sound) { heard += "WTHUDSQAY"[int(sound)]; };
+    ui.onSound = [](fredo::Sound sound) { heard += "WTHUDSQAYL"[int(sound)]; };
 }
 static void testVoice() {
     for (int s = 0; s < fredo::Voice::sounds; ++s) {
@@ -562,6 +562,42 @@ static void test(bool capture, bool review, bool motion) {
     ui.pointerUp(230, 230);
     step(480);
     check(ui.expression() == 0, "wake");
+    // Tickles: rubbing the face back and forth. Neither a swipe up that changes its mind nor a slow caress.
+    listen();
+    takeHeard();
+    const auto happy = std::string("happy");
+    auto expression = [] { return std::string(Ui::expressionName(ui.expression())); };
+    auto rub = [&](int strokes, int ms, bool across = true) {
+        for (int i = 0; i < strokes; ++i)
+            for (int x : {30, 60, 90, 60, 30}) {
+                const int at = 230 + (i % 2 ? x - 60 : 60 - x);
+                across ? ui.pointerMove(at, 230) : ui.pointerMove(230, at);
+                step(ms / 5);
+            }
+    };
+    ui.pointerDown(230, 300);
+    for (int y : {240, 180, 120, 180, 240, 300}) { ui.pointerMove(230, y); step(34); }
+    ui.pointerUp(230, 300);
+    ui.pointerDown(230, 230);
+    rub(6, 1700);
+    ui.pointerUp(230, 230);
+    step(800);
+    check(takeHeard().empty() && ui.expression() == 0 && ui.screen() == Screen::Face, "a swipe back and a caress are no tickles");
+    for (bool across : {true, false}) {
+        ui.pointerDown(230, 330);
+        rub(3, 170, across);
+        check(takeHeard() == "L" && expression() == happy, "tickles make it laugh");
+        shot(across ? "tickle" : "tickle-up");
+        rub(14, 170, across);
+        const auto more = takeHeard();
+        check(more == "L" || more == "LL", "it laughs again while they last, not at every stroke");
+        ui.pointerMove(230, 120);
+        ui.pointerUp(230, 120);
+        takeHeard(); // that last stroke may have been a tickle too
+        step(1700);
+        check(ui.screen() == Screen::Face && ui.expression() == 0 && takeHeard().empty(), "letting go opens nothing");
+    }
+    ui.onSound = nullptr;
     for (int page = 0; page < int(std::size(gallery)); ++page) {
         showPage(page);
         step(560);

@@ -17,7 +17,7 @@ struct Syllable {
 struct Phrase {
     float gain; // brings the raw sound to its level
     int count;
-    Syllable say[3];
+    Syllable say[5];
 };
 constexpr Phrase phrases[] = {
     {.57f, 2, {{0, .62f, 4, {420, 380, 560, 900}, 4, {0, .5f, 1, .3f}, .8f, 7, .02f},
@@ -38,6 +38,11 @@ constexpr Phrase phrases[] = {
     {.28f, 3, {{.42f, 1.15f, 4, {430, 520, 700, 900}, 4, {0, .3f, .7f, 1}, .5f},
                {1.62f, 1.45f, 5, {1020, 960, 760, 540, 360}, 5, {1, .95f, .7f, .35f, .05f}, .9f, 5, .02f},
                {3.18f, .16f, 2, {520, 430}, 2, {.5f, .05f}, .45f}}},
+    {.23f, 5, {{0, .10f, 3, {1250, 1500, 1350}, 3, {.2f, .8f, .4f}, .8f},
+               {.16f, .10f, 3, {1450, 1700, 1500}, 3, {.2f, .9f, .4f}, 1},
+               {.32f, .10f, 3, {1350, 1600, 1400}, 3, {.2f, .9f, .4f}, .95f},
+               {.48f, .10f, 3, {1200, 1450, 1250}, 3, {.2f, .8f, .3f}, .85f},
+               {.64f, .22f, 3, {1100, 1300, 950}, 3, {.2f, .7f, .1f}, .7f, 14, .03f}}},
 };
 static_assert(std::size(phrases) == Voice::sounds);
 constexpr float pi = 3.14159265f;

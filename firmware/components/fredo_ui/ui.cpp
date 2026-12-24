@@ -469,6 +469,24 @@ void Ui::action(Action a) {
         open(selected_ + dir, dir);
     }
 }
+void Ui::rub(float x, float y) {
+    const float dx = x - rubX_, dy = y - rubY_;
+    if (std::hypot(dx, dy) < 14) return; // about a millimeter and a half of the board
+    rubX_ = x;
+    rubY_ = y;
+    if (dx * strokeX_ + dy * strokeY_ > 0) return; // still the same stroke
+    strokes_ = now_ - strokeAt_ < 450 ? strokes_ + 1 : 1;
+    strokeAt_ = now_;
+    strokeX_ = dx;
+    strokeY_ = dy;
+    constexpr int laugh = int(Mood::happy);
+    // Swiping up and changing one's mind is two strokes. He laughs while it lasts.
+    if (strokes_ < 4 || (mood_ == laugh && now_ - laughedAt_ < uint32_t(duration(laugh)))) return;
+    laughedAt_ = now_;
+    tickled_ = true;
+    play(laugh);
+    sound(Sound::Laugh);
+}
 void Ui::pointerDown(int x, int y) {
     if (x < 0 || y < 0 || x >= size || y >= size)
         return;
@@ -478,8 +496,11 @@ void Ui::pointerDown(int x, int y) {
     pressed_ = moved_ = idle_ = activity_ = now_;
     if (view_)
         view_->touch(View::Touch::Down, x / k, y / k, now_);
-    downX_ = x / k;
-    downY_ = lastY_ = y / k;
+    downX_ = rubX_ = x / k;
+    downY_ = lastY_ = rubY_ = y / k;
+    strokes_ = 0;
+    strokeX_ = strokeY_ = 0;
+    tickled_ = false;
     startOffset_ = target_ = offset_;
     speed_ = 0;
 }
@@ -492,13 +513,14 @@ void Ui::pointerMove(int x, int y) {
         aimX_ = std::clamp((px - 202) / half, -1.f, 1.f);
         aimY_ = std::clamp((py - (adaptive() ? 202 : 188)) / half, -1.f, 1.f);
     }
+    if (screen_ == Screen::Face && !sleeping_) rub(px, py);
     if (!down_)
         return;
     if (view_ && view_->touch(View::Touch::Move, px, py, now_))
         return;
     dragging_ |= std::abs(px - downX_) + std::abs(py - downY_) > 10;
     if (screen_ == Screen::Face)
-        lastY_ = std::abs(px - downX_) < downY_ - py ? py : downY_;
+        lastY_ = !tickled_ && std::abs(px - downX_) < downY_ - py ? py : downY_;
     if (dragging_ && screen_ == Screen::Menu) {
         float dt = float(std::max<uint32_t>(1, now_ - moved_));
         speed_ = lerp(speed_, (lastY_ - py) / dt, dt / (32 + dt));
@@ -537,6 +559,7 @@ void Ui::pointerUp(int x, int y) {
             sound(Sound::Wake);
             return;
         }
+        if (tickled_) return;
         if (dy < -48 && -dy > std::abs(dx))
             action(Action::Menu);
         else if (!dragging_)
