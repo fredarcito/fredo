@@ -204,7 +204,7 @@ static bool touched() {
 }
 
 static uint32_t clockNow() { return uint32_t(esp_timer_get_time() / 1000); }
-static uint32_t napSince, lastOnline;
+static uint32_t napSince, lastCharged;
 
 // Nobody uses him: the screen fades out and everything slows down.
 static bool fallAsleep(uint32_t now) {
@@ -230,15 +230,17 @@ static bool fallAsleep(uint32_t now) {
     esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
     ESP_LOGI(TAG, "asleep");
     napping = true;
-    napSince = lastOnline = clockNow();
+    napSince = lastCharged = clockNow();
+    hub::hurry(false);
     power::awake(false);
     return true;
 }
 
-// Asleep: he looks at the buttons and the computer now and then. Without the cable and
-// away from the Wi-Fi he ends up turning himself off.
+// Asleep: he looks at the buttons and the computer now and then, for as long as the battery
+// lasts. Almost empty, he turns himself off while the small button can still wake him.
 static void nap() {
-    constexpr uint32_t alone = 15 * 60000;
+    constexpr int empty = 2; // %
+    constexpr uint32_t sure = 60000; // one wrong reading is not enough
     // The network's task also needs the lock, to say how it goes.
     bsp_display_unlock();
     vTaskDelay(pdMS_TO_TICKS(ui.plugged() ? 20 : 100));
@@ -252,6 +254,7 @@ static void nap() {
     if (!ui.resting(now)) {
         power::awake(true);
         esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+        hub::hurry(true);
         lv_indev_enable(nullptr, true);
         napping = false;
         woken = true;
@@ -262,9 +265,9 @@ static void nap() {
         ESP_LOGI(TAG, "awake after %u s: processor %.0f C, power chip %.0f C", unsigned((now - napSince) / 1000), heat.processor, heat.charger);
         return;
     }
-    if (ui.online() || ui.plugged() || ui.counting()) lastOnline = now;
-    if (now - lastOnline < alone) return;
-    ESP_LOGI(TAG, "alone for too long: off");
+    if (ui.plugged() || ui.battery().level > empty || ui.counting()) lastCharged = now;
+    if (now - lastCharged < sure) return;
+    ESP_LOGI(TAG, "battery almost empty: off");
     screen::off();
     hub::online(false);
     esp_wifi_stop();

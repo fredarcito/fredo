@@ -135,7 +135,6 @@ class Ui {
     void tick(uint32_t now) { now_ = now; tickLocal(now); }
     void wake();
     bool plugged() const { return battery_.level < 0 || battery_.plugged; }
-    bool online() const { return wifi_ == Wifi::Connected; }
     bool counting() const { return timer_.running || pomodoro_.running; }
     // Fredo owns the screen, speaker and network (the board): Settings has a
     // section for each. Elsewhere they belong to the computer.

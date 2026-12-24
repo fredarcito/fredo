@@ -9,6 +9,8 @@ namespace hub {
 void start(fredo::Ui &ui);
 // From the network: there is Wi-Fi, or not any more.
 void online(bool on);
+// Someone uses him: look for the computer often. Asleep, less and less, to spare the battery.
+void hurry(bool on);
 // A hub is on the other end.
 bool linked();
 // None of these waits. poll: the next message, or empty.

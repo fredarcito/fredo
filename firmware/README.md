@@ -204,8 +204,10 @@ only when it is left without any power, so Fredo sets it each time he starts.
 
 Nobody uses him: the screen fades out after 30 seconds on the battery and 5 minutes on the
 cable (Ajustes, Energía), and the chip naps between looks at the buttons and the Wi-Fi. Either
-button wakes him, and so does a question from an agent; a card does not. On the battery, after
-15 minutes without the computer, he turns himself off. Two traps, both seen on the board:
+button wakes him, and so does a question from an agent; a card does not. Asleep he
+stays on the Wi-Fi and, if the computer is gone, keeps looking for it: every 2 seconds at first
+and up to every 32 (without Wi-Fi, he looks for a network up to every 5 minutes). He only turns
+himself off with the battery at 2 % for a minute. Two traps, both seen on the board:
 
 - Light sleep leaves its timer armed, and it would turn him on again seconds after turning
   him off. `buttons::sleep` disables every wake-up source first.

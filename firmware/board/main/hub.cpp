@@ -32,6 +32,7 @@ static bool paired;
 
 static std::mutex lock; // guards what follows
 static bool wifi;
+static bool hurried = true; // someone uses him
 static std::string code; // being paired: what the person types there
 static bool pairingLink; // the open connection is a pairing's
 static std::string reply; // and this is what the hub said
@@ -340,8 +341,13 @@ static void run(void *) {
                 if (opened) misses = 1;
             }
         }
-        // Hubs that do not know this key, or nobody at the other end: ask less and less.
-        wait = (hubs.empty() && !tried) || opened || !pairing.empty() ? 2000 : std::min(2 * wait, 32000);
+        bool often;
+        {
+            std::lock_guard guard(lock);
+            often = hurried;
+        }
+        // Hubs that do not know this key, nobody at the other end, or he is asleep: ask less and less.
+        wait = (hubs.empty() && !tried && often) || opened || !pairing.empty() ? 2000 : std::min(2 * wait, 32000);
         stale = stale || opened;
         // Just paired: come back with the new key right away.
         if (!pairing.empty() && (opened || paired != before)) continue;
@@ -356,6 +362,15 @@ void hub::online(bool on) {
         wifi = on;
     }
     wake();
+}
+
+void hub::hurry(bool on) {
+    {
+        std::lock_guard guard(lock);
+        if (hurried == on) return;
+        hurried = on;
+    }
+    if (on) wake(); // look now, not when the wait is over
 }
 
 void hub::send(const std::string &json) {
