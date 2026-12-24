@@ -48,34 +48,136 @@ FREDO_HOT void Raster::circle(float x, float y, float r, Color c, float opacity)
             fringe(i);
     }
 }
-FREDO_HOT void Raster::bar(float x, float end, float y, float r, int count, Color c, float opacity) {
-    constexpr float edge = .65f;
-    const float outer = r + edge, inv = 1.f / (4 * r * edge), gap = (end - x) / count;
-    const int left = std::max(clip.x0, int(std::ceil(x - outer))), right = std::min(clip.x1 - 1, int(end + outer));
-    for (int j = std::max(clip.y0, int(std::ceil(y - outer))); j < clip.y1 && j <= y + outer; ++j) {
-        const float in = r * r - (j - y) * (j - y);
-        // What stays uncovered `at` pixels from the first dot.
-        auto open = [&](float at) {
-            float rest = 1;
-            const int last = std::min(count, int((at + outer) / gap));
-            for (int i = std::max(0, int((at - outer) / gap)); i <= last && rest > .002f; ++i)
-                rest *= 1 - opacity * sat(.5f + (in - (i * gap - at) * (i * gap - at)) * inv);
-            return rest;
-        };
-        const int a = std::clamp(int(std::ceil(x + outer)) + 1, left, right + 1);
-        const int b = std::clamp(int(end - outer) - 1, a, right + 1);
-        for (int i = left; i < a; ++i)
-            pixel(i, j, c, 1 - open(i - x));
-        if (a < b) {
-            const float cover = 1 - open((end - x) * .5f);
-            if (cover > .99f)
-                span(j, a, b, pack(c));
-            else
-                for (int i = a; i < b; ++i)
-                    pixel(i, j, c, cover);
+// A row of dots about a pixel apart: what all of them add up to, from 0 to 256, at a pixel
+// `along` from the first one and `aside` of the line they follow.
+namespace {
+struct Stroke {
+    static constexpr float edge = .65f;
+    static constexpr int steps = 16;
+    const float r, opacity, length, outer = r + edge, inv = 1 / (4 * r * edge), dots, dense;
+    // Far from the ends only `aside` matters: from where it stops being solid to the outside.
+    const float solid = opacity < 1 ? 0 : std::max(0.f, r - edge), scale = steps / (outer - solid);
+    float middle[steps + 1]{};
+    Stroke(float r, float length, int count, float opacity)
+        : r(r), opacity(opacity), length(length), dots(count), dense(count / std::max(.01f, length)) {
+        for (int i = 0; i < steps; ++i)
+            middle[i] = 256 * (1 - open(length * .5f, solid + i / scale));
+    }
+    // What stays uncovered, from 0 to 1.
+    FREDO_HOT float open(float along, float aside) const {
+        const float in = r * r - aside * aside, gap = 1 / dense;
+        const float last = std::min(dots, (along + outer) * dense);
+        float rest = 1;
+        for (float i = std::max(0, int((along - outer) * dense)); i <= last && rest > .002f; ++i)
+            rest *= 1 - opacity * sat(.5f + (in - (i * gap - along) * (i * gap - along)) * inv);
+        return rest;
+    }
+    static unsigned cover(float open) { return unsigned(256 * (1 - open) + .5f); }
+    unsigned through(float aside) const {
+        const float at = (aside - solid) * scale;
+        const int i = int(at);
+        return at <= 0 ? 256 : i >= steps ? 0 : unsigned(lerp(middle[i], middle[i + 1], at - i) + .5f);
+    }
+};
+} // namespace
+FREDO_HOT void Raster::line(float x, float y, float x2, float y2, float radius, Color c, float opacity) {
+    x *= k, y *= k, x2 *= k, y2 *= k, radius *= k;
+    const float x0 = std::min(x, x2), x1 = std::max(x, x2), y0 = std::min(y, y2), y1 = std::max(y, y2);
+    const float reach = radius + 2;
+    if (radius <= 0 || !covers(x0 - reach, y0 - reach, x1 + reach, y1 + reach))
+        return;
+    const float length = std::hypot(x1 - x0, y1 - y0);
+    const Stroke stroke(radius, length, 1 + int(std::max(x1 - x0, y1 - y0)), opacity);
+    const float outer = stroke.outer;
+    if (const bool upright = x0 == x1; upright || y0 == y1) {
+        // Between the ends, each of its columns (or rows, when level) is the same all along.
+        const float from = upright ? y0 : x0, to = upright ? y1 : x1, middle = upright ? x : y;
+        const int body = int(std::ceil(from + outer)), tail = int(std::floor(to - outer));
+        const int first = std::max(upright ? clip.y0 : clip.x0, int(std::ceil(from - outer)));
+        const int last = std::min((upright ? clip.y1 : clip.x1) - 1, int(std::floor(to + outer)));
+        for (int n = std::max(upright ? clip.x0 : clip.y0, int(std::ceil(middle - outer)));
+             n < (upright ? clip.x1 : clip.y1) && n <= middle + outer; ++n) {
+            const float aside = std::abs(n - middle);
+            const unsigned through = stroke.through(aside);
+            for (int m = first; m <= last; ++m) {
+                const unsigned cover = m < body || m > tail ? Stroke::cover(stroke.open(m - from, aside)) : through;
+                upright ? blend256(n, m, c, cover) : blend256(m, n, c, cover);
+            }
         }
-        for (int i = b; i <= right; ++i)
-            pixel(i, j, c, 1 - open(i - x));
+        return;
+    }
+    const float ux = (x2 - x) / length, uy = (y2 - y) / length;
+    for (int j = std::max(clip.y0, int(std::ceil(y0 - outer))); j < clip.y1 && j <= y1 + outer; ++j) {
+        // It crosses each row only for a while.
+        const float dy = j - y, middle = x + dy * ux / uy, half = outer / std::abs(uy);
+        const float right = std::min(x1 + outer, middle + half);
+        for (int i = std::max(clip.x0, int(std::ceil(std::max(x0 - outer, middle - half)))); i < clip.x1 && i <= right; ++i) {
+            const float dx = i - x, along = dx * ux + dy * uy, aside = std::abs(dx * uy - dy * ux);
+            const bool end = along < outer || along > length - outer;
+            blend256(i, j, c, end ? Stroke::cover(stroke.open(along, aside)) : stroke.through(aside));
+        }
+    }
+}
+FREDO_HOT void Raster::arc(float x, float y, float r, float start, float end, float width, Color c) {
+    x *= k, y *= k, r *= k, width *= k;
+    const Point a{std::cos(start), std::sin(start)}, b{std::cos(end), std::sin(end)};
+    // Its ends, and the sides of the circle it goes through: left, top, right and bottom.
+    float box[] = {std::min(a.x, b.x), std::min(a.y, b.y), std::max(a.x, b.x), std::max(a.y, b.y)};
+    for (int side = int(std::ceil(start * 2 / pi)); side * pi / 2 < end; ++side)
+        box[(side + 2) & 3] = side & 2 ? -1 : 1;
+    const float reach = width + 2;
+    if (!covers(x + box[0] * r - reach, y + box[1] * r - reach, x + box[2] * r + reach, y + box[3] * r + reach))
+        return;
+    const float length = (end - start) * r, half = .5f / r;
+    const Stroke stroke(width, length, 1 + int(length), 1);
+    const float outer = stroke.outer, hollow = std::max(0.f, r - outer);
+    const bool wide = end - start > pi;
+    for (int j = std::max(clip.y0, int(std::ceil(y + box[1] * r - outer))); j < clip.y1 && j <= y + box[3] * r + outer; ++j) {
+        const float dy = j - y, in = dy * dy - r * r;
+        const float far = std::sqrt(std::max(0.f, (r + outer) * (r + outer) - dy * dy));
+        const float hole = std::sqrt(std::max(0.f, hollow * hollow - dy * dy));
+        // The distance to the circle: this near, two terms of its root are plenty.
+        auto aside = [&](float dx) {
+            const float off = (dx * dx + in) * half;
+            return std::abs(off - off * off * half);
+        };
+        // A row crosses the ring at the left and at the right of its hole.
+        for (const bool right : {false, true}) {
+            const int from = std::max(clip.x0, int(std::ceil(x + (right ? hole : -far))));
+            const int to = std::min(clip.x1, right ? int(std::floor(x + far)) + 1 : int(std::ceil(x - hole)));
+            if (from >= to)
+                continue;
+            // How far a pixel is past the start and from the end.
+            auto past = [&](float dx) { return a.x * dy - a.y * dx; };
+            auto left = [&](float dx) { return b.y * dx - b.x * dy; };
+            auto inside = [&](float dx) { return wide ? past(dx) >= 0 || left(dx) >= 0 : past(dx) >= 0 && left(dx) >= 0; };
+            auto meets = [&](Point end) {
+                return std::abs(dy - end.y * r) < outer && from < x + end.x * r + outer && to > x + end.x * r - outer;
+            };
+            if (!meets(a) && !meets(b)) {
+                // Away from the ends, all of it belongs to the arc or none does.
+                if (inside((from + to) * .5f - x))
+                    for (int i = from; i < to; ++i)
+                        blend256(i, j, c, stroke.through(aside(i - x)));
+                continue;
+            }
+            for (int i = from; i < to; ++i) {
+                const float dx = i - x, off = aside(dx);
+                const bool first = std::abs(past(dx)) < outer && a.x * dx + a.y * dy > 0;
+                const bool final = std::abs(left(dx)) < outer && b.x * dx + b.y * dy > 0;
+                if (off >= outer || (!first && !final && !inside(dx)))
+                    continue;
+                if (!first && !final) {
+                    blend256(i, j, c, stroke.through(off));
+                    continue;
+                }
+                // On a nearly closed ring both ends meet; on a short arc they are the same dots.
+                float open = first ? stroke.open(past(dx), off) : 1;
+                if (final && (wide || !first))
+                    open *= stroke.open(length - left(dx), off);
+                blend256(i, j, c, Stroke::cover(open));
+            }
+        }
     }
 }
 FREDO_HOT void Raster::mask(const uint8_t *alpha, float x, float y, float side, Color c, float opacity) {

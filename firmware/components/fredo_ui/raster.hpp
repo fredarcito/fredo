@@ -180,27 +180,9 @@ struct Raster {
 #endif
     }
     void circle(float x, float y, float r, Color c, float opacity = 1);
-    // A level line of `count` + 1 dots, each pixel blended once with what they add up to.
-    void bar(float x, float end, float y, float r, int count, Color c, float opacity);
-    void line(float x, float y, float x2, float y2, float radius, Color c, float opacity = 1) {
-        const int count = 1 + int(std::max(std::abs(x2 - x), std::abs(y2 - y)) * k);
-        const float reach = radius * k + 2;
-        if (!covers(std::min(x, x2) * k - reach, std::min(y, y2) * k - reach, std::max(x, x2) * k + reach, std::max(y, y2) * k + reach))
-            return;
-        if (std::abs(y2 - y) < .001f && count > 4)
-            return bar(std::min(x, x2) * k, std::max(x, x2) * k, y * k, radius * k, count, c, opacity);
-        // Only the dots that show in this stripe.
-        int first = 0, last = count;
-        if (const float rise = (y2 - y) * k; std::abs(rise) > 1) {
-            const float a = (clip.y0 - reach - y * k) / rise, b = (clip.y1 + reach - y * k) / rise;
-            first = std::max(0, int(std::min(a, b) * count) - 1);
-            last = std::min(count, int(std::max(a, b) * count) + 1);
-        }
-        for (int i = first; i <= last; i++) {
-            float t = float(i) / count;
-            circle(lerp(x, x2, t), lerp(y, y2, t), radius, c, opacity);
-        }
-    }
+    // Round-ended strokes, each pixel blended once.
+    void line(float x, float y, float x2, float y2, float radius, Color c, float opacity = 1);
+    void arc(float x, float y, float r, float start, float end, float width, Color c);
     // A full ring blended once per pixel, so a translucent ring stays even.
     void ring(float x, float y, float r, float width, Color c, float opacity = 1) {
         x *= k;
@@ -215,21 +197,6 @@ struct Raster {
                 const float d = std::hypot(i - x, j - y);
                 pixel(i, j, c, opacity * sat(width * .5f + .5f - std::abs(d - r)));
             }
-    }
-    void arc(float x, float y, float r, float start, float end, float width, Color c) {
-        const int steps = 1 + int(std::abs(end - start) * r * k);
-        // Dots are a pixel apart: a run of them is no farther from its first than its count.
-        constexpr int run = 24;
-        for (int at = 0; at <= steps; at += run) {
-            float a = lerp(start, end, float(at) / steps);
-            const float px = (x + std::cos(a) * r) * k, py = (y + std::sin(a) * r) * k, reach = run + width * k + 2;
-            if (!covers(px - reach, py - reach, px + reach, py + reach))
-                continue;
-            for (int i = at; i <= steps && i < at + run; i++) {
-                a = lerp(start, end, float(i) / steps);
-                circle(x + std::cos(a) * r, y + std::sin(a) * r, width, c);
-            }
-        }
     }
     void mask(const uint8_t *alpha, float x, float y, float side, Color c, float opacity = 1);
     // Even-odd fill also covers the upper and lower lobes of the jelly.

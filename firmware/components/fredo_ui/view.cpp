@@ -312,6 +312,11 @@ struct Painter {
         if (end > start)
             r.arc(x, y, radius, start, end, w, ink(c));
     }
+    // How much of a ring, or of a part of one, is in color. The track only fills the rest.
+    void gauge(float x, float y, float radius, float start, float span, float ratio, Color c) {
+        arc(x, y, radius, start + span * ratio, start + span, 2, track);
+        arc(x, y, radius, start, start + span * ratio, 2, c);
+    }
     void dot(float x, float y, float radius, Color c) { r.circle(x, y, radius, ink(c)); }
     void line(float x, float y, float a, float b, float width, Color c) {
         r.line(x, y, a, b, width, ink(c));
@@ -852,8 +857,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             // Its label goes under the ring, in the room it leaves.
             const char *caption = str(p,"label");
             const float cy = *caption ? y-14 : y;
-            g.arc(x,cy,36,-pi/2,1.5f*pi,2,track);
-            g.arc(x,cy,36,-pi/2,2*pi*ratio-pi/2,2,accent);
+            g.gauge(x,cy,36,-pi/2,2*pi,ratio,accent);
             Write(buf).fixed(100*pct, 0) << '%';
             g.text(buf,x,cy,64,white);
             g.text(caption,x,y+42,w,grey);
@@ -864,8 +868,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         fmt(node.value, integer(p,"decimals"));
         g.text(*str(p,"label") ? buf : digits,left+(w-86)/2,center-14,w-86,white,68,LV_TEXT_ALIGN_LEFT);
         g.text(*str(p,"label") ? str(p,"label") : unit,left+(w-90)/2,center+29,w-90,grey,22,LV_TEXT_ALIGN_LEFT);
-        g.arc(cx,center,32,-pi/2,1.5f*pi,2,track);
-        g.arc(cx,center,32,-pi/2,2*pi*ratio-pi/2,2,accent);
+        g.gauge(cx,center,32,-pi/2,2*pi,ratio,accent);
         Write(buf).fixed(100*pct, 0) << '%';
         g.text(buf,cx,center,61,accent);
         if (flag(p,"goal")) {
@@ -883,8 +886,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     case Gauge: {
         const float start = .78f*pi, span = 1.44f*pi, cy=y+12;
         const float radius=std::min(92.f,w*.45f);
-        g.arc(x,cy,radius,start,start+span,2,track);
-        g.arc(x,cy,radius,start,start+span*ratio,2,accent);
+        g.gauge(x,cy,radius,start,span,ratio,accent);
         for (int i=0;i<=20;i+=5) {
             float a=start+span*i/20;
             g.dot(x+(radius-14)*std::cos(a),cy+(radius-14)*std::sin(a),1.5f,grey);
@@ -966,18 +968,18 @@ void View::Impl::paint(Painter &g, int id, Box b) {
                 return y +
                        (h - 14) * (.5f - (high == low ? .5f : (v(i) - low) / (high - low)) * g.progress);
             };
-            float dx = span / (len - 1);
+            const float dx = span / (len - 1), floor = std::min(float(g.r.clip.y1), (y + h * .5f) * k);
+            const auto under = pack(g.ink(mix(surface, c, .16f)));
             for (int i = 1; i < len; i++) {
-                float left = x - span / 2 + dx * (i - 1);
-                if (flag(p, "fill"))
+                const float left = x - span / 2 + dx * (i - 1), from = py(i - 1), to = py(i);
+                if (flag(p, "fill") && !g.r.dry)
                     for (int j = 0; j < dx * k; j++) {
-                        float u = j / k;
-                        int col = int((left + u) * k);
-                        for (int row = int(lerp(py(i - 1), py(i), u / dx) * k); row < (y + h * .5f) * k;
-                             row++)
-                            g.r.pixel(col, row, g.ink(mix(surface, c, .16f)));
+                        const float u = j / k;
+                        const int col = int((left + u) * k);
+                        for (int row = std::max(g.r.clip.y0, int(lerp(from, to, u / dx) * k)); row < floor; row++)
+                            g.r.span(row, col, col + 1, under);
                     }
-                g.line(left, py(i - 1), left + dx, py(i), 1.6f, c);
+                g.line(left, from, left + dx, to, 1.6f, c);
             }
             if (flag(p, "dot"))
                 g.dot(x + span / 2, py(len - 1), 4, c);
@@ -1098,16 +1100,20 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     case QR: {
         auto *q = qr[node.code];
         const int cells = qrcodegen_getSize(q), scale = std::max(1, int(std::min(w, h) * k) / (cells + 8));
-        int left = int(x * k) - (cells + 8) * scale / 2, top = int(y * k) - (cells + 8) * scale / 2;
-        for (int j = -4; j < cells + 4; j++)
-            for (int i = -4; i < cells + 4; i++) {
-                bool dark = i >= 0 && i < cells && j >= 0 && j < cells && qrcodegen_getModule(q, i, j);
-                if (!dark)
-                    for (int row = 0; row < scale; row++)
-                        for (int col = 0; col < scale; col++)
-                            g.r.pixel(left + (i + 4) * scale + col, top + (j + 4) * scale + row,
-                                      g.ink(0xffffff));
+        const int left = int(x * k) - (cells + 8) * scale / 2, top = int(y * k) - (cells + 8) * scale / 2;
+        const auto light = pack(g.ink(0xffffff));
+        for (int j = -4; j < cells + 4; j++) {
+            const int from = std::max(g.r.clip.y0, top + (j + 4) * scale);
+            const int to = std::min(g.r.clip.y1, top + (j + 5) * scale);
+            // Runs of light cells, up to the next dark one.
+            for (int i = -4; from < to && i < cells + 4; i++) {
+                const int start = i;
+                while (i < cells + 4 && !(i >= 0 && i < cells && j >= 0 && j < cells && qrcodegen_getModule(q, i, j)))
+                    i++;
+                for (int row = from; row < to; row++)
+                    g.r.span(row, left + (start + 4) * scale, left + (i + 4) * scale, light);
             }
+        }
         break;
     }
     }

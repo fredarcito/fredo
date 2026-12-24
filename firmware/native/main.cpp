@@ -4,6 +4,7 @@
 #include "raster.hpp"
 #include "view.hpp"
 #include "gallery.hpp"
+#include <array>
 #include <utility>
 #include <cmath>
 #ifndef FREDO_FLOATING
@@ -77,6 +78,42 @@ static std::string heard;
 static std::string takeHeard() { return std::exchange(heard, {}); }
 static void listen() {
     ui.onSound = [](fredo::Sound sound) { heard += "WTHUDSQAYL"[int(sound)]; };
+}
+// Lines and arcs paint each pixel once. They have to look like the row of dots they stand for.
+static void testStrokes() {
+    using namespace fredo;
+    constexpr int N = Ui::size;
+    std::vector<Ui::Pixel> got(N * N);
+    std::vector<float> rest(N * N);
+    auto matches = [&](auto draw, auto dot, float length, float radius) {
+        std::fill(got.begin(), got.end(), Ui::Pixel(0));
+        std::fill(rest.begin(), rest.end(), 1.f);
+        for (int top = 0; top < N; top += 16) {
+            Raster r{got.data()};
+            r.clip = {0, top, N, std::min(N, top + 16)};
+            draw(r);
+        }
+        const int count = 1 + int(length * k);
+        const float r = radius * k, outer = r + .65f;
+        for (int n = 0; n <= count; ++n) {
+            const Point at = dot(float(n) / count);
+            for (int j = std::max(0, int(at.y * k - outer)); j < N && j <= at.y * k + outer; ++j)
+                for (int i = std::max(0, int(at.x * k - outer)); i < N && i <= at.x * k + outer; ++i)
+                    rest[j * N + i] *= 1 - sat(.5f + (r * r - std::pow(i - at.x * k, 2.f) - std::pow(j - at.y * k, 2.f)) / (2.6f * r));
+        }
+        for (int i = 0; i < N * N; ++i)
+            if (std::abs(((unpack(got[i]) >> 8) & 255) / 252.f - 1 + rest[i]) > .15f)
+                return false;
+        return true;
+    };
+    for (const auto [x, y, a, b, radius] : {std::array{60.f, 200.f, 340.f, 200.f, 2.f}, {100, 80, 100, 300, 7}, {90, 300, 310, 120, 1.6f},
+                                            {200, 100, 230, 330, 1.6f}, {150, 150, 153, 151, 3}, {200, 200, 200, 200, 4}})
+        check(matches([&](Raster &r) { r.line(x, y, a, b, radius, 0xffffff); },
+                      [&](float t) { return Point{lerp(x, a, t), lerp(y, b, t)}; }, std::max(std::abs(a - x), std::abs(b - y)), radius), "a line is its dots");
+    // A whole ring, one about to close, half a dial, a short piece and one across the left side.
+    for (const auto [start, span] : {std::pair{-pi / 2, 2 * pi}, {-pi / 2, 6.2f}, {.78f * pi, 1.44f * pi}, {1.2f, .06f}, {2.8f, .9f}})
+        check(matches([&](Raster &r) { r.arc(202, 190, 36, start, start + span, 2, 0xffffff); },
+                      [&](float t) { return Point{202 + 36 * std::cos(start + span * t), 190 + 36 * std::sin(start + span * t)}; }, span * 36, 2), "an arc is its dots");
 }
 static void testVoice() {
     for (int s = 0; s < fredo::Voice::sounds; ++s) {
@@ -217,6 +254,7 @@ static void test(bool capture, bool review, bool motion) {
     }
     step(350);
     shot("face");
+    testStrokes();
     testVoice();
     auto hasGlint = [](int x, int y) {
         for (int j = y - 5; j <= y + 5; ++j)
@@ -632,6 +670,9 @@ static void test(bool capture, bool review, bool motion) {
         step(1700);
         check(ui.screen() == Screen::Face && ui.expression() == 0 && takeHeard().empty(), "letting go opens nothing");
     }
+    rub(3, 170);
+    check(takeHeard() == "L" && expression() == happy, "on the Mac the pointer tickles without pressing");
+    step(1700);
     ui.onSound = nullptr;
     for (int page = 0; page < int(std::size(gallery)); ++page) {
         showPage(page);
