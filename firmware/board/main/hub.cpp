@@ -251,6 +251,7 @@ static bool session(const Address &at, const std::string &pairing) {
 
 static void run(void *) {
     int wait = 2000;
+    bool alone = false;
     for (bool stale = true;;) {
         std::string pairing;
         bool on;
@@ -272,8 +273,12 @@ static void run(void *) {
         const bool before = paired;
         bool opened = false;
         const auto hubs = find();
-        for (const auto &at : hubs)
+        if (hubs.empty() && !alone) ESP_LOGI(TAG, "no computer in sight");
+        alone = hubs.empty();
+        for (const auto &at : hubs) {
             if ((opened = session(at, pairing))) break;
+            ESP_LOGW(TAG, "%s:%d did not open", at.host.c_str(), at.port);
+        }
         // Hubs that do not know this key: ask less and less.
         wait = hubs.empty() || opened || !pairing.empty() ? 2000 : std::min(2 * wait, 32000);
         stale = stale || opened;
