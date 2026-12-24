@@ -9,6 +9,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { call, canCall, sipAddress } from './call.ts';
 import type { Inbox } from './inbox.ts';
+import { REMINDER } from './notes.ts';
 import { keyCheck } from './person.ts';
 import type { Voice } from './voice.ts';
 
@@ -120,7 +121,8 @@ export class Watch {
     // Only who waits: the call goes through Linphone's servers.
     const source = waiting[0]?.source ?? '';
     const who = /^claude/.test(source) ? 'Claude' : /^codex/.test(source) ? 'Codex' : /^hermes/.test(source) ? 'Hermes' : /^openclaw/.test(source) ? 'OpenClaw' : 'Un agente';
-    void this.dial(`Hola, soy Fredo. ${who} te está esperando en la computadora.`, [...ids]);
+    const text = waiting[0]?.id.startsWith(REMINDER) ? 'Tenés un recordatorio.' : `${who} te está esperando en la computadora.`;
+    void this.dial(`Hola, soy Fredo. ${text}`, [...ids]);
   }
 
   private async dial(text: string, ids: string[]): Promise<void> {

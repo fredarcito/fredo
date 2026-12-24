@@ -1,0 +1,152 @@
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { assistant } from '../src/assistant.ts';
+import { Inbox } from '../src/inbox.ts';
+import { clock, Notes, REMINDER } from '../src/notes.ts';
+import { Watch } from '../src/watch.ts';
+
+let dir: string, file: string, now: number, inbox: Inbox;
+const open: { close(): void }[] = [];
+const at = (when: string) => new Date(when).getTime();
+const start = () => { const notes = new Notes(inbox, { file, now: () => now }); open.push(notes); return notes; };
+const settled = () => new Promise(r => setTimeout(r, 0));
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'fredo-notes-'));
+  file = join(dir, 'notes.json');
+  now = at('2026-12-24T14:00:00');
+  inbox = new Inbox(() => {});
+});
+afterEach(async () => {
+  open.splice(0).forEach(o => o.close());
+  vi.restoreAllMocks();
+  await rm(dir, { recursive: true, force: true });
+});
+
+it('keeps notes and reminders after a restart, only for the person', async () => {
+  const notes = start();
+  notes.apply({ do: 'note', text: 'La clave del portón es verde' }, 'es');
+  notes.apply({ do: 'remind', text: 'Llamar a Ana', when: '2026-12-25T15:00' }, 'es');
+  expect(start().list().map(n => n.text)).toEqual(['Llamar a Ana', 'La clave del portón es verde']);
+  expect((await stat(file)).mode & 0o777).toBe(0o600);
+});
+
+it('reminds at its time, once, until it is done', async () => {
+  const notes = start();
+  notes.apply({ do: 'remind', text: 'Llamar a Ana', when: '2026-12-25T15:00:00' }, 'es');
+  now = at('2026-12-25T14:59:59');
+  notes.tick();
+  expect(inbox.size).toBe(0);
+  now += 1000;
+  notes.tick();
+  notes.tick();
+  expect(inbox.list()).toMatchObject([{ kind: 'ask', source: 'Recordatorio', title: 'Llamar a Ana', options: ['Hecho', 'En 10 min'] }]);
+  inbox.answer(inbox.list()[0]!.id, true, 1);
+  await settled();
+  now += 9 * 60_000;
+  notes.tick();
+  expect(inbox.size).toBe(0);
+  now += 60_000;
+  notes.tick();
+  inbox.answer(inbox.list()[0]!.id, true, 0);
+  await settled();
+  expect(notes.list()).toEqual([]);
+  expect(JSON.parse(await readFile(file, 'utf8'))).toEqual([]);
+});
+
+it('comes back if the hub closed before the answer, also late', async () => {
+  const notes = start();
+  notes.apply({ do: 'remind', text: 'Regar', when: '2026-12-24T14:01' }, 'es');
+  now += 60_000;
+  notes.tick();
+  inbox.close();
+  await settled();
+  now += 24 * 3600_000;
+  inbox = new Inbox(() => {});
+  start().tick();
+  expect(inbox.list()[0]?.title).toBe('Regar');
+});
+
+it('refuses a time that is over or does not exist', () => {
+  const notes = start();
+  for (const when of ['2026-12-24T13:00', '2027-02-30T10:00', '2027-01-01T25:00'])
+    expect(notes.apply({ do: 'remind', text: 'x', when }, 'es'), when).toEqual({ did: 'past' });
+  // The agent took a while to answer "in one minute".
+  expect(notes.apply({ do: 'remind', text: 'x', when: '2026-12-24T13:59:30' }, 'es').did).toBe('saved');
+  expect(notes.list()).toHaveLength(1);
+});
+
+it('deletes only the one they mean, and takes its question away', () => {
+  const notes = start();
+  notes.apply({ do: 'note', text: 'Cumpleaños de Ana' }, 'es');
+  notes.apply({ do: 'remind', text: 'Llamar a Ana', when: '2026-12-24T14:00' }, 'es');
+  notes.tick();
+  expect(notes.apply({ do: 'forget', text: 'ana' }, 'es').did).toBe('which');
+  expect(notes.apply({ do: 'forget', text: '¿?' }, 'es').did).toBe('none');
+  expect(notes.list()).toHaveLength(2);
+  expect(notes.apply({ do: 'forget', text: 'llamar ANA' }, 'es').did).toBe('forgot');
+  expect(inbox.size).toBe(0);
+  expect(notes.apply({ do: 'forget', text: 'cumpleanos' }, 'es').did).toBe('forgot');
+});
+
+it('never writes over a damaged file', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await writeFile(file, '{oops');
+  start().apply({ do: 'note', text: 'nueva' }, 'es');
+  const aside = (await readdir(dir)).find(name => name.endsWith('.damaged'))!;
+  expect(await readFile(join(dir, aside), 'utf8')).toBe('{oops');
+});
+
+it('tells the agent the local time', () => {
+  expect(clock(new Date(2026, 11, 24, 9, 5, 7))).toBe('[Local time: Thursday 2026-12-24T09:05:07]');
+});
+
+const told = async (notes: Notes, memo: unknown, text = 'Listo, anotado.') => {
+  const app = assistant(dir, async a => (a === 'claude' ? 'ready' : 'missing'),
+    async () => ({ text: JSON.stringify({ lang: 'es', text, memo }) }), undefined, async () => ({ models: [] }), notes);
+  const card = await app.answer('lo que sea', true);
+  return { shown: JSON.stringify(card.view), say: card.say?.text };
+};
+
+it('shows what was really saved, with its day and hour', async () => {
+  const notes = start();
+  const { shown, say } = await told(notes, [{ do: 'remind', text: 'Llamar a Ana', when: '2026-12-25T15:00:00' }]);
+  expect(shown).toMatch(/vie.*25.*15:00/);
+  expect(shown).toContain('Llamar a Ana');
+  expect(say).toBe('Listo, anotado.');
+  expect((await told(notes, [{ do: 'list' }])).shown).toMatch(/Tus notas.*Llamar a Ana/);
+});
+
+it('does not say it is saved when it is not', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const notes = start();
+  for (const memo of [[{ do: 'remind', text: 'x', when: 'mañana' }], [{ do: 'remind', text: 'x', when: '2020-01-01T10:00' }], 'note']) {
+    const { shown, say } = await told(notes, memo);
+    expect(shown + say, JSON.stringify(memo)).not.toContain('Listo');
+  }
+  vi.spyOn(notes, 'apply').mockImplementation(() => { throw new Error('disk full'); });
+  const { shown, say } = await told(notes, [{ do: 'note', text: 'leche' }]);
+  expect(shown).toContain('No pude guardarlo');
+  expect(say).not.toContain('Listo');
+  expect(notes.list()).toEqual([]);
+});
+
+it('shows a long list whole or says how much of it', async () => {
+  const notes = start();
+  for (let i = 0; i < 30; i++) notes.apply({ do: 'note', text: `Nota número ${i} ${'larga '.repeat(60)}` }, 'es');
+  const { shown } = await told(notes, [{ do: 'list' }]);
+  expect(shown).toContain('Tus notas');
+  expect(shown).toContain('Nota número');
+});
+
+it('says it is a reminder when it calls the phone', async () => {
+  const call = vi.fn(async (_to: string, _text: string) => 'answered' as const);
+  await writeFile(join(dir, 'call.json'), JSON.stringify({ on: true, to: 'ana', minutes: 1 }));
+  const watch = new Watch(inbox, { file: join(dir, 'call.json'), call });
+  open.push(watch);
+  void inbox.ask({ id: `${REMINDER}1`, source: 'Recordatorio', title: 'Secreto' } as never);
+  watch.tick(0);
+  watch.tick(60_000);
+  expect(call.mock.calls[0]?.[1]).toBe('Hola, soy Fredo. Tenés un recordatorio.');
+});

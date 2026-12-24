@@ -153,7 +153,7 @@ export async function codex(question: string, model?: string, effort?: string, {
     const args = ['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
       '--sandbox', 'read-only', '-c', 'features.shell_tool=false', ...(model ? ['--model', model] : []),
       ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), '-'];
-    return { text: await run('codex', args, cwd, answerRule + '\nNo tools are available. Do not claim access to private data.\nQuestion: ' + question, ANSWER_MS, signal) };
+    return { text: await run('codex', args, cwd, answerRule + '\nNo tools are available. Do not claim access to private data. You do not remember earlier questions: if a reminder lacks its time, ask them to say all of it again.\nQuestion: ' + question, ANSWER_MS, signal) };
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

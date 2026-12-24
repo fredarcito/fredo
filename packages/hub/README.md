@@ -55,3 +55,5 @@ With the local hub and native simulators running, try
 This uses who the person chose and broadcasts the resulting view via Fredo MCP to all connected robots. Private data requires an agent with access to the source. Codex runs isolated without shell tools.
 
 The assistant requests localized text, a catalog view or a collection. Claude Code uses structured output. Lists support up to 24 rows within the 8192-byte view budget. Drag or use the wheel to scroll, tap a row for details and tap again to return. The desktop keeps a plain answer as a fallback if the layout does not fit.
+
+Notes and reminders (experimental, `src/notes.ts`) are kept in `~/.fredo/notes.json`. The agent that answers turns the sentence into an order, and the hub carries it out. Try it with your agent: `npm run demo:notes`, or with your own sentences: `npm run demo:notes -- "Recordame mañana a las 9 regar"`. `FREDO_AGENT=codex` asks another one.

@@ -19,6 +19,7 @@ import { cleanCode, Lan, LocalNetworkError, type LanOptions } from './lan.ts';
 import { buildView, LiveModules, pendingView, type BuildView } from './live.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
 import { keyCheck, person } from './person.ts';
+import { Notes } from './notes.ts';
 import { Relay, type RelayOptions } from './relay.ts';
 import { StatusBoard } from './status.ts';
 import { Watch, type WatchOptions } from './watch.ts';
@@ -61,6 +62,8 @@ export interface HubOptions {
   watch?: WatchOptions;
   /** Answers what the person says or types, with the agents of this computer (true). Only on 127.0.0.1. Default: off. */
   assistant?: boolean | ((changed: () => void) => Answers);
+  /** Where notes and reminders are kept (notes.ts). Default: in memory. */
+  notesFile?: string;
   /** Reads the answers aloud, if the person wants (voice.ts). Default: off. */
   voice?: VoiceOptions;
   /** What turns the person's voice into text (talk.ts). Default: the Mac app's program. */
@@ -416,7 +419,8 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   });
   const host = opts.host ?? DEFAULT_HOST;
   const liveBuild = opts.live === true ? buildView : opts.live || undefined;
-  const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed) : opts.assistant || undefined;
+  const notes = new Notes(inbox, { ...(opts.notesFile !== undefined && { file: opts.notesFile }) });
+  const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed, undefined, notes) : opts.assistant || undefined;
   const voice = opts.voice && new Voice(opts.voice);
   let relay: Relay | undefined;
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
@@ -476,6 +480,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
         close: () =>
           new Promise<void>(done => {
             watch.close();
+            notes.close();
             voice?.close();
             inbox.close();
             status.close();

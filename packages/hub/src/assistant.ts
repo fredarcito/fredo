@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { fredoHome } from './modules.ts';
 import { AGENTS, type Agent, ANSWER_MS, Hermes, type Models, PROFILE, type State, codex, detect, models, names, profiles } from './programs.ts';
 import { forecast, geocode, notFound } from './weather.ts';
+import { clock, type Memo, type Note, type Notes, when } from './notes.ts';
 import type { Speech } from './voice.ts';
 import { type Along, type Answer, ClaudeSession } from './warm.ts';
 
@@ -75,11 +76,60 @@ async function weather(city: string, country: string, lang: string, labels: stri
   return { ...card(...nodes), say: { text: `${said.join(', ')}.`, lang } };
 }
 
+type Local = (es: string, en: string, pt: string) => string;
+
+/** Carries out what they asked to remember, and shows what was really done. */
+function remember(notes: Notes, a: ReturnType<typeof decode>, asked: Local): Card {
+  const local: Local = (es, en, pt) => a.lang === 'en' ? en : a.lang === 'pt' ? pt : a.lang === 'es' ? es : asked(es, en, pt);
+  const lost = local('No pude guardarlo', 'I could not save it', 'Não consegui salvar');
+  if (!a.memo) return notice(lost, local('Decímelo de nuevo, con el día y la hora.', 'Tell me again, with the day and time.', 'Fale de novo, com o dia e a hora.'));
+  const rows = (heading: string, all: Note[]): Card => {
+    const shown = all.slice(0, 24).map(({ text, due }) => ({
+      title: text, subtitle: due ? when(due, a.lang) : local('Nota', 'Note', 'Nota'), detail: due ? `${when(due, a.lang)}\n${text}` : text,
+    }));
+    const more = all.length > shown.length ? ` (${shown.length}/${all.length})` : '';
+    const view = generated({ ...a, data: { title: heading + more, rows: shown } }, false);
+    const plain = card(title(heading), text(shown.map(r => r.title).join('\n').slice(0, 1999), true));
+    return view ? { type: 'view', view, fallback: plain } : plain;
+  };
+  const did: { heading: string; body: string }[] = [];
+  let ok = true, shows: Card | undefined;
+  const one = (memo: Memo) => {
+    const got = notes.apply(memo, a.lang);
+    switch (got.did) {
+      case 'saved': return did.push({ heading: got.note.due ? when(got.note.due, a.lang) : local('Nota guardada', 'Note saved', 'Nota salva'), body: got.note.text });
+      case 'forgot': return did.push({ heading: local('Borrado', 'Deleted', 'Apagado'), body: got.note.text });
+      case 'list':
+        if (got.notes.length) return void (shows = rows(local('Tus notas', 'Your notes', 'Suas notas'), got.notes));
+        return did.push({ heading: local('Tus notas', 'Your notes', 'Suas notas'), body: local('Todavía no hay ninguna.', 'There are none yet.', 'Ainda não há nenhuma.') });
+      case 'which': ok = false; return void (shows = rows(local('¿Cuál de estas?', 'Which of these?', 'Qual destas?'), got.notes));
+    }
+    ok = false;
+    did.push(got.did === 'past' ? { heading: local('Esa hora no sirve', 'That time will not do', 'Essa hora não serve'), body: local('Ya pasó o no existe. No lo guardé.', 'It is over or does not exist. I did not save it.', 'Já passou ou não existe. Não salvei.') }
+      : got.did === 'none' ? { heading: local('No la encontré', 'I did not find it', 'Não encontrei'), body: local('Probá con otras palabras de la nota.', 'Try other words of the note.', 'Tente outras palavras da nota.') }
+      : { heading: lost, body: local('Hay demasiadas notas. Borrá alguna.', 'There are too many notes. Delete some.', 'Há notas demais. Apague alguma.') });
+  };
+  for (const memo of a.memo) {
+    try { one(memo); } catch (err) {
+      console.error('notes:', (err as Error).message);
+      ok = false;
+      did.push({ heading: lost, body: 'text' in memo ? memo.text : '' });
+    }
+  }
+  // Aloud, the agent's own words only if all of it was done.
+  const said = did.map(d => `${d.heading}. ${d.body}`).join(' ');
+  const say = ok && a.text ? a.text : said;
+  if (shows) return { ...shows, ...(say && { say: { text: say, lang: a.lang } }) };
+  const shown = did.length === 1 ? card(title(did[0]!.heading), text(did[0]!.body, true))
+    : card(title('Fredo'), text(did.map(d => `${d.heading}: ${d.body}`).join('\n').slice(0, 1999), true));
+  return { ...shown, say: { text: say, lang: a.lang } };
+}
+
 /** How long what a program said about its models holds: the person may choose another there. */
 const OFFER_MS = 10 * 60_000;
 
 /** `changed`: the list, the choice or a model did, for the robots. */
-export function assistant(home = fredoHome(), probe = detect, given?: Ask, changed: () => void = () => {}, ofProgram = models) {
+export function assistant(home = fredoHome(), probe = detect, given?: Ask, changed: () => void = () => {}, ofProgram = models, notes?: Notes) {
   const app = new Hono();
   const file = join(home, 'agent.json');
   let busy = false;
@@ -87,7 +137,8 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
   const session = given ? undefined : new ClaudeSession(home, claudeArgs, { answerMs: ANSWER_MS });
   const hermes = new Hermes();
   const turn = '[Fredo UI: use StructuredOutput in the language of this question. For lists use rows and a short localized heading in title. Preserve the original source title verbatim in detail. For a timer, chart, calendar or other visual result ALWAYS set viewJson to a JSON string of one catalog component {"type":"...","props":{...}} or a full {root,elements} view.]';
-  const ask: Ask = given ?? (async ({ agent, model, profile }, question, along) => {
+  const ask: Ask = given ?? (async ({ agent, model, profile }, asked, along) => {
+    const question = `${asked}\n${clock()}`;
     if (agent === 'claude') return session!.ask(question + '\n' + turn, model, along);
     if (agent === 'hermes') return hermes.ask(question, model, profile, along);
     const own = model ? undefined : await offer('codex').catch(() => undefined);
@@ -221,6 +272,7 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
       const match = /^CLIMA\|([^|\n]{1,60})\|([A-Z]{2})$/iu.exec(raw);
       if (!raw) throw Error('empty');
       const a = decode(raw, fallback);
+      if (notes && (!a.memo || a.memo.length)) return remember(notes, a, local);
       const city = match?.[1]?.trim() || a.city;
       const country = match?.[2]?.toUpperCase() || a.country;
       if (city && /^[A-Z]{2}$/.test(country)) {
