@@ -775,6 +775,258 @@ template <class Snapshot> static void testPotato(Snapshot snapshot) {
     ui.onSound = nullptr;
     ui.device = false;
 }
+// ORBIT: the rules alone first, then the whole game on the screen.
+template <class Snapshot> static void testOrbit(Snapshot snapshot) {
+    using fredo::Orbit;
+    using Moment = Orbit::Moment;
+    // As far as `ms` of game, painting every `each`.
+    auto go = [](Orbit &o, uint32_t &now, uint32_t ms, uint32_t each = 17) {
+        unsigned events = 0;
+        for (const uint32_t end = now + ms; now < end;) {
+            now += each;
+            events |= o.advance(now);
+        }
+        return events;
+    };
+    auto begin = [&](uint32_t &now, uint32_t seed, bool touch) {
+        Orbit o;
+        o.saved.touch = touch;
+        o.play(now, seed);
+        go(o, now, 1836);
+        check(o.moment() == Moment::Play, "three, two, one");
+        return o;
+    };
+    // Someone who looks ahead: goes where the next meteor is not.
+    auto pilot = [](Orbit &o) {
+        const Orbit::Body *near = nullptr;
+        for (int i = 0; i < Orbit::bodies; ++i) {
+            const auto &b = o.all()[i];
+            if (b.live && !b.crystal && b.ahead > -.12f && (!near || b.ahead < near->ahead)) near = &b;
+        }
+        return near && near->ahead < 1.f ? !near->lane : o.lane();
+    };
+    uint32_t now = 1000;
+    {
+        Orbit o = begin(now, 3, true);
+        const auto start = o.energy();
+        go(o, now, 1000);
+        check(o.energy() < start - 4 && o.energy() > start - 6, "energy goes down with time");
+        check(!(o.press(202, 202 - 92) & Orbit::Boost) && o.lane() == 1, "a tap changes the orbit");
+        go(o, now, 120);
+        check(o.radius() > 93 && o.radius() < 145, "it glides from one to the other");
+        go(o, now, 350);
+        check(std::abs(o.radius() - 146) < 2, "and gets there");
+        const float before = o.energy(), speed = o.speed();
+        check(o.press(202, 202) == Orbit::Boost && std::abs(o.energy() - before + Orbit::boostCost) < .1f && o.speed() > speed * 1.5f, "the planet gives a boost, for energy");
+        check(!o.press(202, 202), "one at a time");
+        check(o.press(202, 28) == Orbit::Pause && !o.press(8, 202), "the score pauses, and the hand on the rim does nothing");
+    }
+    {
+        // Points: a lap, a crystal and a meteor left behind.
+        Orbit o = begin(now, 5, true);
+        go(o, now, 1500);
+        o.place(true, 0, .5f);
+        o.place(false, 1, .6f);
+        const uint32_t points = o.score();
+        const float energy = o.energy();
+        const auto events = go(o, now, 700);
+        check(events & Orbit::Crystal && o.energy() > energy + 3, "a crystal gives energy");
+        check(o.score() == points + Orbit::crystalPoints + Orbit::dodgePoints, "points for the crystal and for the meteor left behind");
+        Orbit lap = begin(now, 5, true);
+        for (int i = 0; i < 1000 && !lap.laps(); ++i) {
+            if (lap.lane() != pilot(lap)) lap.press(202, 110);
+            go(lap, now, 17);
+        }
+        check(lap.laps() == 1 && lap.score() >= uint32_t(Orbit::lapPoints) && lap.speed() > 1.4f, "a lap gives points and goes faster");
+    }
+    {
+        // Collisions: on its orbit, on the other one, and with the boost.
+        Orbit hit = begin(now, 7, true), miss = hit, smash = hit;
+        uint32_t a = now, b = now, c = now;
+        hit.place(true, 0, .3f), hit.place(false, 0, .7f), miss.place(false, 1, .5f), smash.place(false, 0, .5f);
+        smash.press(202, 202);
+        check(go(hit, a, 600) & Orbit::Crashed && hit.moment() == Moment::Crash, "a meteor on its orbit ends the game");
+        check(!(go(miss, b, 600) & Orbit::Crashed), "on the other one it passes by");
+        check(go(smash, c, 600) == Orbit::Smash, "the boost goes through it");
+        check(hit.record() && hit.saved.record == hit.score() && go(hit, a, 1300) & Orbit::Finished && hit.moment() == Moment::Over, "the result, and the record");
+        const uint32_t best = hit.saved.record = 100;
+        hit.play(a, 9);
+        check(hit.saved.record == best && hit.saved.touch && !hit.score(), "another game keeps the record");
+    }
+    {
+        // The same game at 60, 30 and 20 frames per second.
+        float angle[3], energy[3];
+        const uint32_t each[] = {10, 30, 50};
+        for (int i = 0; i < 3; ++i) {
+            Orbit o;
+            o.saved.touch = 1;
+            uint32_t at = 0;
+            o.play(at, 11);
+            go(o, at, 1800, each[i]);
+            const uint32_t from = at;
+            while (at - from < 3000) go(o, at, each[i], each[i]);
+            angle[i] = o.angle(), energy[i] = o.energy();
+        }
+        check(std::abs(angle[0] - angle[1]) < .1f && std::abs(angle[0] - angle[2]) < .1f && std::abs(energy[0] - energy[2]) < .3f, "the speed does not depend on the frames");
+    }
+    {
+        // Leaning, from however it was held: flat, tilted as in a hand, or upright.
+        for (const float held : {0.f, .7f, 1.3f}) {
+            Orbit o;
+            o.play(now, 13);
+            auto lean = [&](float right, float down, uint32_t ms, float noise = 0) {
+                for (const uint32_t end = now + ms; now < end;) {
+                    const float n = noise * ((now / 17) % 2 ? 1 : -1), a = held + down + n;
+                    o.lean(std::sin(right + n), std::cos(right) * std::sin(a), std::cos(right) * std::cos(a));
+                    go(o, now, 17);
+                }
+            };
+            lean(0, 0, 1850);
+            check(o.moment() == Moment::Play && !o.touching() && o.lane() == 0, "it learns how it is held");
+            lean(.03f, .03f, 300, .04f);
+            check(o.lane() == 0, "a trembling hand changes nothing");
+            // Towards the ship, wherever it is; then away from it.
+            const float out = o.angle() + .2f;
+            lean(.25f * std::cos(out), .25f * std::sin(out), 200);
+            check(o.lane() == 1, "towards the ship is outwards");
+            lean(0, 0, 200);
+            check(o.lane() == 1, "level, it stays");
+            const float in = o.angle() + .2f;
+            lean(-.25f * std::cos(in), -.25f * std::sin(in), 200);
+            check(o.lane() == 0, "away from it, inwards");
+        }
+    }
+    {
+        // Fair: whoever looks ahead lasts. And it always ends.
+        int longest = 0, shortest = 1000, crashes = 0;
+        for (uint32_t seed = 1; seed <= 200; ++seed) {
+            Orbit o = begin(now, seed * 2654435761u, true);
+            int frames = 0, bodies = 0;
+            for (; o.moment() == Moment::Play && frames < 60 * 180; ++frames) {
+                if (o.lane() != pilot(o)) o.press(202, 110);
+                go(o, now, 17);
+                bodies = std::max(bodies, int(std::count_if(o.all(), o.all() + Orbit::bodies, [](auto &b) { return b.live; })));
+            }
+            check(bodies < Orbit::bodies, "there is room for all of them");
+            crashes += o.energy() > 0 && frames < 60 * 180;
+            longest = std::max(longest, frames / 60), shortest = std::min(shortest, frames / 60);
+        }
+        std::printf("ORBIT: a careful pilot lasts from %d to %d s, %d of 200 crash\n", shortest, longest, crashes);
+        check(!crashes && shortest >= 60 && longest < 180, "every meteor can be dodged, and it still ends");
+        Orbit idle = begin(now, 21, true);
+        int frames = 0;
+        while (idle.moment() == Moment::Play && ++frames < 60 * 60) go(idle, now, 17);
+        check(frames < 60 * 30, "without doing anything it ends");
+    }
+
+    static std::string said;
+    fredo::Robot robot(ui, [](const std::string &) {});
+    ui.device = true;
+    ui.onSetting = [](const char *key, int, double, void *) { said += key; };
+    listen();
+    float right = 0, down = 0;
+    auto run = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot.update(ticks);
+            if (ui.leaning()) ui.lean(right, down + .5f, .87f);
+            render(ticks + 17);
+        }
+    };
+    auto tap = [&](int x, int y) {
+        ui.pointerDown(int(x * fredo::k), int(y * fredo::k));
+        ui.pointerUp(int(x * fredo::k), int(y * fredo::k));
+        run(34);
+    };
+    ui.action(Action::Menu);
+    run(600);
+    for (int i = 0; i < 9 && ui.selected() != 7; ++i) ui.action(ui.selected() < 7 ? Action::Next : Action::Previous);
+    snapshot("orbit-menu");
+    ui.action(Action::Select);
+    run(1500);
+    snapshot("orbit-home");
+    said.clear();
+    tap(202, 350);
+    check(ui.orbit.saved.touch && said == "orbit" && !ui.flying(), "how to play");
+    tap(202, 350);
+    check(!ui.orbit.saved.touch, "and back");
+    tap(202, 210);
+    check(ui.flying() && ui.leaning(), "the game starts");
+    run(700);
+    snapshot("orbit-ready");
+    run(1400);
+    check(ui.orbit.moment() == Moment::Play && !ui.orbit.touching(), "with the sensor");
+    auto survive = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end && ui.orbit.moment() == Moment::Play;) {
+            const int to = pilot(ui.orbit);
+            const float a = ui.orbit.angle() + .1f, lean = to == ui.orbit.lane() ? 0 : to ? .3f : -.3f;
+            right = lean * std::cos(a), down = lean * std::sin(a);
+            run(17);
+        }
+        right = down = 0;
+    };
+    survive(4000);
+    snapshot("orbit-play");
+    check(ui.orbit.score() > 0, "it scores");
+    ui.pointerDown(233, 233);
+    ui.pointerUp(233, 233);
+    check(ui.orbit.boosting(), "a tap is a boost, as the finger lands");
+    survive(300);
+    snapshot("orbit-boost");
+    // A question covers the game, which counts down again.
+    robot.handle(R"({"type":"inbox","items":[{"id":"q","kind":"ask","title":"npm test","source":"codex:1"}]})", ticks);
+    run(700);
+    const float where = ui.orbit.angle();
+    check(!ui.flying() && ui.showingView(), "a question covers the game");
+    run(2000);
+    check(ui.orbit.angle() == where, "the ship waits");
+    ui.action(Action::Back);
+    run(100);
+    check(ui.flying() && ui.orbit.moment() == Moment::Ready, "and it counts down again");
+    snapshot("orbit-badge");
+    robot.handle(R"({"type":"inbox","items":[]})", ticks);
+    const auto points = ui.orbit.score();
+    ui.action(Action::Back);
+    run(700);
+    check(!ui.flying() && ui.showingView(), "the button pauses it");
+    snapshot("orbit-pause");
+    tap(268, 270);
+    check(ui.flying() && ui.orbit.score() == points, "and it goes on");
+    run(1900);
+    tap(202, 28);
+    run(600);
+    check(ui.showingView(), "so does a tap on the score");
+    tap(268, 270);
+    run(1900);
+    said.clear();
+    takeHeard();
+    for (int i = 0; i < 60 * 40 && ui.orbit.moment() == Moment::Play; ++i) {
+        run(17);
+        if (ui.orbit.moment() == Moment::Play) ui.orbit.place(false, ui.orbit.lane(), .4f);
+    }
+    run(120);
+    snapshot("orbit-crash");
+    check(ui.orbit.moment() == Moment::Crash && said == "orbit" && takeHeard().find('B') != std::string::npos, "it crashes, and the board saves the record");
+    run(1300);
+    check(ui.orbit.moment() == Moment::Over && !ui.showingView(), "the result");
+    run(800);
+    snapshot("orbit-over");
+    tap(202, 262);
+    check(ui.flying() && !ui.orbit.score(), "again");
+    run(400);
+    ui.action(Action::Back);
+    run(500);
+    tap(136, 270);
+    check(ui.orbit.moment() == Moment::Home && !ui.flying(), "leaves to its first page");
+    run(500);
+    snapshot("orbit-record");
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    run(600);
+    ui.orbit.saved = {};
+    ui.onSetting = nullptr;
+    ui.onSound = nullptr;
+    ui.device = false;
+}
 // "Ver más": a long message follows the finger, and a flick carries it on.
 template <class Snapshot> static void testLongText(Snapshot snapshot) {
     fredo::Robot robot(ui, [](const std::string &) {});
@@ -1438,16 +1690,16 @@ static void test(bool capture, bool review, bool motion) {
     const auto guests = [&](const char *name) {
         ui.action(Action::Menu);
         step(600);
-        for (int i = 0; i < 9 && ui.selected() != 7; ++i) ui.action(ui.selected() < 7 ? Action::Next : Action::Previous);
+        for (int i = 0; i < 9 && ui.selected() != 8; ++i) ui.action(ui.selected() < 8 ? Action::Next : Action::Previous);
         ui.action(Action::Select);
         step(600);
         shot(name);
     };
     const auto codeShows = [&] { return std::count(std::begin(panel),std::end(panel),fredo::pack(0xffffff)) > 12000; };
-    check(ui.appCount()==8,"the board has three apps more");
+    check(ui.appCount()==9,"the board has four apps more");
     ui.setWifi(Ui::Wifi::Connected,"Casa; de \"Ana\"","una:clave,con\\marcas");
     guests("guests");
-    check(ui.selected()==7 && codeShows(),"visitors scan the code");
+    check(ui.selected()==8 && codeShows(),"visitors scan the code");
     ui.setWifi(Ui::Wifi::Connected,std::string(32,'n').c_str(),std::string(63,'k').c_str());
     step(600);
     shot("guests-long");
@@ -1730,6 +1982,7 @@ static void test(bool capture, bool review, bool motion) {
     testLongText(shot);
     testMaze(shot);
     testPotato(shot);
+    testOrbit(shot);
     testAlarm(shot);
     testNotes(shot);
     testBattery(shot);
@@ -2253,7 +2506,14 @@ int main(int argc, char **argv) {
     int frames = 0;
     int titlePage = -2;
     fredo::Robot robot(ui, hub::send);
-    hub::connect();
+    // ORBIT as on the board, by itself: the arrows lean it, and a click is a tap.
+    const bool orbit = argc > 1 && !strcmp(argv[1], "--orbit");
+    if (orbit) {
+        ui.device = true;
+        ui.action(Action::Menu);
+        for (int i = 0; i < 9 && ui.selected() != 7; ++i) ui.action(ui.selected() < 7 ? Action::Next : Action::Previous);
+        ui.action(Action::Select);
+    } else hub::connect();
     const char *snapshot = std::getenv("FREDO_CAPTURE_VIEW");
     uint32_t snapshotAt = 0;
     double cost = 0;
@@ -2362,6 +2622,10 @@ int main(int argc, char **argv) {
                 savedOpacity = ui.restOpacity;
                 savedEyes = ui.eyesOnly;
             }
+        }
+        if (orbit && ui.leaning()) {
+            const auto *keys = SDL_GetKeyboardState(nullptr);
+            ui.lean(.25f * (keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT]), .25f * (keys[SDL_SCANCODE_DOWN] - keys[SDL_SCANCODE_UP]), 1);
         }
         robot.update(ticks);
         if (live.navigation && ui.showingView(live) && live.pages > 1)

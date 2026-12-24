@@ -6,6 +6,7 @@
 #include "voice.hpp"
 #include "maze.hpp"
 #include "potato.hpp"
+#include "orbit.hpp"
 #include "motion.hpp"
 #include "view.hpp"
 #include <ctime>
@@ -102,7 +103,12 @@ class Ui {
     // The maze, only on the board. While leaning() is true, the host tells it where gravity
     // points, and it keeps `maze.saved` when onSetting says "maze".
     MazeGame maze;
-    bool leaning() const { return playing() && maze.moment() == MazeGame::Moment::Play; }
+    bool leaning() const { return (playing() && maze.moment() == MazeGame::Moment::Play) || flying(); }
+    void lean(float x, float y, float z) { flying() ? orbit.lean(x, y, z) : maze.lean(x, y, z); }
+    // ORBIT, only on the board. The host keeps `orbit.saved` when onSetting says "orbit".
+    // Action::Back pauses it.
+    Orbit orbit;
+    bool flying() const { return inOrbit() && orbit.running(); }
     // The hot potato, only on the board. While a round lasts nothing else gets the screen:
     // no touches, and messages wait (Robot::handle). Action::Back leaves it.
     Potato potato;
@@ -177,9 +183,13 @@ class Ui {
     float scrollLimit() const;
     View *view_ = nullptr;
     View local_;
-    enum Builtin { Calendar, Clock, Timer, Settings, Pomodoro, Labyrinth, HotPotato, Guests };
+    enum Builtin { Calendar, Clock, Timer, Settings, Pomodoro, Labyrinth, HotPotato, Spaceship, Guests };
     int builtin() const { return selected_ - (menuCount() - appCount()); }
     bool playing() const { return screen_ == Screen::App && !view_ && builtin() == Labyrinth && maze.running(); }
+    bool inOrbit() const { return screen_ == Screen::App && !view_ && builtin() == Spaceship; }
+    void fly(uint32_t now);
+    void pauseOrbit();
+    void paintOrbit(Raster &r, float shown);
     void showMaze();
     void showPotato();
     void warm(uint32_t now);

@@ -32,6 +32,7 @@ static Ui ui;
 static fredo::Robot *robot;
 static nvs_handle_t settings;
 static bool unsaved, retuned;
+static void saveSettings();
 static bool talking, leaving;
 static bool napping, woken; // woken: the press that did it does nothing else
 static bool atOnce; // the button turned the screen off: no fading
@@ -68,6 +69,10 @@ static void loadSettings() {
     if (nvs_get_blob(settings, "maze", &ui.maze.saved, &length) != ESP_OK || length != sizeof ui.maze.saved ||
         ui.maze.saved.level < 1 || ui.maze.saved.level > fredo::MazeGame::lastLevel)
         ui.maze.saved = {};
+    length = sizeof ui.orbit.saved;
+    if (nvs_get_blob(settings, "orbit", &ui.orbit.saved, &length) != ESP_OK || length != sizeof ui.orbit.saved ||
+        ui.orbit.saved.record > fredo::Orbit::mostPoints)
+        ui.orbit.saved = {};
     setVolume(ui.soundOn ? ui.volume : 0);
     ui.onSetting = [](const char *key, int, double, void *) {
         if (!strcmp(key, "volume") || !strcmp(key, "sound")) {
@@ -75,6 +80,7 @@ static void loadSettings() {
             retuned = true;
         }
         unsaved = true;
+        if (!strcmp(key, "orbit")) saveSettings(); // no finger lifts at the end of a game
     };
 }
 
@@ -94,6 +100,7 @@ static void saveSettings() {
     nvs_set_i32(settings, "nap_cable", ui.napOnCable);
     nvs_set_u8(settings, "color", uint8_t(ui.color));
     nvs_set_blob(settings, "maze", &ui.maze.saved, sizeof ui.maze.saved);
+    nvs_set_blob(settings, "orbit", &ui.orbit.saved, sizeof ui.orbit.saved);
     if (nvs_commit(settings) != ESP_OK) ESP_LOGW(TAG, "settings not saved");
 }
 
@@ -175,7 +182,7 @@ static void turnOff(uint32_t now) {
             rang = robot->ringing() || (held && rang);
         }
         held = down;
-        if (released && ui.hot()) ui.action(Ui::Action::Back); // the way out of a round
+        if (released && (ui.hot() || ui.flying())) ui.action(Ui::Action::Back); // the way out of a round
         else if (released && rang) robot->postpone();
         else if (released && !silenced && !talking) {
             ui.sleepNow();

@@ -91,6 +91,7 @@ El panel "Ver más" (`View::expand`) lo usan el buzón, el anillo, la lista y el
   - Codificar ocupa casi un cuarto de un núcleo (Muse midió 4,7 ms por cada 20 ms en esta placa): medirlo junto al audio y la cara.
 - Hablarle a Fredo: con el botón grande apretado, y la respuesta en su pantalla ✓. También contesta con voz, si la persona quiere, y muestra qué está haciendo mientras tarda ✓. Falta: publicar las voces para descargar, prender y apagar la voz desde el robot, la palabra de activación y levantarlo para hablar.
 - Notas y recordatorios por voz. Hecho: el hub los entiende, los guarda y avisa por el buzón (`npm run demo:notes`); la placa guarda los próximos y suena sola, como una alarma. La app Notas del menú las muestra y las borra. Falta: una copia en Recordatorios de Apple; que se repitan.
+- ORBIT, un juego que se maneja inclinando la placa (`npm run demo:orbit`). Hecho: el juego, las pantallas y el récord. Falta: medir los cuadros por segundo y ajustar el control en la placa.
 - Energía: detectar la base de carga, apagar la pantalla de noche y despertar al levantarlo. El botón chico ya lo apaga y lo prende, y la pantalla se duerme sin uso; falta medir cuánto gasta dormido y apagado.
 - Configurador de personaje y sitio web (Next.js).
 - `@fredo/react`.

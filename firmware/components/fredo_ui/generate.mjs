@@ -148,7 +148,7 @@ function iconMask(icon) {
   return mask.join(',');
 }
 lines.push('constexpr App apps[] = {');
-const builtins = ['calendar-days', 'clock', 'timer', 'settings', 'target', 'gamepad-2', 'bomb', 'wifi'];
+const builtins = ['calendar-days', 'clock', 'timer', 'settings', 'target', 'gamepad-2', 'bomb', 'orbit', 'wifi'];
 for (const [index, icon] of builtins.entries()) {
   lines.push('{'+[str(icon),appAccent(icon,index),'{'+iconMask(icon)+'}']+'},');
 }

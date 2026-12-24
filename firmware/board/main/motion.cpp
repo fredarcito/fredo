@@ -27,7 +27,7 @@ void motion::update(fredo::Ui &ui) {
     if (!ui.leaning()) return ui.shake(x, y, z);
     // The chip sits a quarter turn from the picture: its x points to the top of the screen
     // and its y to the left. It measures what holds it up, the opposite of gravity.
-    ui.maze.lean(y, x, z);
+    ui.lean(y, x, z);
     static uint32_t told;
     if (const uint32_t now = lv_tick_get(); now - told > 2000) {
         told = now;

@@ -246,6 +246,35 @@ Kept still for 3 seconds, or shaken, the fuse burns faster, and the ticking tell
 touches do nothing, whatever the computer sends waits for the end, and a press of the small button
 leaves. The drawing is `design/fredo-papa.png`.
 
+### ORBIT
+
+An arcade game, also only on the board: a ship goes around a planet, changes between two orbits to
+dodge meteors, and picks up crystals for its energy. The drawing is `design/fredo-orbit.png`.
+
+- **Leaning** changes the orbit: lower the ship's side of the screen and it falls outwards, raise it
+  and it goes in. How the board is held is learned during the "3, 2, 1", also after a pause. Under
+  about 6 degrees nothing happens, and level it stays where it is.
+- **A tap** is a boost: 0.9 s, faster and through the meteors, for 20 of the 100 of energy.
+- **Control: tocar**, on the first page, is the mode without the sensor: a tap changes the orbit and
+  one on the planet boosts. Without readings from the sensor the game works this way by itself.
+- A lap gives 50 points, a crystal 10, a meteor left behind 5 and one broken with the boost 10.
+  Each lap goes faster, with meteors closer together and energy going down sooner.
+- A tap on the score or the small button pauses. A question or an alarm covers the game, which
+  counts down again when it comes back.
+
+`orbit.cpp` has the rules (`Orbit`, in steps of 1/120 s whatever the frames take) and the sensor's
+filter (`Tilt`); `orbit_paint.cpp` the painting, with the planet and its glow painted once;
+`motion.cpp` reads the sensor and `main.cpp` keeps the record (NVS, `orbit`). It allocates no memory of its own.
+
+Try it on the computer with `npm run demo:orbit`: the arrows lean the board and a click is a tap.
+To install it, connect the board by USB and run `npm run board`: it builds and writes the whole
+firmware, and keeps the settings. `sh firmware/board/run.sh --build` only builds.
+
+`npm run test:native` checks the collisions, points, energy, boost, both controls (with a made-up
+sensor), pauses, the record's notice, and that 200 games can be dodged. Only the board can tell the
+frames per second (its log says them every 10 s), which way the real sensor leans, how it feels in
+the hand, and that the record survives turning it off.
+
 ### How a frame is painted
 
 The round UI has no canvas. A dry run of `Ui::paint` first works out what changed and

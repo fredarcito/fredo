@@ -21,6 +21,7 @@
     "demo:apps": "node --experimental-strip-types --no-warnings packages/mcp/demo/apps.ts",
     "demo:person": "node --experimental-strip-types --no-warnings packages/hub/demo/person.ts",
     "demo:notes": "node --experimental-strip-types --no-warnings packages/hub/demo/notes.ts",
+    "demo:orbit": "sh firmware/native/run.sh --orbit",
     "demo:status": "node --experimental-strip-types --no-warnings packages/sdk/demo/status.ts",
     "virtual": "concurrently -k -n hub,virtual -c cyan,magenta \"npm start -w @fredo/hub\" \"npm run dev -w @fredo/virtual\"",
     "hub": "npm start -w @fredo/hub",

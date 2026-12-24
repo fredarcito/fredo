@@ -269,6 +269,12 @@ void Ui::refreshLocal() {
         p.group("words",words);
         p.add("potato","buttons",over ? R"("items":[{"label":"Salir","tone":"neutral"},{"tone":"good","label":"Otra ronda"}])" :
               R"("items":[{"label":"Jugar","tone":"good"}])");
+    } else if (builtin() == Spaceship) { // over a game
+        p.align = "center";
+        p.gap = "lg";
+        p.text("title","title","En pausa");
+        p.add("score","number",R"("size":"lg","value":)" + std::to_string(orbit.score()));
+        p.add("orbit","buttons",R"("items":[{"label":"Salir","tone":"neutral"},{"label":"Seguir","tone":"info","solid":true}])");
     } else if (builtin() == Guests && wifi_ == Wifi::Connected) {
         p.align = "center";
         p.text("title","label","Escaneá para conectarte");
@@ -338,6 +344,12 @@ void Ui::localChange(const char *key, int index, double value) {
         aimX_ = aimY_ = 0;
         attending_ = looking_ = false;
         express("playful");
+        return;
+    } else if (name=="orbit") {
+        if (index) orbit.resume(now_);
+        else orbit.home();
+        view_ = nullptr;
+        paged_ = now_;
         return;
     } else if (name=="setup") {
         // Its code shows in Settings.
@@ -1538,7 +1550,7 @@ void Robot::decorate(Raster &r) {
         if (progress>0) r.arc(202,202,198,-1.95f,-1.95f+.76f*sat(progress),1.5f,0x71e2cf);
         }
     }
-    const bool playing=ui.playing();
+    const bool playing=ui.playing() || ui.flying();
     if (listening() && !playing) for (int side:{-1,1}) for(int j=0;j<3;j++) {
         float x=cx+side*((top?30:left?19:163)+j*(left?3:5));
         if (frame) x=cx+side*((top||left?38:49)+j*4);
@@ -1555,8 +1567,8 @@ void Robot::decorate(Raster &r) {
         // top-right corner: clear of the glint's arc and inside the round screen.
         float x=left?cx:top?cx+32:334, y=left?cy-32:top?cy:74;
         if (playing) { // he is in the middle of the maze
-            x=229;
-            y=173;
+            x=ui.flying() ? 326 : 229;
+            y=ui.flying() ? 74 : 173;
         }
         const bool outside=frame && badgeOutside();
         if (frame) {
