@@ -134,7 +134,7 @@ function onTurnEnd(event, ctx, tell) {
   const dir = ctx.workspaceDir ?? '';
   const project = !dir || dir === homedir() || dir.includes('/.openclaw/') ? '' : basename(dir);
   const subtitle = [project, plain(lastAnswer(event.messages))].filter(Boolean).join(' · ');
-  tell('/show', { title: texts().done, source, label: 'OpenClaw', ...(subtitle && { subtitle }) });
+  tell('/show', { title: texts().done, source, ...(subtitle && { subtitle }) });
 }
 
 export default {

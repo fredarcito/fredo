@@ -87,5 +87,5 @@ it('leaves a card only for a long turn of the person', async () => {
   end(60_000, { sessionKey: 'agent:main:main', trigger: 'heartbeat' });
   end(60_000, { sessionKey: 'agent:main:failed' }, false);
   end(60_000, { sessionKey: 'agent:main:main', workspaceDir: '/x/web' });
-  expect((await items(1))[0]).toMatchObject({ kind: 'show', source: 'openclaw:agent:main:main', label: 'OpenClaw', title: 'OpenClaw terminó', subtitle: 'web · Listo todo bien' });
+  expect((await items(1))[0]).toMatchObject({ kind: 'show', source: 'openclaw:agent:main:main', title: 'OpenClaw terminó', subtitle: 'web · Listo todo bien' });
 });
