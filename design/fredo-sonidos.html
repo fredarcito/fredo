@@ -30,7 +30,7 @@
 <body>
 <main>
   <h1>¿Cómo suena Fredo?</h1>
-  <p>Son los mismos 8 momentos en tres estilos. Repetí un botón: cada vez sale un poco distinto, como lo haría Fredo.</p>
+  <p>Son los mismos 9 momentos en tres estilos. Repetí un botón: cada vez sale un poco distinto, como lo haría Fredo.</p>
   <div class="controls">
     <label>Volumen <input id="volume" type="range" min="0" max="100" value="60"></label>
     <label><input id="small" type="checkbox" checked> Imitar un parlante chico</label>
@@ -60,6 +60,11 @@ const SOUNDS = [
   { id:'sleep', name:'Se duerme', level:.55, say:[
     { at:0, length:.30, pitch:[620,760,700], mouth:[.1,.5,.4], loud:.7 },
     { at:.36, length:.85, pitch:[700,560,360], mouth:[.6,.4,0], loud:.9, vibrato:[5,.015] } ] },
+  // Follows its clip: the mouth opens from .42 s, is widest at 1.6 and closes by 3.4.
+  { id:'yawn', name:'Bosteza', level:.6, say:[
+    { at:.42, length:1.15, pitch:[430,520,700,900], mouth:[0,.3,.7,1], loud:.5 },
+    { at:1.62, length:1.45, pitch:[1020,960,760,540,360], mouth:[1,.95,.7,.35,.05], loud:.9, vibrato:[5,.02] },
+    { at:3.18, length:.16, pitch:[520,430], mouth:[.5,.05], loud:.45 } ] },
   { id:'question', name:'Llega una pregunta', level:1, say:[
     { at:0, length:.16, pitch:[1000,980], mouth:[.3,.7], loud:.9 },
     { at:.24, length:.27, pitch:[900,1000,1400], mouth:[.3,.7,1], loud:1 } ] },

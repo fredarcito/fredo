@@ -411,7 +411,8 @@ static Sound voiceOf(Mood mood) {
         return Sound::Happy;
     case Mood::surprised: case Mood::boo: case Mood::sneeze: return Sound::Surprised;
     case Mood::dizzy: return Sound::Dizzy;
-    case Mood::doze: case Mood::sleepy: case Mood::yawn: return Sound::Sleep;
+    case Mood::doze: case Mood::sleepy: return Sound::Sleep;
+    case Mood::yawn: return Sound::Yawn;
     default: return Sound::Touch;
     }
 }
@@ -671,9 +672,10 @@ bool Ui::update(uint32_t now) {
     auto &e = expressions[mood_];
     uint32_t t = now - started_;
     if (e.motion && t >= unsigned(e.duration)) {
-        if (mood_ == int(Mood::sleepy))
+        if (mood_ == int(Mood::sleepy)) {
             play(int(Mood::yawn));
-        else if (mood_ == int(Mood::yawn) && !resting_)
+            sound(Sound::Yawn);
+        } else if (mood_ == int(Mood::yawn) && !resting_)
             play(int(Mood::doze));
         else if (resting_)
             play(int(idleMotion.back));

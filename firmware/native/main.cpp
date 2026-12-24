@@ -76,7 +76,7 @@ static void check(bool ok, const char *what) {
 static std::string heard;
 static std::string takeHeard() { return std::exchange(heard, {}); }
 static void listen() {
-    ui.onSound = [](fredo::Sound sound) { heard += "WTHUDSQA"[int(sound)]; };
+    ui.onSound = [](fredo::Sound sound) { heard += "WTHUDSQAY"[int(sound)]; };
 }
 static void testVoice() {
     for (int s = 0; s < fredo::Voice::sounds; ++s) {
@@ -90,7 +90,8 @@ static void testVoice() {
             const auto [low, high] = std::minmax_element(all.begin(), all.end());
             const int peak = std::max(-int(*low), int(*high));
             check(peak > 10000 && peak < 32700, "sound level without clipping");
-            check(all.size() > fredo::Voice::rate / 6 && all.size() < fredo::Voice::rate * 3 / 2, "sound length");
+            const int longest = fredo::Sound(s) == fredo::Sound::Yawn ? 3670 : 1500; // a yawn fills its clip
+            check(all.size() > fredo::Voice::rate / 6 && all.size() < size_t(fredo::Voice::rate / 1000 * longest), "sound length");
             check(std::abs(all.front()) < 400 && std::abs(all.back()) < 400, "sound starts and ends without a click");
             if (take < 2) takes[take] = all;
         }
@@ -907,7 +908,7 @@ static void testPet(bool capture) {
     // Left alone for sleepAfterMs it falls asleep (sleepy → yawn → doze); a tap wakes it.
     while (!ui.asleep() && ticks - rested < Ui::sleepAfterMs() + 20000) render(ticks + 100);
     check(ui.asleep() && ticks - rested > Ui::sleepAfterMs(), "falls asleep when left alone");
-    check(takeHeard() == "S", "falls asleep with one sigh");
+    check(takeHeard() == "SY", "falls asleep with one sigh and one yawn");
     ui.pointerMove(int(138 * fredo::k), size/2);
     render(ticks + 100);
     check(ui.asleep(), "hovering does not wake it");

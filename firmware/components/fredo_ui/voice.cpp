@@ -34,6 +34,10 @@ constexpr Phrase phrases[] = {
                {.24f, .27f, 3, {900, 1000, 1400}, 3, {.3f, .7f, 1}, 1}}},
     {.36f, 2, {{0, .11f, 2, {1050, 1050}, 2, {.3f, .8f}, .85f},
                {.14f, .42f, 3, {1400, 1580, 1570}, 3, {.5f, 1, .6f}, 1, 8, .018f}}},
+    // In time with its clip, where the mouth is widest at 1.6 s and closed by 3.4.
+    {.28f, 3, {{.42f, 1.15f, 4, {430, 520, 700, 900}, 4, {0, .3f, .7f, 1}, .5f},
+               {1.62f, 1.45f, 5, {1020, 960, 760, 540, 360}, 5, {1, .95f, .7f, .35f, .05f}, .9f, 5, .02f},
+               {3.18f, .16f, 2, {520, 430}, 2, {.5f, .05f}, .45f}}},
 };
 static_assert(std::size(phrases) == Voice::sounds);
 constexpr float pi = 3.14159265f;
