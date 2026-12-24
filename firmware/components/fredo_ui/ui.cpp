@@ -2,6 +2,7 @@
 #include "view.hpp"
 #include "robot.hpp"
 #include "raster.hpp"
+#include "write.hpp"
 #include <cstdio>
 #include <utility>
 
@@ -126,25 +127,30 @@ void Ui::mount(lv_obj_t *parent, Pixel (&buf)[pixels], uint32_t now) {
 }
 #else
 void Ui::mount(lv_obj_t *parent, uint32_t now) {
-    canvas_ = lv_obj_create(parent);
-    lv_obj_remove_style_all(canvas_);
-    lv_obj_set_size(canvas_, size, size);
-    lv_obj_remove_flag(canvas_, lv_obj_flag_t(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
-    // It fills the screen: LVGL need not draw what is behind.
-    lv_obj_add_event_cb(canvas_, [](lv_event_t *e) { lv_event_set_cover_res(e, LV_COVER_RES_COVER); },
-                        LV_EVENT_COVER_CHECK, nullptr);
-    lv_obj_add_event_cb(canvas_, [](lv_event_t *e) {
-        auto *layer = lv_event_get_layer(e);
-        const auto &buf = layer->buf_area, &clip = layer->_clip_area;
-        Raster r{};
-        r.stride = int(layer->draw_buf->header.stride / sizeof(Pixel));
-        r.data = reinterpret_cast<Pixel *>(layer->draw_buf->data) - buf.y1 * r.stride - buf.x1;
-        r.clip = {int(clip.x1), int(clip.y1), int(clip.x2) + 1, int(clip.y2) + 1};
-        r.layer = layer;
-        static_cast<Ui *>(lv_event_get_user_data(e))->paint(r, false);
-    }, LV_EVENT_DRAW_MAIN, this);
+    if (parent) {
+        canvas_ = lv_obj_create(parent);
+        lv_obj_remove_style_all(canvas_);
+        lv_obj_set_size(canvas_, size, size);
+        lv_obj_remove_flag(canvas_, lv_obj_flag_t(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
+        // It fills the screen: LVGL need not draw what is behind.
+        lv_obj_add_event_cb(canvas_, [](lv_event_t *e) { lv_event_set_cover_res(e, LV_COVER_RES_COVER); },
+                            LV_EVENT_COVER_CHECK, nullptr);
+        lv_obj_add_event_cb(canvas_, [](lv_event_t *e) {
+            static_cast<Ui *>(lv_event_get_user_data(e))->paint(lv_event_get_layer(e));
+        }, LV_EVENT_DRAW_MAIN, this);
+    }
     begin(now);
 }
+void Ui::paint(lv_layer_t *piece) {
+    const auto &buf = piece->buf_area, &clip = piece->_clip_area;
+    Raster r{};
+    r.stride = int(piece->draw_buf->header.stride / sizeof(Pixel));
+    r.data = reinterpret_cast<Pixel *>(piece->draw_buf->data) - buf.y1 * r.stride - buf.x1;
+    r.clip = {int(clip.x1), int(clip.y1), int(clip.x2) + 1, int(clip.y2) + 1};
+    r.layer = piece;
+    paint(r, false);
+}
+float Ui::light() const { return lerp(restOpacity, 100, smooth(morph_)) / 100; }
 #endif
 void Ui::begin(uint32_t now) {
     local_.context = this;
@@ -337,6 +343,12 @@ void Ui::applyThinking() {
 }
 float Ui::gearsIn() const {
     return thinking_ ? smooth(float(now_ - thinkStart_) / thinking.inMs) : 0;
+}
+float Ui::restingBlink() const {
+    if (mood_ || now_ - started_ <= 300)
+        return 0;
+    const int period = adaptive() ? 7200 : 3530, until = period - 230 - int(now_ % period);
+    return smooth(1 - std::abs(until) / 95.f);
 }
 float Ui::thinkingBlink() const {
     if (!thinking_)
@@ -576,7 +588,7 @@ bool Ui::update(uint32_t now) {
     const bool settling = previous_ != mood_ && now - started_ < 260;
     bool active = settling || (view_ && view_->scrolling()) || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
                   orbit_ != (screen_ == Screen::App ? 1 : 0) || std::abs(target_ - offset_) > .05f ||
-                  down_ || now - scrolled_ < 800 || now - paged_ < 1000 || micro_ != Micro::None || mood_ || attending_ || thinking_ ||
+                  down_ || now - scrolled_ < 800 || now - paged_ < 1000 || micro_ != Micro::None || mood_ || attending_ || thinking_ || restingBlink() > 0 ||
                   std::abs(gazeX_ - aimX_) + std::abs(gazeY_ - aimY_) > .02f;
     if (!dirty_ && elapsed < (active && !sleeping_ ? 16u : 33u))
         return false;
@@ -747,128 +759,227 @@ static inline float root(float x) {
     return std::sqrt(x);
 #endif
 }
-static void eye(Raster &r, float x, float y, float w, float h, float radius, float gx, float gy,
-                float closed, float bend, float lid, float slope, Color light, bool mini) {
-    float hw = w * k * (1 - .17f * closed), hh = h * k;
+// An eye, column by column. The dry run shapes it once per frame, then every stripe
+// paints its rows. Each column knows its rows of plain white and plain pupil, one row
+// short of where any blend starts; the others are shaded.
+struct EyeShape {
+    struct Column {
+        float center, cut, reach, normal; // the lens here: its middle, the lid, 1 - u * u, and pixels per unit
+        int16_t top, bottom;              // the rows it covers
+        int16_t whiteTop, whiteEnd;       // plain: all that follows, from the first row to before the last
+        int16_t haloTop, haloEnd;         // white above and below these, whatever the pupil does
+        int16_t inkTop, inkEnd;
+    };
+    float left = 0, right = 0, up = 0, down = 0; // bounds
+    float invH = 0, invR = 0, pupilX = 0, pupilY = 0, radius = 0, stroke = 0, visible = 0;
+    float glint = 0, glintX = 0, glintY = 0;
+    Color light = 0;
+    int first = 0, count = 0;
+    Column *const columns; // room for `most`; the widest eye takes 97 on the board
+    const int most;
+
+    template <int n> constexpr explicit EyeShape(Column (&room)[n]) : columns(room), most(n) {}
+    void build(float x, float y, float w, float h, float r, float gx, float gy, float closed, float bend,
+               float lid, float slope, Color ink, bool mini);
+    void paint(Raster &r) const;
+};
+constexpr float eyeEdge = .65f;
+FREDO_HOT void EyeShape::build(float x, float y, float w, float h, float r, float gx, float gy, float closed, float bend,
+                     float lid, float slope, Color ink, bool mini) {
+    constexpr float edge = eyeEdge;
+    const float hw = w * k * (1 - .17f * closed), hh = h * k;
     x *= k;
     y *= k;
-    radius *= k;
-    const float pupilX = x + gx * k, pupilY = y + gy * k;
+    radius = r * k;
+    light = ink;
+    pupilX = x + gx * k, pupilY = y + gy * k;
     const float fold = lerp(closed, 1, smooth((closed - .61f) / .35f));
     const float height = hh * lerp(1, .115f, fold);
-    const float invH = 1 / height, invR = 1 / radius;
+    invH = 1 / height, invR = 1 / radius;
     // The pupil disappears behind the lid before the eye becomes a thin arc.
-    const float visible = 1 - smooth((closed - .58f) / .19f);
-    const float glint = mini ? radius * .21f : radius * .24f;
-    const float glintScale = .5f / glint;
-    constexpr float edge = .65f;
+    visible = 1 - smooth((closed - .58f) / .19f);
+    glint = radius * (mini ? .21f : .24f);
+    glintX = mini ? .28f : .36f, glintY = mini ? .35f : .45f;
+    stroke = hw * .083f * (1 - fold);
     const float rise = std::abs(bend) * hh * closed + height + 2;
-    if (!r.covers(x - hw - edge, y - rise, x + hw + edge, y + rise))
-        return;
-    const int first = std::max(r.clip.x0, int(std::ceil(x - hw - edge)));
-    const int limit = std::min(r.clip.x1 - 1, int(std::floor(x + hw + edge)));
+    left = x - hw - edge, right = x + hw + edge, up = y - rise, down = y + rise;
+    first = std::max(0, int(std::ceil(left)));
+    count = std::clamp(int(std::floor(right)) + 1 - first, 0, std::min(most, Ui::size - first));
     // Include fractional columns beyond the ellipse. Convert the implicit ellipse
     // equation to pixel distance along its normal, including the vertical sides.
-    const float invW = 1 / hw, invOuter = 1 / (hw + edge);
-    for (int i = first; i <= limit; i++) {
+    const float invW = 1 / hw, invOuter = 1 / (hw + edge), rim = std::max(edge, stroke + .5f);
+    auto whole = [](float value) { return int16_t(std::clamp(value, -1000.f, 1000.f)); };
+    for (int n = 0; n < count; ++n) {
+        auto &c = columns[n];
+        const int i = first + n;
         const float u = (i - x) * invW, outer = (i - x) * invOuter;
-        const float cy = y + bend * (u * u - .65f) * hh * closed;
+        c.center = y + bend * (u * u - .65f) * hh * closed;
         const float half = (height + edge) * root(std::max(0.f, 1 - outer * outer));
-        if (cy + half < r.clip.y0 || cy - half > r.clip.y1)
-            continue;
-        const float cut = cy + (-1 + 2 * lid + slope * u) * hh;
-        const float top = std::max(cy - half, cut - edge);
-        const float v2 = 1 - u * u;
+        c.cut = c.center + (-1 + 2 * lid + slope * u) * hh;
+        c.reach = 1 - u * u;
         const float nx = u * invW;
-        const float slant = 2 * root(nx * nx + std::max(0.f, v2) * invH * invH), normal = 1 / slant;
-        const float dxp = (i - pupilX) * invR;
-        // Rows of this column that are plain white or plain pupil, one row short of
-        // where any blend starts. The loop below fills them without shading.
-        auto rows = [](float center, float squared, float scale) {
+        const float slant = 2 * root(nx * nx + std::max(0.f, c.reach) * invH * invH);
+        c.normal = 1 / slant;
+        c.top = whole(std::ceil(std::max(c.center - half, c.cut - edge)));
+        c.bottom = whole(std::floor(c.center + half));
+        auto span = [&](float center, float squared, float scale, int16_t &top, int16_t &end) {
             const float reach = squared > 0 ? root(squared) * scale - 1 : -1;
-            return std::pair<float, float>{center - reach, center + reach};
+            top = whole(std::floor(center - reach) + 1), end = whole(std::ceil(center + reach));
         };
-        const float rim = std::max(edge, hw * .083f * (1 - fold) + .5f);
-        auto [whiteTop, whiteEnd] = rows(cy, v2 - rim * slant, height);
-        whiteTop = std::max(whiteTop, cut + rim + 1);
-        const float outside = 1 + 2 * edge * invR - dxp * dxp, within = 1 - 2 * edge * invR - dxp * dxp;
-        const float halo = outside > 0 ? root(outside) * radius + 1 : 0;
-        auto [inkTop, inkEnd] = rows(pupilY, within, radius);
+        const float dxp = (i - pupilX) * invR;
+        span(c.center, c.reach - rim * slant, height, c.whiteTop, c.whiteEnd);
+        c.whiteTop = std::max(c.whiteTop, whole(std::floor(c.cut + rim + 1) + 1));
+        const float outside = 1 + 2 * edge * invR - dxp * dxp, halo = outside > 0 ? root(outside) * radius + 1 : 0;
+        c.haloTop = whole(std::ceil(pupilY - halo)), c.haloEnd = visible > 0 ? whole(std::floor(pupilY + halo) + 1) : int16_t(-1000);
+        span(pupilY, 1 - 2 * edge * invR - dxp * dxp, radius, c.inkTop, c.inkEnd);
         if (visible < 1)
-            inkEnd = inkTop - 1;
+            c.inkEnd = c.inkTop;
         else if (dxp < .1f) // below the catchlight
-            inkTop = std::max(inkTop, pupilY + .2f * radius + 1);
-        const auto whiteInk = pack(light), pupilInk = pack(inkBlack);
-        const int bottom = std::min(r.clip.y1 - 1, int(std::floor(cy + half)));
-        for (int j = std::max(r.clip.y0, int(std::ceil(top))); j <= bottom; j++) {
-            if (!r.masked() && j > whiteTop && j < whiteEnd) {
-                float end = 0;
+            c.inkTop = std::max(c.inkTop, whole(std::floor(pupilY + .2f * radius + 1) + 1));
+    }
+}
+FREDO_HOT void EyeShape::paint(Raster &r) const {
+    constexpr float edge = eyeEdge, perEdge = 1 / (2 * edge);
+    if (!r.covers(left, up, right, down))
+        return;
+    const auto whiteInk = pack(light), pupilInk = pack(inkBlack);
+    const float glint2 = glint * glint, glintScale = .5f / glint;
+    for (int n = std::max(0, r.clip.x0 - first), last = std::min(count, r.clip.x1 - first); n < last; ++n) {
+        const auto &c = columns[n];
+        const int i = first + n, bottom = std::min<int>(r.clip.y1 - 1, c.bottom);
+        const float dxp = (i - pupilX) * invR;
+        for (int j = std::max<int>(r.clip.y0, c.top); j <= bottom; ++j) {
+            if (!r.masked() && j >= c.whiteTop && j < c.whiteEnd) {
+                int end = 0;
                 auto ink = whiteInk;
-                if (visible <= 0 || j > pupilY + halo)
-                    end = whiteEnd;
-                else if (j < pupilY - halo)
-                    end = std::min(whiteEnd, pupilY - halo);
-                else if (j > inkTop && j < inkEnd) {
-                    end = std::min(whiteEnd, inkEnd);
+                if (j >= c.haloEnd)
+                    end = c.whiteEnd;
+                else if (j < c.haloTop)
+                    end = std::min(c.whiteEnd, c.haloTop);
+                else if (j >= c.inkTop && j < c.inkEnd) {
+                    end = std::min(c.whiteEnd, c.inkEnd);
                     ink = pupilInk;
                 }
                 if (end > j) {
-                    const int last = std::min(bottom, int(std::ceil(end)) - 1);
-                    for (auto *at = r.data + j * r.stride + i; j <= last; ++j, at += r.stride)
+                    end = std::min(end, bottom + 1);
+                    for (auto *at = r.data + j * r.stride + i; j < end; ++j, at += r.stride)
                         *at = ink;
                     --j;
                     continue;
                 }
             }
-            const float v = (j - cy) * invH;
-            const float distance = std::min((v2 - v * v) * normal, j - cut);
+            const float v = (j - c.center) * invH;
+            const float distance = std::min((c.reach - v * v) * c.normal, j - c.cut);
             if (distance <= -edge)
                 continue;
-            const float stroke = hw * .083f * (1 - fold);
-            Color c = mix(inkBlack, light, sat(.5f + distance - stroke));
+            Color ink = mix(inkBlack, light, .5f + distance - stroke);
             const float dyp = (j - pupilY) * invR;
-            const float d = dxp * dxp + dyp * dyp;
-            const float pupil = (1 - d) * radius * .5f;
+            const float pupil = (1 - dxp * dxp - dyp * dyp) * radius * .5f;
             if (pupil > -edge && visible > 0) {
-                Color ink = inkBlack;
+                Color dark = inkBlack;
                 if (dxp < .1f && dyp < .2f) {
-                    const float sx = (dxp + (mini ? .28f : .36f)) * radius;
-                    const float sy = (dyp + (mini ? .35f : .45f)) * radius;
-                    const float shine = (glint * glint - sx * sx - sy * sy) * glintScale;
+                    const float sx = (dxp + glintX) * radius, sy = (dyp + glintY) * radius;
+                    const float shine = (glint2 - sx * sx - sy * sy) * glintScale;
                     if (shine > -edge)
-                        ink = mix(ink, paper, .5f + shine / (2 * edge));
+                        dark = mix(dark, paper, .5f + shine * perEdge);
                 }
-                c = mix(c, ink, sat(.5f + pupil / (2 * edge)) * visible);
+                ink = mix(ink, dark, sat(.5f + pupil * perEdge) * visible);
             }
-            r.blend(i, j, c, .5f + distance / (2 * edge));
+            r.blend(i, j, ink, .5f + distance * perEdge);
         }
     }
 }
 
-static void symbol(Raster &r, float x, float y, float size, bool heart, int side = 0, float openness = 1) {
-    Point pts[48];
-    int n = heart ? 48 : 10;
-    for (int i = 0; i < n; i++) {
-        float a = 2 * pi * i / 48, s = std::sin(a), c = std::cos(a);
-        if (heart)
-            pts[i] = {x + size * s * s * s,
-                      y - size * (13 * c - 5 * std::cos(2 * a) - 2 * std::cos(3 * a) - std::cos(4 * a)) /
-                              16};
-        else {
-            const Point p = stars[side][i];
-            pts[i] = {x + size * p.x, y + size * p.y};
+// A heart of size 1, traced once when the program starts.
+static const struct Heart {
+    Point outline[48];
+    Heart() {
+        for (int i = 0; i < 48; ++i) {
+            const float a = 2 * pi * i / 48, s = std::sin(a);
+            const float rise = 13 * std::cos(a) - 5 * std::cos(2 * a) - 2 * std::cos(3 * a) - std::cos(4 * a);
+            outline[i] = {s * s * s, -rise / 16};
         }
     }
+} oneHeart;
+static void symbol(Raster &r, float x, float y, float size, bool heart, int side = 0, float openness = 1) {
+    Point pts[48];
+    const Point *outline = heart ? oneHeart.outline : stars[side];
+    const int n = heart ? 48 : 10;
     for (int i = 0; i < n; ++i)
-        pts[i].y = lerp(y, pts[i].y, openness);
+        pts[i] = {x + size * outline[i].x, y + size * openness * outline[i].y};
+    const Color color = heart ? 0xff5388 : 0xffda38;
     r.polygon(pts, n, [&](int j, float l, float b) {
-        const Color color = heart ? 0xff5388 : 0xffda38;
-        for (int i = int(std::ceil(l - .5f)); i <= b + .5f; i++)
-            r.pixel(i, j, color, sat(std::min(i - l, b - i) + .5f));
+        // Whole pixels go in one run.
+        const int from = int(std::ceil(l + .5f)), to = int(std::floor(b - .5f)) + 1;
+        const bool solid = from < to && !r.masked();
+        for (int i = int(std::ceil(l - .5f)); i <= b + .5f; ++i)
+            if (solid && i == from) {
+                r.span(j, from, to, pack(color));
+                i = to - 1;
+            } else
+                r.pixel(i, j, color, sat(std::min(i - l, b - i) + .5f));
     });
 }
-static void drawGlint(Raster &r, Point center, float sx, float sy, float cs, float sn, Color tint,
-                      float opacity) {
+FREDO_HOT static void cheek(Raster &r, float x, float y, float rx, float ry, float amount) {
+    if (!r.covers(x - rx, y - ry, x + rx, y + ry))
+        return;
+    const float invX = 1 / rx, invY = 1 / ry;
+    for (int j = std::max(r.clip.y0, int(y - ry)); j < r.clip.y1 && j <= y + ry; ++j) {
+        const float v = (j - y) * invY, room = 1 - v * v;
+        if (room <= 0)
+            continue;
+        const float half = rx * std::sqrt(room);
+        const int end = std::min(r.clip.x1 - 1, int(x + half));
+        int i = std::max(r.clip.x0, int(x - half));
+        for (float u = (i - x) * invX; i <= end; ++i, u += invX)
+            if (const float f = room - u * u; f > 0)
+                r.blend256(i, j, 0xff7697, unsigned(amount * f * f * 256));
+    }
+}
+// The playful smile: a lip, and a tongue that comes out of it and curls.
+struct Lick {
+    float grin, open, length, curl, wide, shown;
+};
+FREDO_HOT static void drawLick(Raster &r, float cx, float cy, float scale, float cs, float sn, const Lick &m) {
+    if (!r.covers(cx - 38 * scale, cy - 20 * scale, cx + 38 * scale, cy + 42 * scale))
+        return;
+    const float span = 28 * m.grin, perSpan = 1 / span, per = 1 / scale;
+    const float perLength = 1 / std::max(m.length, .5f), reach = 14 * m.wide + 1;
+    const int left = std::max(r.clip.x0, int(cx - 38 * scale));
+    const int end = std::min(r.clip.x1 - 1, int(cx + 38 * scale));
+    for (int j = std::max(r.clip.y0, int(cy - 20 * scale)); j < r.clip.y1 && j <= cy + 42 * scale; ++j) {
+        const float dy = (j - cy) * per;
+        float x = (left - cx) * per * cs + dy * sn, y = dy * cs - (left - cx) * per * sn;
+        for (int i = left; i <= end; ++i, x += per * cs, y -= per * sn) {
+            if (const float room = span - std::abs(x); room > -1) {
+                const float u = x * perSpan;
+                const float lip = -(6 * u * u + 2 * u) * m.grin;
+                const float inside = std::min({room, y - lip, lip + 3 + 14 * m.open * (1 - u * u) - y});
+                if (inside > -1)
+                    r.pixel(i, j, 0x020619, m.grin * sat(.5f + inside * scale));
+            }
+            if (m.length < .5f || y < 2 || y > m.length + 5)
+                continue;
+            const float v = sat((y - 4) * perLength);
+            const float off = x - 2 - m.curl * v * v;
+            if (std::abs(off) > reach)
+                continue;
+            const float half = (14 - 2 * v) * m.wide;
+            const float side = off / std::max(half, .1f);
+            const float cap = sat((v - .53f) * (1 / .47f));
+            const float edge = (1 - side * side - cap * cap) * half * .5f;
+            const float root = y - 4 - side * side * 3;
+            const float coverage = sat(.5f + std::min(edge, root) * scale);
+            if (coverage <= 0)
+                continue;
+            const float crease = sat(1.2f - std::abs(off)) * (1 - smooth(v * 1.8f));
+            const Color pink = mix(0xc94970, 0xff819c, smooth(v * 2));
+            r.pixel(i, j, mix(pink, 0x9a3158, crease * .7f), coverage * m.shown);
+        }
+    }
+}
+FREDO_HOT static void drawGlint(Raster &r, Point center, float sx, float sy, float cs, float sn, Color tint,
+                                float opacity) {
     const float w = 38 * sx * k, h = 34 * sy * k;
     const float dx = std::abs(cs) * w + std::abs(sn) * h;
     const float dy = std::abs(sn) * w + std::abs(cs) * h;
@@ -915,17 +1026,20 @@ static Ui::Pixel quantize(Color c, int x, int y) {
 
 #ifndef FREDO_FLOATING
 // The round screen's head. Same picture as the pet's version below, but the baked
-// field is a distance, so each row jumps from one change of color to the next and
-// fills what lies between. The samples are whole quarters of a unit: everything that
-// depends on one is a table, built once per frame by the dry run.
+// field is a distance: each row jumps over what is flat and, near a change of color,
+// samples every fourth pixel and goes straight between samples. Everything that
+// depends on a sample is a table, built once per frame by the dry run.
 static struct HeadTables {
-    // By texel or sample value, 32 on the contour. Runs are in pixels, 0 when it is not flat.
-    uint8_t outside[256], outline[256], inside[256], depth[256];
-    uint8_t hop[64]; // by headZone's half units, 0 when a change may be near
-    float coverage[256], rim[256];
+    // Pixels to the nearest change of color, by headZone's half units; 0 when it is near.
+    uint8_t hop[64];
+    // By sample, in whole quarters of a unit, 32 on the contour: which flat part it is
+    // (3 blends two of them), and the ink its shifted sample gives (0 blends).
+    enum Part : uint8_t { Outside, Outline, Inside, Blend };
+    uint8_t part[256], shade[256];
+    uint16_t coverage[256], rim[256]; // to 256
     Color inner[256];
     Color outlineColor;
-    Ui::Pixel fillInk, depthInk, outlineInk, inks[4];
+    Ui::Pixel inks[4]; // by headZone's colors: none, outline, crescent of depth, body
     int left, right, top, bottom, origin, blend;
 
     void build(float cx, float cy, float sx, float sy, float cs, float sn, Color body, Color rimColor,
@@ -947,35 +1061,29 @@ static struct HeadTables {
         const Color fill = mix(0, mix(body, gel, blue * relief), bodyOpacity);
         const Color deep = mix(0, mix(body, mix(rimColor, gelEdge, blue), relief), bodyOpacity);
         outlineColor = mix(body, inkBlack, relief);
-        fillInk = pack(fill), depthInk = pack(deep), outlineInk = pack(outlineColor);
-        inks[1] = outlineInk, inks[2] = depthInk, inks[3] = fillInk;
-        // Where each blend starts and ends, in design units from the contour.
-        const float cover = .5f / coverageScale, blendEnd = 4 - .5f / aa;
-        // Pixels that stay `margin` units away from the next change, less the rounding.
-        auto flat = [&](float margin) { return uint8_t(std::clamp(int((margin - .3f) * aa * .87f), 1, 250)); };
-        blend = 256;
+        inks[1] = pack(outlineColor), inks[2] = pack(deep), inks[3] = pack(fill);
+        const float cover = std::max(.5f / coverageScale, .5f / aa);
         for (int i = 0; i < 64; ++i) {
-            const int run = int((i * .5f - std::max(cover, .5f / aa) - .3f) * aa * .97f);
-            hop[i] = uint8_t(run > 1 ? run : 0);
+            const int run = int((i * .5f - cover - .3f) * aa * .97f);
+            hop[i] = uint8_t(run > 4 ? run : 0);
         }
+        blend = 256;
         for (int i = 255; i >= 0; --i) {
-            const float d = (i - 32) * .25f;
-            outside[i] = d <= -cover ? flat(-cover - d) : 0;
-            outline[i] = d >= cover && d <= blendEnd ? flat(std::min(d - cover, blendEnd - d)) : 0;
-            inside[i] = d >= 5 ? flat(d - 5) : 0;
-            depth[i] = d <= blendEnd ? flat(blendEnd - d) : 0;
-            coverage[i] = d < 3 ? smooth(.5f + d * coverageScale) : 1;
-            rim[i] = d < 5 ? .5f + (d - 4) * aa : 1;
-            inner[i] = d >= 5 ? fill : mix(deep, fill, .5f + (d - 4) * aa);
-            if (d > blendEnd)
+            const float d = (i - 32) * .25f, turn = d < 5 ? .5f + (d - 4) * aa : 1;
+            coverage[i] = d < 3 ? uint16_t(smooth(.5f + d * coverageScale) * 256) : 256;
+            rim[i] = uint16_t(sat(turn) * 256);
+            inner[i] = mix(deep, fill, turn);
+            shade[i] = turn >= 1 ? 3 : turn <= 0 ? 2 : 0;
+            part[i] = !coverage[i] ? Outside : coverage[i] < 256 ? Blend : !rim[i] ? Outline : rim[i] < 256 ? Blend : Inside;
+            if (rim[i])
                 blend = i;
         }
     }
 } head;
 
-static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs, float sn, Color body,
-                    Color rim, float blue, float relief) {
-    constexpr int unit = 4096;
+FREDO_HOT static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs, float sn, Color body,
+                              Color rim, float blue, float relief) {
+    constexpr int unit = 4096, step = 4;
     if (r.dry)
         head.build(cx, cy, sx, sy, cs, sn, body, rim, blue, relief, r.bodyOpacity);
     const auto &h = head;
@@ -984,63 +1092,73 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
     const float ax = unit / (2 * sx * k), ay = unit / (2 * sy * k);
     const int du = int(std::round(cs * ax)), dv = int(std::round(-sn * ay));
     const int from = std::max(h.left, r.clip.x0), end = std::min(h.right, r.clip.x1);
+    auto within = [](int u, int v) { return unsigned(u) < 168 * unit && unsigned(v) < 168 * unit; };
+    auto sample = [&](int u, int v) {
+        if (!within(u, v))
+            return 0;
+        const auto *a = headDistance + (v >> 12) * 169 + (u >> 12);
+        const int fx = (u >> 4) & 255, fy = (v >> 4) & 255;
+        const int p = (a[0] << 8) + fx * (a[1] - a[0]);
+        const int q = (a[169] << 8) + fx * (a[170] - a[169]);
+        return ((p << 8) + fy * (q - p) + 32768) >> 16;
+    };
+    // The same contour 10 units left and 16 up, for a hard crescent of depth.
+    auto shifted = [&](int u, int v) { return sample(u + 5 * unit, v + 8 * unit); };
+    // How far everything is flat from here, and in which ink.
+    auto jump = [&](int u, int v, int &ink) {
+        if (!within(u, v))
+            return 0;
+        const int zone = headZone[(v >> 12) * 169 + (u >> 12)];
+        ink = zone & 3;
+        return int(h.hop[zone >> 2]);
+    };
     for (int y = std::max(h.top, r.clip.y0), last = std::min(h.bottom, r.clip.y1); y < last; ++y) {
         const float dy = y - cy * k;
         int u = 84 * unit + int(((h.origin - cx * k) * cs + dy * sn) * ax) + du * (from - h.origin);
         int v = 84 * unit + int((dy * cs - (h.origin - cx * k) * sn) * ay) + dv * (from - h.origin);
         auto *row = r.data + y * r.stride;
-        int run = 1;
-        for (int x = from; x < end; x += run, u += du * run, v += dv * run) {
-            auto span = [&](Ui::Pixel ink, int length) {
-                run = std::min(end - x, length);
-                for (auto *at = row + x, *stop = at + run; at < stop; ++at)
-                    *at = ink;
-            };
-            run = 1;
-            if (unsigned(u) >= 168 * unit || unsigned(v) >= 168 * unit)
-                continue;
-            const int texel = (v >> 12) * 169 + (u >> 12), zone = headZone[texel];
-            if (const int length = h.hop[zone >> 2]) {
-                if (zone & 3)
-                    span(h.inks[zone & 3], length);
-                else
-                    run = length;
+        int x = from, ink = 0, length = jump(u, v, ink);
+        while (x < end) {
+            if (length) {
+                length = std::min(length, end - x);
+                if (ink)
+                    flood(row + x, length, h.inks[ink]);
+                x += length, u += du * length, v += dv * length;
+                length = jump(u, v, ink);
                 continue;
             }
-            const auto *a = headDistance + texel;
-            const int fx = (u >> 4) & 255, fy = (v >> 4) & 255;
-            auto sample = [&](const uint8_t *src) {
-                const int p = (src[0] << 8) + fx * (src[1] - src[0]);
-                const int q = (src[169] << 8) + fx * (src[170] - src[169]);
-                return ((p << 8) + fy * (q - p) + 32768) >> 16;
-            };
-            const int edge = sample(a);
-            if (h.outside[edge]) {
-                run = h.outside[edge];
-                continue;
-            }
-            if (h.outline[edge]) {
-                span(h.outlineInk, h.outline[edge]);
-                continue;
-            }
-            Color c = h.outlineColor;
-            if (edge >= h.blend) {
-                // Sample the same contour shifted 10 units left and 16 up for a hard
-                // crescent of depth.
-                const int inner = u < 163 * unit && v < 160 * unit ? sample(a + 8 * 169 + 5) : 0;
-                if (h.inside[edge]) {
-                    if (h.inside[inner]) {
-                        span(h.fillInk, h.inside[std::min(edge, inner)]);
-                        continue;
-                    }
-                    if (h.depth[inner]) {
-                        span(h.depthInk, std::min(h.inside[edge], h.depth[inner]));
-                        continue;
-                    }
+            int edge = sample(u, v), inner = -1;
+            do {
+                const int u1 = u + du * step, v1 = v + dv * step, edge1 = sample(u1, v1);
+                const int part = h.part[edge], n = std::min(step, end - x);
+                const bool same = part == h.part[edge1];
+                int inner1 = -1;
+                ink = 0;
+                if (same && part < HeadTables::Inside) {
+                    ink = part; // nothing, or the outline
+                } else if (std::max(edge, edge1) < h.blend) {
+                    for (int i = 0; i < n; ++i)
+                        if (const unsigned cover = h.coverage[(edge * (step - i) + edge1 * i + step / 2) / step])
+                            r.blend256(x + i, y, h.outlineColor, cover);
+                } else {
+                    if (inner < 0)
+                        inner = shifted(u, v);
+                    inner1 = shifted(u1, v1);
+                    if (same && part == HeadTables::Inside && h.shade[inner] == h.shade[inner1])
+                        ink = h.shade[inner];
+                    if (!ink)
+                        for (int i = 0; i < n; ++i) {
+                            const int at = (edge * (step - i) + edge1 * i + step / 2) / step;
+                            const Color c = h.inner[(inner * (step - i) + inner1 * i + step / 2) / step];
+                            if (const unsigned cover = h.coverage[at])
+                                r.blend256(x + i, y, mix256(h.outlineColor, c, h.rim[at]), cover);
+                        }
                 }
-                c = mix(c, h.inner[inner], h.rim[edge]);
-            }
-            r.blend(x, y, c, h.coverage[edge]);
+                if (ink)
+                    flood(row + x, n, h.inks[ink]);
+                x += step, u = u1, v = v1, edge = edge1, inner = inner1;
+                length = jump(u, v, ink);
+            } while (x < end && !length);
         }
     }
 }
@@ -1126,16 +1244,58 @@ static void litHead(Raster &r, float cx, float cy, float sx, float sy, float cs,
 }
 #endif
 
-// A narrow, antialiased fold. Follow the circular rim in pixels.
-// Restrict shading to the band itself, without a blur buffer or a second mask.
-static void foldColumn(Raster &r, int x, float edge, float strength, Color ink = gelEdge) {
-    if (strength <= 0) return;
-    for (int j = std::max(r.clip.y0, int(edge - 13*k)); j < r.clip.y1 && j <= edge + 10*k; ++j) {
-        const float dy = j - edge;
-        const float falloff = sat(1 - std::abs(dy) / ((dy < 0 ? 13 : 10)*k));
-        const float line = sat(.5f + .54f*k - std::abs(dy));
-        r.pixel(x, j, ink, strength * (.13f*falloff*falloff + .85f*line));
+// A narrow, antialiased fold: a line and a faint light around it, by the distance to
+// the rim's edge in parts of a pixel. To 256.
+struct Fold {
+    static constexpr int parts = 32, above = int(13 * k * parts), below = int(10 * k * parts);
+    uint8_t light[above + below + 1];
+    constexpr Fold() : light{} {
+        for (int i = 0; i <= above + below; ++i) {
+            const float at = float(i - above) / parts, dy = at < 0 ? -at : at;
+            const float falloff = 1 - dy / ((at < 0 ? 13 : 10) * k), line = std::clamp(.5f + .54f * k - dy, 0.f, 1.f);
+            light[i] = uint8_t(256 * (.13f * falloff * falloff + .85f * line));
+        }
     }
+};
+constexpr Fold fold;
+
+// A row of the rim, or a column of it over an open app.
+struct Rim {
+    float left, right, fade, ink, light;
+    Color fill;
+    int at;
+};
+FREDO_HOT static void paintRim(Raster &r, const Rim &run, bool vertical, Ui::Pixel solid, Color edge) {
+    const int j = run.at;
+    const float left = run.left, right = run.right;
+    const int first = int(std::ceil(left)), last = int(std::floor(right));
+    const int l = std::max(vertical ? r.clip.y0 : r.clip.x0, first);
+    const int end = std::min(vertical ? r.clip.y1 : r.clip.x1, last + 1);
+    auto paint = [&](int i, Color c, float coverage) {
+        r.pixel(vertical ? j : i, vertical ? i : j, c, coverage);
+    };
+    if (run.fade > 0) {
+        for (int i = l; i < end; ++i) {
+            const int px = vertical ? j : i, py = vertical ? i : j;
+            r.data[py * r.stride + px] = quantize(run.fill, px, py);
+        }
+    } else if (vertical) {
+        for (int i = l; i < end; ++i)
+            r.data[i * r.stride + j] = solid;
+    } else {
+        r.span(j, l, end, solid);
+    }
+    paint(first - 1, run.fill, first - left);
+    paint(last + 1, run.fill, right - last);
+    paint(last, edge, run.ink * (1 - (right - last)));
+    paint(last + 1, edge, run.ink * (right - last));
+    if (run.light <= 0)
+        return;
+    const auto strength = unsigned(run.light * 256);
+    const int from = std::max(r.clip.y0, int(std::ceil(right - 13 * k)));
+    int at = int((from - right) * Fold::parts + Fold::above);
+    for (int i = from; i < r.clip.y1 && at < int(std::size(fold.light)); ++i, at += Fold::parts)
+        r.blend256(j, i, edge, fold.light[std::max(0, at)] * strength >> 8);
 }
 
 #ifdef FREDO_FLOATING
@@ -1308,50 +1468,18 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     } else if (!r.layout && r.bodyOpacity > 0) {
         const Color base = unpack(solid);
         // Everything that depends only on the row, or the column over an open app.
-        struct Run {
-            float left, right, fade, ink, light;
-            Color fill;
-            int j;
-        };
         auto shape = [&](int j, float left, float right) {
             const float x = (vertical ? j : right) / k - 202;
             const float y = (vertical ? right : j) / k - 202;
             const float along = std::abs(y * ca - x * sa);
             const float fade = blend * smooth((along - 56) / lerp(51.f, 66.f, cap));
-            Run run{left, right, fade, 0, 0, fade > 0 ? mix(base, 0, fade) : body, j};
+            Rim run{left, right, fade, 0, 0, fade > 0 ? mix(base, 0, fade) : body, j};
             if (blend > 0 && right > 0 && right < Ui::size) {
                 run.ink = blend * (1 - fade) * (1 - smooth((along - 48) / lerp(52.f, 73.f, cap)));
                 if (vertical && cap > 0 && along < 105)
                     run.light = blend * cap * (1 - smooth(along / 105.f)) * .78f;
             }
             return run;
-        };
-        auto fill = [&](const Run &run) {
-            const int j = run.j;
-            const float left = run.left, right = run.right;
-            const int first = int(std::ceil(left)), last = int(std::floor(right));
-            const int l = std::max(vertical ? r.clip.y0 : r.clip.x0, first);
-            const int end = std::min(vertical ? r.clip.y1 : r.clip.x1, last + 1);
-            auto paint = [&](int i, Color c, float coverage) {
-                r.pixel(vertical ? j : i, vertical ? i : j, c, coverage);
-            };
-            if (run.fade > 0) {
-                for (int i = l; i < end; ++i) {
-                    const int px = vertical ? j : i, py = vertical ? i : j;
-                    r.data[py * r.stride + px] = quantize(run.fill, px, py);
-                }
-            } else if (vertical) {
-                for (int i = l; i < end; ++i)
-                    r.data[i * r.stride + j] = solid;
-            } else {
-                r.span(j, l, end, solid);
-            }
-            paint(first - 1, run.fill, first - left);
-            paint(last + 1, run.fill, right - last);
-            paint(last, edge, run.ink * (1 - (right - last)));
-            paint(last + 1, edge, run.ink * (right - last));
-            if (run.light > 0)
-                foldColumn(r, j, right, run.light, edge);
         };
 #ifdef FREDO_FLOATING
         constexpr bool cached = false;
@@ -1361,12 +1489,12 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         if (!cached)
             r.scan(pts, 120, [&](int j, float left, float right) {
                 if (std::floor(right) >= 0)
-                    fill(shape(j, left, right));
+                    paintRim(r, shape(j, left, right), vertical, solid, edge);
             });
 #ifndef FREDO_FLOATING
         else {
             // Every stripe crosses all the columns: the dry run finds their edges once.
-            static Run runs[Ui::size + 64];
+            static FREDO_LARGE Rim runs[Ui::size + 64];
             static int used;
             if (r.dry) {
                 used = 0;
@@ -1377,12 +1505,15 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
                     if (std::floor(right) >= 0 && used < int(std::size(runs)))
                         runs[used++] = shape(j, left, right);
                 }, true);
-                r.box.add(0, 0, Ui::size, Ui::size);
+                float low = 0;
+                for (int i = 0; i < used; ++i)
+                    low = std::max(low, runs[i].right);
+                r.box.add(0, 0, Ui::size, std::min(Ui::size, int(low + 10 * k) + 3));
             } else {
                 const float above = r.clip.y0 - 10 * k - 2, below = r.clip.y1 + 13 * k + 2;
                 for (int i = 0; i < used; ++i)
-                    if (runs[i].right >= above && runs[i].left <= below && runs[i].j >= r.clip.x0 && runs[i].j < r.clip.x1)
-                        fill(runs[i]);
+                    if (runs[i].right >= above && runs[i].left <= below && runs[i].at >= r.clip.x0 && runs[i].at < r.clip.x1)
+                        paintRim(r, runs[i], true, solid, edge);
             }
         }
 #endif
@@ -1406,21 +1537,9 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
     if (warmth > 0) {
         const float rx = (22 + 9 * warmth) * s * k;
         const float ry = (13 + 6 * warmth) * s * k;
-        const float invX = 1 / rx, invY = 1 / ry;
         for (int side : {-1, 1}) {
             auto p = local(side * 79, 54 - 3 * warmth);
-            const float x = p.x * k, y = p.y * k;
-            if (!r.covers(x - rx, y - ry, x + rx, y + ry))
-                continue;
-            for (int j = std::max(r.clip.y0, int(y - ry)); j < r.clip.y1 && j <= y + ry; ++j) {
-                const float v = (j - y) * invY;
-                for (int i = int(x - rx); i <= x + rx; ++i) {
-                    const float u = (i - x) * invX;
-                    const float f = 1 - u * u - v * v;
-                    if (f > 0)
-                        r.pixel(i, j, 0xff7697, .54f * warmth * f * f);
-                }
-            }
+            cheek(r, p.x * k, p.y * k, rx, ry, .54f * warmth);
         }
     }
     const float wink = mood == Mood::playful ? pulse(145, 335, 850, 1160) : clockWink;
@@ -1606,11 +1725,15 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
                    .12f + .88f * unfold);
         } else {
             const float w = lerp(a.w, b.w, progress) * s * (1 - .21f * relief);
-            eye(r, pos.x, pos.y, w, h * s, lerp(a.r, b.r, progress) * s * (1 - .27f * relief),
-                face.gx * s,
-                lerp(face.gy, face.gy * .56f + 1, relief) * s, closed,
-                lerp(lerp(face.bend, .35f, std::max(reaction, i ? clockWink : 0.f)), 0, smooth(amount / .43f)), face.lid[i] * lidWeight,
-                face.slope[i] * lidWeight, paper, m > .8f);
+            static EyeShape::Column columns[2][128];
+            static EyeShape shapes[2]{EyeShape(columns[0]), EyeShape(columns[1])};
+            if (r.dry || r.layout)
+                shapes[i].build(pos.x, pos.y, w, h * s, lerp(a.r, b.r, progress) * s * (1 - .27f * relief),
+                    face.gx * s,
+                    lerp(face.gy, face.gy * .56f + 1, relief) * s, closed,
+                    lerp(lerp(face.bend, .35f, std::max(reaction, i ? clockWink : 0.f)), 0, smooth(amount / .43f)), face.lid[i] * lidWeight,
+                    face.slope[i] * lidWeight, paper, m > .8f);
+            shapes[i].paint(r);
         }
     }
     if (!r.bodyOpacity) return;
@@ -1621,17 +1744,21 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         const float w = face.mouthW * s * k, h = face.mouthH * s * k;
         const float extent = std::max(w, h) + 1;
         const float x = mouth.x * k, y = mouth.y * k;
+        const float edge = .5f * std::min(w, h), reach = 1 + .5f / edge, wet = smooth(face.mouthH / 23);
+        const float du = cs / w, dv = -sn / h;
+        const int left = int(x - extent);
         if (r.covers(x - extent, y - extent, x + extent, y + extent))
-        for (int j = std::max(r.clip.y0, int(y - extent)); j < r.clip.y1 && j <= y + extent; ++j)
-            for (int i = int(x - extent); i <= x + extent; ++i) {
-                const float u = ((i - x) * cs + (j - y) * sn) / w;
-                const float v = ((j - y) * cs - (i - x) * sn) / h;
-                const float alpha = sat(.5f + (1 - u * u - v * v) * .5f * std::min(w, h));
-                if (alpha <= 0)
+        for (int j = std::max(r.clip.y0, int(y - extent)); j < r.clip.y1 && j <= y + extent; ++j) {
+            float u = ((left - x) * cs + (j - y) * sn) / w, v = ((j - y) * cs - (left - x) * sn) / h;
+            for (int i = left; i <= x + extent; ++i, u += du, v += dv) {
+                const float d = u * u + v * v;
+                if (d >= reach)
                     continue;
-                const float tongue = smooth((v - .46f - .25f * u * u) * 8) * smooth(face.mouthH / 23);
-                r.pixel(i, j, mix(0x030719, 0xf57495, tongue), alpha * relief);
+                const float tongue = v - .46f - .25f * u * u;
+                r.pixel(i, j, tongue > 0 ? mix(0x030719, 0xf57495, smooth(tongue * 8) * wet) : 0x030719,
+                        sat(.5f + (1 - d) * edge) * relief);
             }
+        }
     }
     if (mood == Mood::playful && relief > 0) {
         const float grin = pulse(50, 265, 1130, 1370) * relief;
@@ -1643,37 +1770,14 @@ static void drawFace(Raster &r, const Expression &e, const Expression &prev, Moo
         // Draw the lip and tongue in the same tilted frame, clipping the root
         // against the smile. The tip trails the jaw and curls back first.
         if (grin > .01f) {
-            const float scale = k * s, span = 28 * grin;
-            const float length = 20 * out + 5 * tip + 3 * flick;
-            if (r.covers(mouth.x * k - 38 * scale, mouth.y * k - 20 * scale, mouth.x * k + 38 * scale, mouth.y * k + 42 * scale))
-            for (int j = std::max(r.clip.y0, int(mouth.y * k - 20 * scale)); j < r.clip.y1 && j <= mouth.y * k + 42 * scale; ++j) {
-                const float dy = (j - mouth.y * k) / scale;
-                for (int i = int(mouth.x * k - 38 * scale); i <= mouth.x * k + 38 * scale; ++i) {
-                    const float dx = (i - mouth.x * k) / scale;
-                    const float x = dx * cs + dy * sn, y = dy * cs - dx * sn;
-                    const float u = x / span;
-                    const float lip = -(6 * u * u + 2 * u) * grin;
-                    const float lower = lip + 3 + 14 * open * (1 - u * u);
-                    const float inside = std::min({span - std::abs(x), y - lip, lower - y});
-                    if (inside > -1)
-                        r.pixel(i, j, 0x020619, grin * sat(.5f + inside * scale));
-                    if (length < .5f || y < 2 || y > length + 5)
-                        continue;
-                    const float v = sat((y - 4) / length);
-                    const float center = 2 + (6 * tip + 3 * flick) * v * v;
-                    const float half = (14 - 2 * v) * smooth(out * 3);
-                    const float side = (x - center) / std::max(half, .1f);
-                    const float cap = sat((v - .53f) / .47f);
-                    const float edge = (1 - side * side - cap * cap) * half * .5f;
-                    const float root = y - 4 - side * side * 3;
-                    const float coverage = sat(.5f + std::min(edge, root) * scale);
-                    if (coverage > 0) {
-                        const float crease = sat(1.2f - std::abs(x - center)) * (1 - smooth(v * 1.8f));
-                        const Color pink = mix(0xc94970, 0xff819c, smooth(v * 2));
-                        r.pixel(i, j, mix(pink, 0x9a3158, crease * .7f), coverage * smooth(out * 4));
-                    }
-                }
-            }
+            Lick lick{};
+            lick.grin = grin;
+            lick.open = open;
+            lick.length = 20 * out + 5 * tip + 3 * flick;
+            lick.curl = 6 * tip + 3 * flick;
+            lick.wide = smooth(out * 3);
+            lick.shown = smooth(out * 4);
+            drawLick(r, mouth.x * k, mouth.y * k, k * s, cs, sn, lick);
         }
     }
     if (mood == Mood::kiss && relief > 0) {
@@ -1712,9 +1816,9 @@ static void label(Raster &r, lv_obj_t *canvas, const char *text, const lv_font_t
 // Only ten large glyphs are stored in flash. Draw the accent separator separately.
 static void clockCard(Raster &r, lv_obj_t *canvas, const std::tm &date, float x, float opacity) {
     char hours[8], minutes[8], day[32];
-    std::strftime(hours,sizeof hours,"%H",&date);
-    std::strftime(minutes,sizeof minutes,"%M",&date);
-    std::strftime(day,sizeof day,"%d / %m / %Y",&date);
+    Write(hours).digits(date.tm_hour, 2);
+    Write(minutes).digits(date.tm_min, 2);
+    (Write(day).digits(date.tm_mday, 2) << " / ").digits(date.tm_mon + 1, 2) << " / " << date.tm_year + 1900;
     {
         label(r, canvas, "R E L O J", &fredo22, x, 129, popAqua, opacity);
         label(r, canvas, hours, &fredo86, x-62, 191, paper, opacity);
@@ -1742,11 +1846,12 @@ void Ui::draw(bool staticContent) {
     lv_obj_invalidate(canvas_);
 }
 #else
-// Only says what changed: LVGL then asks for those stripes and paint() fills them.
+// Only says what changed: the host, or LVGL, then asks for those stripes and paint()
+// fills them.
 void Ui::draw(bool staticContent) {
     auto send = [&](int l, int t, int r, int b) {
         lv_area_t area{l, t, r - 1, b - 1};
-        if (l < r && t < b)
+        if (canvas_ && l < r && t < b)
             lv_obj_invalidate_area(canvas_, &area);
     };
     if (view_)
@@ -1757,7 +1862,8 @@ void Ui::draw(bool staticContent) {
     constexpr int band = 72;
     if (staticContent) {
         const bool top = screen_ == Screen::App;
-        return send(0, 0, top ? size : band, top ? band : size);
+        area_ = {0, 0, top ? size : band, top ? band : size};
+        return send(area_.x0, area_.y0, area_.x1, area_.y1);
     }
     // The plain face leaves most of the round screen black: send only what it paints.
     // Anything else takes the whole circle, in steps that skip the hidden corners.
@@ -1767,6 +1873,7 @@ void Ui::draw(bool staticContent) {
     painted_ = r.box;
     Box now = r.box;
     now.add(before.x0, before.y0, before.x1, before.y1);
+    area_ = now;
     constexpr int steps[] = {0, 30, 68, 110, size - 110, size - 68, size - 30, size};
     for (int i = 0; i + 1 < int(std::size(steps)); ++i) {
         const int edge = steps[i + 1] <= size / 2 ? steps[i + 1] : steps[i] >= size / 2 ? size - steps[i] : size / 2;
@@ -1777,27 +1884,7 @@ void Ui::draw(bool staticContent) {
 }
 #endif
 
-// Paints the upper half of the stripe here and the lower half on the other core.
-template <class Paint> static void halves(Raster &r, Paint paint) {
-    const int rows = r.clip.y1 - r.clip.y0;
-    if (!Ui::fork || r.dry || rows < 4)
-        return paint(r);
-    struct Half {
-        Raster raster;
-        Paint &paint;
-    } lower{r, paint};
-    Raster upper = r;
-    upper.clip.y1 = lower.raster.clip.y0 = r.clip.y0 + rows / 2;
-    Ui::fork([](void *context) {
-        auto &half = *static_cast<Half *>(context);
-        half.paint(half.raster);
-    }, &lower);
-    paint(upper);
-    Ui::join();
-}
-#ifdef FREDO_FLOATING
-static void dim(Raster &, float) {} // the pet's window has its own opacity
-#else
+#ifndef FREDO_FLOATING
 // Every pixel of the stripe, so each channel's few values are worked out once.
 static void dim(Raster &r, float light) {
     uint16_t red[32], green[64], blue[32];
@@ -1806,18 +1893,16 @@ static void dim(Raster &r, float light) {
         red[i] = pack(mix(0, unpack(wire(uint16_t(i << 11))), light));
         blue[i] = pack(mix(0, unpack(wire(uint16_t(i))), light));
     }
-    halves(r, [&](Raster &half) {
-        Ui::Pixel last = 0, dimmed = 0;
-        for (int y = half.clip.y0; y < half.clip.y1; ++y)
-            for (auto *at = half.data + y * half.stride + half.clip.x0, *end = at + half.clip.x1 - half.clip.x0; at < end; ++at) {
-                if (*at != last) { // long runs share a color
-                    last = *at;
-                    const uint16_t c = wire(last);
-                    dimmed = red[c >> 11] | green[(c >> 5) & 63] | blue[c & 31];
-                }
-                *at = dimmed;
+    Ui::Pixel last = 0, dimmed = 0;
+    for (int y = r.clip.y0; y < r.clip.y1; ++y)
+        for (auto *at = r.data + y * r.stride + r.clip.x0, *end = at + r.clip.x1 - r.clip.x0; at < end; ++at) {
+            if (*at != last) { // long runs share a color
+                last = *at;
+                const uint16_t c = wire(last);
+                dimmed = red[c >> 11] | green[(c >> 5) & 63] | blue[c & 31];
             }
-    });
+            *at = dimmed;
+        }
 }
 #endif
 
@@ -1826,8 +1911,22 @@ static void dim(Raster &r, float light) {
 void Ui::paint(Raster &r, bool staticContent) {
     constexpr int band = 72;
     const bool top = screen_ == Screen::App;
-    const auto backdrop = pack(!r.layout && top && view_ && !view_->hasSky() ? mix(0, surface, smooth(orbit_)) : 0);
-    auto clear = [&](Raster &r) {
+    // Behind an open app. While it fades in, the board's strips take turns to follow it:
+    // a whole new screen on every frame is more than the panel's bus can carry. The last
+    // turns already get the final color.
+    const float fade = std::min(1.f, smooth(orbit_) * 1.03f);
+    auto backdrop = pack(!r.layout && top && view_ && !view_->hasSky() ? mix(0, surface, fade) : 0);
+#ifndef FREDO_FLOATING
+    if (!canvas_) {
+        if (!r.dry)
+            backdrop = backdrops_[r.clip.y0 / 16 % turns];
+        else if (!backdrop || orbit_ == 1)
+            std::fill_n(backdrops_, turns, backdrop);
+        else
+            backdrops_[turn_ = (turn_ + 1) % turns] = backdrop;
+    }
+#endif
+    auto clear = [&] {
         if (r.dry)
             return;
         if (!staticContent || top)
@@ -1846,13 +1945,9 @@ void Ui::paint(Raster &r, bool staticContent) {
     const int focus = screen_ == Screen::Menu ? lastFocus_ : -1;
     const float highlight = smooth((now_ - focusChanged_) / (down_ ? 65.f : 150.f));
     // Both cores run it: only the dry run (or the pet) keeps the features it computes.
-    auto face = [&](Raster &r) {
+    auto face = [&] {
         Features features = features_;
-        const int blinkPeriod = r.layout ? 7200 : 3530;
-        const int untilBlink = blinkPeriod - 230 - int(now_ % blinkPeriod);
-        const float blink = std::max(
-            mood_ == 0 && now_ - started_ > 300 ? smooth(1 - std::abs(untilBlink) / 95.f) : 0.f,
-            std::max(attentionBlink(), thinkingBlink()));
+        const float blink = std::max({restingBlink(), attentionBlink(), thinkingBlink()});
         const float t = now_ - paged_;
         float react = o * smooth((t - 460) / 170) * (1 - smooth((t - 840) / 230));
         // One wink on entry. Keep the other eye open during the gesture.
@@ -1881,11 +1976,19 @@ void Ui::paint(Raster &r, bool staticContent) {
         if (r.dry || r.layout)
             features_ = features;
     };
-    const bool plain = !r.layout && menu <= 0 && !view_ && !top;
-    const bool grid = !staticContent && menu > 0 && !r.dry;
-    // Shapes on both cores, then the initials: LVGL draws text on one.
-    auto icons = [&](Raster &r, bool initials) {
-        for (int i = 0; i < menuCount(); i++) {
+    // The menu's discs, worked out once per frame.
+    struct Disc {
+        float x, y, zoom, radius;
+        Color fill, glyph;
+        const uint8_t *mask;
+        const char *initials;
+    };
+    static Disc discs[15]; // five rows show at most
+    static int discCount;
+    const bool grid = !staticContent && menu > 0;
+    auto placeIcons = [&] {
+        discCount = 0;
+        for (int i = 0; i < menuCount() && discCount < int(std::size(discs)); i++) {
             auto p = slot(i, offset_, menuCount(), r.layout);
             if (p.y < -38 || p.y > 442)
                 continue;
@@ -1893,33 +1996,31 @@ void Ui::paint(Raster &r, bool staticContent) {
             const auto &app = apps[saved ? i%count : i-extra];
             const auto mask = saved ? iconMask(saved->icon.c_str()) : app.mask;
             const float scale = menu * slotScale(p.y, r.layout);
-            if (scale < .025f || (initials && mask))
+            if (scale < .025f)
                 continue;
             const float zoom = scale * (1 + .04f * smooth(1 - std::abs(p.y - 202) / step));
-            float x = p.x + (1 - menu) * 20;
             const float active = focus == i ? highlight : 0.f;
-            const Color glyph = mix(app.fg, inkBlack, smooth((active - .48f) / .2f));
-            if (initials) {
-                if (zoom > .5f) {
-                    label(r, canvas_,saved->initials.c_str(),&fredo34,x,p.y,glyph,zoom);
-                }
-                continue;
-            }
-            r.circle(x, p.y, (35 + 2 * active) * zoom, mix(iconDisc, app.fg, active));
-            if (mask) r.mask(mask, x, p.y, 40 * zoom, glyph, 1);
+            discs[discCount++] = {p.x + (1 - menu) * 20, p.y, zoom, (35 + 2 * active) * zoom, mix(iconDisc, app.fg, active),
+                                  mix(app.fg, inkBlack, smooth((active - .48f) / .2f)), mask,
+                                  mask ? nullptr : saved->initials.c_str()};
         }
     };
-    if (r.layout) {
-        clear(r);
-        face(r);
-        if (grid) icons(r, false);
-    } else if (!plain)
-        halves(r, [&](Raster &half) {
-            clear(half);
-            if (grid) icons(half, false);
-        });
-    if (grid) {
-        icons(r, true);
+    auto icons = [&] {
+        for (int i = 0; i < discCount; ++i) {
+            const auto &d = discs[i];
+            if (!r.layout && ((d.y + d.radius) * k + 2 < r.clip.y0 || (d.y - d.radius) * k - 2 > r.clip.y1))
+                continue;
+            r.circle(d.x, d.y, d.radius, d.fill);
+            if (d.mask) r.mask(d.mask, d.x, d.y, 40 * d.zoom, d.glyph, 1);
+            else if (d.zoom > .5f) label(r, canvas_, d.initials, &fredo34, d.x, d.y, d.glyph, d.zoom);
+        }
+    };
+    clear();
+    if (r.layout) face();
+    if (grid && (r.dry || r.layout))
+        placeIcons();
+    if (grid && !r.dry) {
+        icons();
         float show = menu * (1 - smooth((float(now_ - scrolled_) - 480) / 220));
         if (scrollLimit() > 0 && show > 0) {
             float a = (-35 + 67 * offset_ / scrollLimit()) * pi / 180;
@@ -1937,24 +2038,23 @@ void Ui::paint(Raster &r, bool staticContent) {
             view_->draw(nothing, canvas_, now_, appAlpha * smooth((now_ - paged_) / 195.f));
         }
     } else if (!staticContent && view_ && appAlpha > 0) {
-        halves(r, [&](Raster &half) {
-            view_->draw(half, canvas_, now_, appAlpha * smooth((now_ - paged_) / 195.f));
-        });
+        view_->draw(r, canvas_, now_, appAlpha * smooth((now_ - paged_) / 195.f));
     } else if (!staticContent && appAlpha > 0 && sample==Clock) {
-        halves(r, [&](Raster &half) {
-            clockCard(half, canvas_, date_, 202 + direction_ * 300 * (1-page), appAlpha * (direction_ ? page : 1.f));
-        });
+        clockCard(r, canvas_, date_, 202 + direction_ * 300 * (1-page), appAlpha * (direction_ ? page : 1.f));
         const float position = lerp(oldApp_, selected_, direction_ ? page : 1);
         float a = 1.998f - .768f * (position-extra) / (count - 1);
         if (!r.layout) r.arc(202, 202, 191, 1.144f, 1.998f, 1.4f, mix(0, 0x222932, appAlpha));
         if (!r.layout) r.arc(202, 202, 191, a - .0854f, a, 1.6f, mix(0, apps[selected_-extra].fg, appAlpha));
     }
-    if (!r.layout)
-        halves(r, [&](Raster &half) {
-            if (plain)
-                clear(half);
-            face(half);
-        });
+    if (r.dry) {
+        const Box before = r.box;
+        r.box = {};
+        face();
+        faceBox_ = r.box;
+        r.box.add(before.x0, before.y0, before.x1, before.y1);
+    } else if (!r.layout && r.clip.y0 < faceBox_.y1 && r.clip.y1 > faceBox_.y0) {
+        face(); // the strips of an open app are mostly below it
+    }
     if (robot_) {
         robot_->decorate(r);
         if (!robot_->badge.empty() && !r.dry) {
@@ -1963,9 +2063,10 @@ void Ui::paint(Raster &r, bool staticContent) {
     }
     if (!r.layout && !r.dry) {
         r.finishCircle();
+#ifndef FREDO_FLOATING
         // The round panel composites onto black. Keep cards fully legible.
-        const float light = lerp(restOpacity, 100, smooth(m)) / 100;
-        if (light < 1) dim(r, light);
+        if (!dimsPanel && light() < 1) dim(r, light());
+#endif
     }
 }
 int characterColors() { return int(std::size(characterTones)); }
@@ -1980,9 +2081,15 @@ void drawCharacter(Raster &r, float x, float y, float s, int color, bool eyesOnl
         litHead(r, x, y, s, s, 1, 0, mix(e.top, e.core, .36f), e.rim, color ? 0.f : 1.f, 1);
         drawGlint(r, {x + 85.5f * s, y - 107.5f * s}, s, s, 1, 0, e.glint, 1);
     }
-    for (const auto &side : e.eyes)
-        eye(r, x + (side.x - 202) * s, y + (side.y - 188) * s, side.w * s, side.h * s, side.r * s, 0, 6 * s,
-            0, 0, 0, 0, paper, true);
+    static EyeShape::Column columns[2][48];
+    static EyeShape shapes[2]{EyeShape(columns[0]), EyeShape(columns[1])};
+    for (int i = 0; i < 2; ++i) {
+        const auto &side = e.eyes[i];
+        if (r.dry)
+            shapes[i].build(x + (side.x - 202) * s, y + (side.y - 188) * s, side.w * s, side.h * s, side.r * s, 0, 6 * s,
+                0, 0, 0, 0, paper, true);
+        shapes[i].paint(r);
+    }
 }
 #endif
 } // namespace fredo

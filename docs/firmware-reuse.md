@@ -124,8 +124,9 @@ Así `face.json` sigue siendo la única fuente de verdad. El XML de LVGL no sirv
 
 ## Riesgos y cosas a medir con la placa
 
-- **Cuadros por segundo:** no encontré mediciones confiables para esta pantalla. Hay que medirlo (es el paso 5 de la Fase 1).
-- **Buffers:** según las pruebas de Espressif, un buffer de menos del 10 % de la pantalla rinde mal y más del 25 % no suma. Rinden mejor en RAM interna que en PSRAM ([esp_lvgl_port][lv-perf]). Arrancar con un buffer parcial en RAM interna.
+- **Cuadros por segundo:** medido el 23 de diciembre de 2026: 59, los mismos que barre la pantalla (58,9 Hz). El límite es el cable: un cuadro entero tarda 22 ms a 40 MHz por QSPI y solo hay 17. La hoja del CO5300 admite hasta 50 MHz de escritura ([hoja de datos][co5300], pág. 107) y el ESP32-S3 solo puede dar 40 u 80, así que se manda únicamente lo que cambió.
+- **Sincronía:** la señal LCD_TE de la pantalla llega al GPIO13 ([plano][ws-plano]). El BSP de Waveshare no la usa; nosotros sí, para que ningún cuadro se vea cortado.
+- **Buffers:** cuatro franjas de 16 filas en RAM interna (60 KB). Según Espressif, rinden mejor ahí que en PSRAM ([esp_lvgl_port][lv-perf]).
 - **Alineación del CO5300:** los ejemplos usan un `rounder_cb` que alinea las áreas a coordenadas pares. No lo confirmé en la hoja del chip; copiarlo del ejemplo de Waveshare.
 - **Ejemplos de Waveshare:** el repo de ejemplos es de la 1.75 común, no de la 1.75C, y tiene issues abiertos (por ejemplo, el demo de LVGL se cuelga, [#6][ws-issues]). Para pines, confiar en el `config.h` de XiaoZhi y en el BSP de la 1.75C.
 
@@ -175,9 +176,11 @@ Las palabras libres de Espressif (como "Hi Lexin") no sirven: no son "Fredo".
 
 ## Lo que no pude confirmar
 
-La firma exacta de las funciones de curvas y de las líneas de tiempo de animación en LVGL; la API de máscaras de la v9; si el CO5300 exige áreas pares; DMA desde PSRAM por QSPI; los cuadros por segundo reales; la licencia del BSP de la 1.75C y de los activos de XiaoZhi; el RTC de la 1.75C.
+La firma exacta de las funciones de curvas y de las líneas de tiempo de animación en LVGL; la API de máscaras de la v9; si el CO5300 exige áreas pares; DMA desde PSRAM por QSPI; la licencia del BSP de la 1.75C y de los activos de XiaoZhi; el RTC de la 1.75C.
 
 [ws-175c]: https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C
+[co5300]: https://files.waveshare.com/wiki/common/Co5300_Datasheet.pdf
+[ws-plano]: https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75C/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf
 [ws-bsp]: https://components.espressif.com/components/waveshare/esp32_s3_touch_amoled_1_75c
 [ws-repo]: https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75
 [ws-issues]: https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75/issues

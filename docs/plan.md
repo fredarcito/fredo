@@ -81,7 +81,7 @@ El panel "Ver más" (`View::expand`) lo usan el buzón, el anillo, la lista y el
 2. Base del firmware de Fredo con las piezas reusadas según `docs/firmware-reuse.md`.
 3. La cara en LVGL a partir de `face.json`.
 4. El cliente del contrato: la placa se conecta al hub y responde igual que el robot virtual.
-5. Medir los cuadros por segundo de las transiciones y ajustar.
+5. Medir los cuadros por segundo de las transiciones y ajustar. ✓ Van a 59, el máximo de la pantalla; lo mide `npm run board -- --bench` (ver "How a frame is painted" en `firmware/README.md`).
 
 ## Fase 2 — Después
 - Grabación de reuniones para Lingora (Opus en la flash). Punto de partida, a confirmar con la placa:

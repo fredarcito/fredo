@@ -25,11 +25,6 @@ class Ui {
     static constexpr auto format = LV_COLOR_FORMAT_RGB565;
 #endif
     static constexpr int pixels = size * size;
-    // Set by a host with a second core: `fork` starts the job there and `join` waits
-    // for it. Each half of a stripe is painted at the same time.
-    using Job = void (*)(void *);
-    static inline void (*fork)(Job job, void *context) = nullptr;
-    static inline void (*join)() = nullptr;
     // A half-open area of the canvas; empty until something is added.
     struct Box {
         int x0 = size, y0 = size, x1 = 0, y1 = 0;
@@ -51,8 +46,16 @@ class Ui {
 #ifdef FREDO_FLOATING
     void mount(lv_obj_t *parent, Pixel (&buffer)[pixels], uint32_t now);
 #else
-    // Draws straight into LVGL's stripes: no canvas of its own.
+    // Draws straight into LVGL's stripes: no canvas of its own. Without a parent, the
+    // host paints: when update() returns true, it calls paint() for every piece of
+    // area(). Pieces can be painted at the same time, each on its own core.
     void mount(lv_obj_t *parent, uint32_t now);
+    const Box &area() const { return area_; }
+    void paint(lv_layer_t *piece);
+    // The brightness of the whole screen, 0 to 1: the resting face is dimmer the lower
+    // restOpacity is. A host that dims its own panel sets `dimsPanel`.
+    float light() const;
+    bool dimsPanel = false;
 #endif
     bool update(uint32_t now);
     void action(Action action);
@@ -153,10 +156,15 @@ class Ui {
     Hub hub_ = Hub::Unpaired;
     std::string hubText_;
     lv_obj_t *canvas_ = nullptr;
+    Box faceBox_{0, 0, size, size}; // where this frame's face shows
 #ifdef FREDO_FLOATING
     Pixel *buffer_ = nullptr;
 #else
     Box painted_{0, 0, size, size}; // what the last frame left on the screen
+    Box area_{0, 0, size, size};    // what this frame changes
+    static constexpr int turns = 4;
+    Pixel backdrops_[turns]{}; // behind an open app: one strip out of four has each
+    int turn_ = 0;
 #endif
     Screen screen_ = Screen::Face;
     uint32_t now_ = 0, last_ = 0, started_ = 0, idle_ = 0, pressed_ = 0, moved_ = 0, scrolled_ = 0,
@@ -208,6 +216,7 @@ class Ui {
     uint32_t thinkStart_ = 0;
     float thinkBackX_ = 0, thinkBackY_ = 0;
     void applyThinking();
+    float restingBlink() const;
     float thinkingBlink() const;
     void drawGears(Raster &r) const;
     float gearsIn() const;

@@ -1,6 +1,7 @@
 #include "character.hpp"
 #include "view.hpp"
 #include "raster.hpp"
+#include "write.hpp"
 #include <src/libs/thorvg/rapidjson/document.h>
 #include <src/libs/qrcode/qrcodegen.h>
 #include <cstdio>
@@ -15,8 +16,8 @@ LV_FONT_DECLARE(fredo68)
 namespace fredo {
 namespace {
 using Json = rapidjson::Value;
+const Json none;
 const Json &get(const Json &o, const char *key) {
-    static const Json none;
     if (!o.IsObject())
         return none;
     auto i = o.FindMember(key);
@@ -204,9 +205,9 @@ struct Painter {
         // Fitting measures the text many times and every stripe asks again: remember it.
         struct Fit {
             uint32_t key = 0;
-            const lv_font_t *font;
-            int n, height;
-            bool cut, plain;
+            const lv_font_t *font = nullptr;
+            int n = 0, height = 0;
+            bool cut = false, plain = false;
         };
         static Fit fits_[64];
         uint32_t key = 2166136261u;
@@ -226,7 +227,10 @@ struct Painter {
         }
         // Room for 8 lines of accented text; a longer one counts as cut.
         char buf[1024];
-        const bool overflow = std::snprintf(buf, sizeof buf, "%s", s) >= int(sizeof buf);
+        const size_t length = std::strlen(s);
+        const bool overflow = length >= sizeof buf;
+        std::memcpy(buf, s, std::min(length, sizeof buf - 1));
+        buf[std::min(length, sizeof buf - 1)] = 0;
         lv_point_t dim;
         const auto flags = recolor ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE;
         auto measure = [&]() { lv_text_get_size(&dim, buf, font, 0, 0, limit, flags); };
@@ -252,7 +256,7 @@ struct Painter {
                     *o++ = *i;
             *o = 0;
             n = int(strlen(buf));
-            std::snprintf(tail, sizeof tail, "…  #%06x %s#", unsigned(ink(cyan)), more);
+            (Write(tail) << "…  ").colored(ink(cyan), more);
             recolor = true;
         }
         const auto cutFlags = recolor ? LV_TEXT_FLAG_RECOLOR : LV_TEXT_FLAG_NONE;
@@ -261,7 +265,7 @@ struct Painter {
             return dim.y <= lines * font->line_height;
         };
         if (cut && known)
-            std::snprintf(buf + fit.n, sizeof(buf) - fit.n, "%s", tail);
+            Write(buf + fit.n, sizeof(buf) - fit.n) << tail;
         else if (cut) {
             do {
                 do {
@@ -269,7 +273,7 @@ struct Painter {
                 } while (n > 0 && (buf[n] & 0xc0) == 0x80);
                 while (n > 0 && buf[n - 1] == ' ')
                     --n;
-                std::snprintf(buf + n, sizeof(buf) - n, "%s", tail);
+                Write(buf + n, sizeof(buf) - n) << tail;
             } while (n > 0 && !fits());
         }
         // Stripes only read what the dry run fitted: both cores paint them.
@@ -345,7 +349,7 @@ void skyNumber(Painter &g, float x, float y, float w, const char *sky, const cha
 // Group quantities from four digits (7.400). Calendar years use their own formatter.
 void formatNumber(char *out, size_t size, double v, int decimals, bool trim) {
     char raw[48];
-    std::snprintf(raw, sizeof raw, "%.*f", std::clamp(decimals, 0, 6), v);
+    Write(raw).fixed(v, decimals);
     if (trim && std::strchr(raw, '.')) {
         char *end = raw + std::strlen(raw);
         while (end[-1] == '0') --end;
@@ -353,17 +357,16 @@ void formatNumber(char *out, size_t size, double v, int decimals, bool trim) {
         *end = 0;
     }
     const char *s = raw;
-    std::string r;
-    if (*s == '-') r += *s++;
+    Write to(out, size);
+    if (*s == '-') to << *s++;
     const char *dot = std::strchr(s, '.');
     const size_t whole = dot ? size_t(dot - s) : std::strlen(s);
     for (size_t i = 0; i < whole; i++) {
-        r += s[i];
+        to << s[i];
         const size_t left = whole - i - 1;
-        if (whole >= 4 && left && left % 3 == 0) r += '.';
+        if (whole >= 4 && left && left % 3 == 0) to << '.';
     }
-    if (dot) r += ',', r += dot + 1;
-    std::snprintf(out, size, "%s", r.c_str());
+    if (dot) to << ',' << dot + 1;
 }
 } // namespace
 void drawWeatherSample(Raster &r, lv_obj_t *canvas, float x, float opacity, const char *city, const char *value) {
@@ -653,7 +656,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     char digits[48];
     auto fmt = [&](double v, int decimals, bool trim = false) {
         formatNumber(digits, sizeof digits, v, decimals, trim);
-        std::snprintf(buf, sizeof buf, "%s%s%s", str(p, "prefix"), digits, unit);
+        Write(buf) << str(p, "prefix") << digits << unit;
     };
     const float val = float(node.value), lo = float(num(p, "min")), hi = float(num(p, "max", 100));
     float pct = hi > lo ? sat((val - lo) / (hi - lo)) : 0;
@@ -729,7 +732,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             g.box(x, y, columnWidth, h, 13, track);
             char line[400];
             const char *more = str(p, "more");
-            if (*more) std::snprintf(line, sizeof line, "%s  #%06x %s#", str(p, "text"), unsigned(g.ink(cyan)), more);
+            if (*more) (Write(line) << str(p, "text") << "  ").colored(g.ink(cyan), more);
             g.text(*more ? line : str(p, "text"), x, y, columnWidth - 2 * boxPad + 2, white, 22, LV_TEXT_ALIGN_LEFT,
                    std::clamp(int(num(p, "lines", 1)), 1, 8), *more);
             break;
@@ -737,7 +740,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         if (*str(p, "more")) {
             // A cut text ends with its "Ver más" link, in the accent color.
             char line[300];
-            std::snprintf(line, sizeof line, "%s  #%06x %s#", str(p, "text"), unsigned(g.ink(cyan)), str(p, "more"));
+            (Write(line) << str(p, "text") << "  ").colored(g.ink(cyan), str(p, "more"));
             g.text(line, x, y, w, grey, 22, alignment, node.type == Text ? textLines(p) : 1, true);
         } else
             // "expand": a cut text ends with "… Ver más" and opens the full text when tapped.
@@ -757,8 +760,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     case Delta: {
         // Lucide trending-up / trending-down / minus before the value, as in the design.
         formatNumber(digits, sizeof digits, std::fabs(node.value), std::clamp(integer(p, "decimals", 1), 0, 4), false);
-        std::snprintf(buf, sizeof buf, "%s%s%s", val > 0 ? "+" : val < 0 ? "-" : "", digits,
-                      eq(str(p, "format"), "number") ? "" : "%");
+        Write(buf) << (val > 0 ? "+" : val < 0 ? "-" : "") << digits << (eq(str(p, "format"), "number") ? "" : "%");
         float ox = x - std::min(w * .43f, 14.f + float(strlen(buf)) * 5.5f);
         Color c = val > 0 ? mint : val < 0 ? coral : grey;
         g.icon(val > 0 ? "trending-up" : val < 0 ? "trending-down" : "minus", ox, y, 24, c);
@@ -809,7 +811,8 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         const char *sub = str(p, "subtitle"), *right = str(p, "trailing");
         Color c = grey;
         if (get(p, "delta").IsNumber()) {
-            std::snprintf(buf, sizeof buf, "%+.1f%%", num(p, "delta"));
+            const double delta = num(p, "delta");
+            (Write(buf) << (std::signbit(delta) ? "" : "+")).fixed(delta, 1) << '%';
             right = buf;
             c = num(p, "delta") >= 0 ? mint : coral;
         }
@@ -844,7 +847,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         if (w < 160) {
             g.arc(x,y,36,-pi/2,1.5f*pi,2,track);
             g.arc(x,y,36,-pi/2,2*pi*ratio-pi/2,2,accent);
-            std::snprintf(buf,sizeof buf,"%.0f%%",100*pct);
+            Write(buf).fixed(100*pct, 0) << '%';
             g.text(buf,x,y,64,white);
             break;
         }
@@ -855,16 +858,16 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         g.text(*str(p,"label") ? str(p,"label") : unit,left+(w-90)/2,center+29,w-90,grey,22,LV_TEXT_ALIGN_LEFT);
         g.arc(cx,center,32,-pi/2,1.5f*pi,2,track);
         g.arc(cx,center,32,-pi/2,2*pi*ratio-pi/2,2,accent);
-        std::snprintf(buf,sizeof buf,"%.0f%%",100*pct);
+        Write(buf).fixed(100*pct, 0) << '%';
         g.text(buf,cx,center,61,accent);
         if (flag(p,"goal")) {
             const float bottom = y+80;
             g.line(left,y+52,x+w/2,y+52,.65f,track);
             formatNumber(digits,sizeof digits,hi,integer(p,"decimals"),false);
-            std::snprintf(buf,sizeof buf,"%s %s",str(p,"goalLabel","Meta"),digits);
+            Write(buf) << str(p,"goalLabel","Meta") << ' ' << digits;
             g.text(buf,x-w/4,bottom,w/2,grey,22,LV_TEXT_ALIGN_LEFT);
             formatNumber(digits,sizeof digits,hi-val,integer(p,"decimals"),false);
-            std::snprintf(buf,sizeof buf,"%s %s",str(p,"leftLabel","Faltan"),digits);
+            Write(buf) << str(p,"leftLabel","Faltan") << ' ' << digits;
             g.text(buf,x+w/4,bottom,w/2,accent,22,LV_TEXT_ALIGN_RIGHT);
         }
         break;
@@ -905,14 +908,14 @@ void View::Impl::paint(Painter &g, int id, Box b) {
                 node.running = false;
         }
         int sec = int(std::ceil(node.value));
-        std::snprintf(buf, sizeof buf, "%02d:%02d", sec / 60, sec % 60);
+        (Write(buf).digits(sec / 60, 2) << ':').digits(sec % 60, 2);
         const float left=x-w/2, right=x+w/2, end=left+w*node.value/num(p,"seconds");
         g.text(buf,x,y-32,w,white,68,LV_TEXT_ALIGN_LEFT);
         g.line(left,y+14,right,y+14,2,track);
         g.line(left,y+14,end,y+14,2,accent);
         g.dot(end,y+14,4,accent);
         const int total=integer(p,"seconds");
-        std::snprintf(buf,sizeof buf,"%s %d %s",str(p,"ofLabel","de"),total%60 ? total : total/60,total%60 ? "s" : "min");
+        Write(buf) << str(p,"ofLabel","de") << ' ' << (total%60 ? total : total/60) << ' ' << (total%60 ? "s" : "min");
         g.text(sec ? buf : str(p,"restartLabel","Reiniciar"),x-25,y+57,w-50,grey,22,LV_TEXT_ALIGN_LEFT);
         g.dot(right-21,y+57,20,track);
         g.icon(node.running ? "pause" : "play",right-21,y+57,21,white);
@@ -1009,7 +1012,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
                                                  "Mayo",       "Junio",   "Julio",     "Agosto",
                                                  "Septiembre", "Octubre", "Noviembre", "Diciembre"};
         const int m = integer(p, "month"), year = integer(p, "year"), first = firstDay(year, m);
-        std::snprintf(buf, sizeof buf, "%s %d", str(p, "monthLabel", months[m - 1]), year);
+        Write(buf) << str(p, "monthLabel", months[m - 1]) << ' ' << year;
         label(buf, y - 97, white, 34);
         float dx = std::min(37.f, w / 7);
         for (int i = 0; i < 7 && g.shows(y - 62, 18); i++) {
@@ -1026,7 +1029,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             bool selected = int(val) == i + 1;
             if (selected)
                 g.dot(cx, cy, 13, accent);
-            std::snprintf(buf, sizeof buf, "%d", i + 1);
+            Write(buf) << i + 1;
             g.text(buf, cx, cy, dx, selected ? 0x0a1526 : white);
         }
         break;

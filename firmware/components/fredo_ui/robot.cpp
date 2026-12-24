@@ -19,8 +19,8 @@ using S = std::string;
 using J = fredo_wire_json::Value;
 using Action = Ui::Action;
 using Screen = Ui::Screen;
+const J none;
 const J &field(const J &v, const char *key) {
-    static const J none;
     if (!v.IsObject()) return none;
     auto it = v.FindMember(key);
     return it == v.MemberEnd() ? none : it->value;
@@ -914,7 +914,9 @@ void Robot::decorate(Raster &r) {
         float h=(top||left?4:10)*(1+.58f*std::sin(9*t+j*1.7f));
         r.line(x,cy-h,x,cy+h,left?1:1.6f,0x79eac0);
     }
-    badge.clear();
+    // Both cores paint: only the dry run (or the pet) keeps what it works out.
+    const bool keep=r.dry||r.layout;
+    if (keep) badge.clear();
     const bool mail=unread()&&!reading();
     if (status=="alert" || mail) {
         // The mailbox badge: the count, black on its color (orange when a question
@@ -942,7 +944,7 @@ void Robot::decorate(Raster &r) {
             r.circle(x,y,radius+2+1.5f*std::sin(t*5),color,.22f);
             r.circle(x,y,radius,color);
         }
-        if (mail) {
+        if (mail && keep) {
             badge=unread()>9?"9+":std::to_string(unread());
             badgeX=x;
             badgeY=y;

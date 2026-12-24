@@ -9,6 +9,21 @@
 #include <cmath>
 #include <cstring>
 
+// What paints most of the pixels lives in the chip's own memory: the rest of the code
+// runs from the PSRAM, and both cores wait whenever it is not in their shared cache.
+// Only for functions of a .cpp: the linker cannot place an inline one there.
+// While painting, no `static` may need code to start either: on the board each use of
+// one takes a lock, not only the first (firmware/native/run.sh --test checks it).
+// That memory is scarce, and the Wi-Fi needs some: a large table goes to the PSRAM.
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#define FREDO_HOT IRAM_ATTR __attribute__((noinline))
+#define FREDO_LARGE EXT_RAM_BSS_ATTR
+#else
+#define FREDO_HOT
+#define FREDO_LARGE
+#endif
+
 namespace fredo {
 using Color = uint32_t;
 constexpr Color inkBlack = 0x040506, paper = 0xfff3dd, gel = 0x002632, gelEdge = 0x116875;
@@ -28,13 +43,17 @@ inline float smooth(float t) {
 inline float lerp(float a, float b, float t) {
     return a + (b - a) * t;
 }
+// `t` from 0, all `a`, to 256, all `b`.
+inline Color mix256(Color a, Color b, unsigned t) {
+    const unsigned u = 256 - t;
+    return ((((a & 0xff00ff) * u + (b & 0xff00ff) * t) >> 8) & 0xff00ff) |
+           ((((a & 0xff00) * u + (b & 0xff00) * t) >> 8) & 0xff00);
+}
 inline Color mix(Color a, Color b, float amount) {
     // Most pixels are flat: leave before the float conversion.
     if (amount <= 0) return a;
     if (amount >= 1) return b;
-    const unsigned t = unsigned(sat(amount) * 256), u = 256 - t;
-    return ((((a & 0xff00ff) * u + (b & 0xff00ff) * t) >> 8) & 0xff00ff) |
-           ((((a & 0xff00) * u + (b & 0xff00) * t) >> 8) & 0xff00);
+    return mix256(a, b, unsigned(amount * 256));
 }
 #ifdef FREDO_FLOATING
 inline Ui::Pixel pack(Color c) { return c | 0xff000000u; }
@@ -57,6 +76,40 @@ inline Color unpack(uint16_t c) {
 }
 
 #endif
+
+// Two pixels of the board at once.
+typedef uint32_t __attribute__((may_alias)) Pair;
+// A run of one color.
+inline void flood(Ui::Pixel *at, int n, Ui::Pixel ink) {
+#ifdef FREDO_FLOATING
+    std::fill_n(at, n, ink);
+#else
+    if (n > 0 && (uintptr_t(at) & 2))
+        *at++ = ink, --n;
+    auto *pair = reinterpret_cast<Pair *>(at);
+    const uint32_t inks = ink * 0x10001u;
+    for (; n >= 8; n -= 8, pair += 4)
+        pair[0] = pair[1] = pair[2] = pair[3] = inks;
+    for (; n >= 2; n -= 2)
+        *pair++ = inks;
+    if (n > 0)
+        *reinterpret_cast<Ui::Pixel *>(pair) = ink;
+#endif
+}
+
+// The columns outside the round screen at each side of a row.
+extern const struct Corners {
+    int16_t pad[Ui::size];
+    Corners();
+} corners;
+
+// Where the edges of a polygon cross a few rows, from left to right.
+struct Crossings {
+    static constexpr int rows = 16, most = 16;
+    float at[rows][most];
+    uint8_t used[rows];
+    void find(const Point *p, int n, int start, int end);
+};
 
 // Scanline drawing, clipped to one stripe of the screen at a time (the pet draws
 // its whole canvas as a single stripe). No SDL or platform graphics calls.
@@ -94,7 +147,7 @@ struct Raster {
         from = std::max(from, clip.x0);
         to = std::min(to, clip.x1);
         if (y >= clip.y0 && y < clip.y1 && from < to)
-            std::fill(data + y * stride + from, data + y * stride + to, ink);
+            flood(data + y * stride + from, to - from, ink);
     }
     void pixel(int x, int y, Color c, float a = 1) {
         if (x < clip.x0 || x >= clip.x1 || y < clip.y0 || y >= clip.y1 || a <= 0)
@@ -117,73 +170,18 @@ struct Raster {
 #endif
         dest = pack(a >= 1 ? c : mix(unpack(dest), c, a));
     }
-    void circle(float x, float y, float r, Color c, float opacity = 1) {
-        x *= k;
-        y *= k;
-        r *= k;
-        if (r <= 0 || !covers(x - r - 1, y - r - 1, x + r + 1, y + r + 1))
-            return;
-        const auto solid = pack(c);
-        constexpr float edge = .65f;
-        const float outer = r + edge, inner = std::max(0.f, r - edge);
-        const float inv = 1.f / (4 * r * edge);
-        // Fill the solid span in bulk and smooth only the thin circular boundary.
-        for (int j = std::max(clip.y0, int(std::ceil(y - outer))); j < clip.y1 && j <= y + outer; ++j) {
-            const float dy2 = (j - y) * (j - y);
-            const float extent = std::sqrt(std::max(0.f, outer * outer - dy2));
-            const int left = std::max(clip.x0, int(std::ceil(x - extent)));
-            const int end = std::min(clip.x1, int(std::floor(x + extent)) + 1);
-            if (left >= end)
-                continue;
-            int i = left;
-            auto fringe = [&](int col) {
-                const float d2 = (col - x) * (col - x) + dy2;
-                pixel(col, j, c, opacity * sat(.5f + (r * r - d2) * inv));
-            };
-            if (dy2 < inner * inner && opacity >= 1) {
-                const float dx = std::sqrt(inner * inner - dy2);
-                const int a = std::clamp(int(std::ceil(x - dx)), left, end);
-                const int b = std::clamp(int(std::floor(x + dx)) + 1, a, end);
-                for (; i < a; ++i)
-                    fringe(i);
-                std::fill(data + j * stride + a, data + j * stride + b, solid);
-                i = b;
-            }
-            for (; i < end; ++i)
-                fringe(i);
-        }
+    // The same with the amount from 0 to 256, for the inner loops.
+    void blend256(int x, int y, Color c, unsigned t) {
+#ifdef FREDO_FLOATING
+        blend(x, y, c, t / 256.f);
+#else
+        auto &dest = data[y * stride + x];
+        dest = pack(t >= 256 ? c : mix256(unpack(dest), c, t));
+#endif
     }
+    void circle(float x, float y, float r, Color c, float opacity = 1);
     // A level line of `count` + 1 dots, each pixel blended once with what they add up to.
-    void bar(float x, float end, float y, float r, int count, Color c, float opacity) {
-        constexpr float edge = .65f;
-        const float outer = r + edge, inv = 1.f / (4 * r * edge), gap = (end - x) / count;
-        const int left = std::max(clip.x0, int(std::ceil(x - outer))), right = std::min(clip.x1 - 1, int(end + outer));
-        for (int j = std::max(clip.y0, int(std::ceil(y - outer))); j < clip.y1 && j <= y + outer; ++j) {
-            const float in = r * r - (j - y) * (j - y);
-            // What stays uncovered `at` pixels from the first dot.
-            auto open = [&](float at) {
-                float rest = 1;
-                const int last = std::min(count, int((at + outer) / gap));
-                for (int i = std::max(0, int((at - outer) / gap)); i <= last && rest > .002f; ++i)
-                    rest *= 1 - opacity * sat(.5f + (in - (i * gap - at) * (i * gap - at)) * inv);
-                return rest;
-            };
-            const int a = std::clamp(int(std::ceil(x + outer)) + 1, left, right + 1);
-            const int b = std::clamp(int(end - outer) - 1, a, right + 1);
-            for (int i = left; i < a; ++i)
-                pixel(i, j, c, 1 - open(i - x));
-            if (a < b) {
-                const float cover = 1 - open((end - x) * .5f);
-                if (cover > .99f)
-                    span(j, a, b, pack(c));
-                else
-                    for (int i = a; i < b; ++i)
-                        pixel(i, j, c, cover);
-            }
-            for (int i = b; i <= right; ++i)
-                pixel(i, j, c, 1 - open(i - x));
-        }
-    }
+    void bar(float x, float end, float y, float r, int count, Color c, float opacity);
     void line(float x, float y, float x2, float y2, float radius, Color c, float opacity = 1) {
         const int count = 1 + int(std::max(std::abs(x2 - x), std::abs(y2 - y)) * k);
         const float reach = radius * k + 2;
@@ -233,42 +231,7 @@ struct Raster {
             }
         }
     }
-    void mask(const uint8_t *alpha, float x, float y, float side, Color c, float opacity = 1) {
-        // Map pixel centers to the mask without rounding the animated center or size.
-        // Fixed-point bilinear weights keep the inner loop integer-only until blending.
-        x *= k;
-        y *= k;
-        side *= k;
-        if (side < 1 || !covers(x - side * .5f, y - side * .5f, x + side * .5f, y + side * .5f))
-            return;
-        constexpr int n = Ui::iconSize, unit = 256;
-        const float scale = n * unit / side;
-        const int step = int(scale + .5f);
-        const int left = std::max(0, int(std::ceil(x - side * .5f)));
-        const int top = std::max(0, int(std::ceil(y - side * .5f)));
-        const int u0 = int((n - 1) * unit * .5f + (left - x) * scale + .5f);
-        int v = int((n - 1) * unit * .5f + (top - y) * scale + .5f);
-        for (int j = top; j < N && v < (n - 1) * unit; ++j, v += step) {
-            if (v < 0 || j < clip.y0)
-                continue;
-            if (j >= clip.y1)
-                break;
-            const auto *row = alpha + (v >> 8) * n;
-            const int fy = v & 255;
-            int u = u0;
-            for (int i = left; i < N && u < (n - 1) * unit; ++i, u += step) {
-                if (u < 0)
-                    continue;
-                const auto *p = row + (u >> 8);
-                const int fx = u & 255;
-                const int a = p[0] * (unit - fx) + p[1] * fx;
-                const int b = p[n] * (unit - fx) + p[n + 1] * fx;
-                const int coverage = a * (unit - fy) + b * fy;
-                if (coverage)
-                    pixel(i, j, c, opacity * coverage * (1.f / (255 * unit * unit)));
-            }
-        }
-    }
+    void mask(const uint8_t *alpha, float x, float y, float side, Color c, float opacity = 1);
     // Even-odd fill also covers the upper and lower lobes of the jelly.
     template <class Paint> void polygon(Point *p, int n, Paint paint) {
         for (int i = 0; i < n; i++)
@@ -287,37 +250,19 @@ struct Raster {
         if (sideways ? !covers(lo, first - 1, hi, last + 1) : !covers(first - 1, lo, last + 1, hi))
             return;
         const int from = std::max(sideways ? clip.x0 : clip.y0, int(std::ceil(lo)));
-        const int to = std::min(sideways ? clip.x1 - 1 : clip.y1 - 1, int(hi));
-        // Only the edges that reach these rows.
-        uint8_t edges[128];
-        int used = 0;
-        for (int i = 0, j = n - 1; i < n; j = i++)
-            if (std::min(p[i].y, p[j].y) <= to && std::max(p[i].y, p[j].y) >= from)
-                edges[used++] = uint8_t(i);
-        for (int y = from; y <= to; y++) {
-            float hits[16];
-            int m = 0;
-            for (int e = 0; e < used && m < 16; e++) {
-                const int i = edges[e];
-                const auto a = p[i ? i - 1 : n - 1], b = p[i];
-                if ((a.y > y) == (b.y > y))
-                    continue;
-                float x = lerp(a.x, b.x, (y - a.y) / (b.y - a.y));
-                int h = m++;
-                while (h && hits[h - 1] > x) {
-                    hits[h] = hits[h - 1];
-                    --h;
-                }
-                hits[h] = x;
-            }
-            for (int i = 0; i + 1 < m; i += 2)
-                paint(y, hits[i], hits[i + 1]);
+        const int to = std::min(sideways ? clip.x1 : clip.y1, int(hi) + 1);
+        Crossings row;
+        for (int start = from; start < to; start += Crossings::rows) {
+            const int end = std::min(to, start + Crossings::rows);
+            row.find(p, n, start, end);
+            for (int y = start; y < end; ++y)
+                for (int i = 0; i + 1 < row.used[y - start]; i += 2)
+                    paint(y, row.at[y - start][i], row.at[y - start][i + 1]);
         }
     }
     void finishCircle() {
         for (int y = clip.y0; y < clip.y1; y++) {
-            float d = y + .5f - N * .5f;
-            int pad = int(N * .5f - std::sqrt(N * N * .25f - d * d) + .5f);
+            const int pad = corners.pad[y];
             span(y, 0, pad, 0);
             span(y, N - pad, N, 0);
         }
@@ -327,7 +272,7 @@ struct Raster {
 // LVGL draws text into the same pixels right away, in order with the shapes around it.
 struct TextLayer {
     lv_layer_t layer;
-    explicit TextLayer(const Raster &r, lv_obj_t *canvas) : canvas_(r.layer ? nullptr : canvas), owner_(canvas) {
+    explicit TextLayer(const Raster &r, lv_obj_t *canvas) : canvas_(r.layer ? nullptr : canvas) {
         if (canvas_) {
             lv_canvas_init_layer(canvas_, &layer);
             return;
@@ -347,7 +292,7 @@ struct TextLayer {
         }
         while (layer.draw_task_head) {
             lv_draw_dispatch_wait_for_request();
-            lv_draw_dispatch_layer(lv_obj_get_display(owner_), &layer);
+            lv_draw_dispatch_layer(lv_display_get_default(), &layer);
         }
         busy().clear(std::memory_order_release);
     }
@@ -362,7 +307,7 @@ struct TextLayer {
         static std::atomic_flag flag;
         return flag;
     }
-    lv_obj_t *canvas_, *owner_;
+    lv_obj_t *canvas_;
 };
 
 // Whether inkText() can draw it: every letter in the font, and no color commands.
@@ -383,55 +328,6 @@ inline bool plainText(const char *text, const lv_font_t *font) {
 #ifndef FREDO_FLOATING
 // Same layout and blending as lv_draw_label, but it only visits the rows of the stripe
 // and needs no buffers, so both cores can run it.
-inline void inkText(Raster &r, const lv_draw_label_dsc_t &d, const lv_area_t &area, int top, int bottom) {
-    const auto *font = d.font;
-    top = std::max(top, r.clip.y0);
-    bottom = std::min(bottom, r.clip.y1);
-    lv_text_attributes_t attributes{};
-    attributes.max_width = lv_area_get_width(&area);
-    attributes.text_flags = d.flag;
-    const uint16_t ink = lv_color_to_u16(d.color);
-    const auto solid = wire(ink);
-    int y = area.y1;
-    for (const char *line = d.text; *line && y < bottom; y += font->line_height) {
-        const uint32_t length = lv_text_get_next_line(line, LV_TEXT_LEN_MAX, font, nullptr, &attributes);
-        if (y + font->line_height + 8 > top) {
-            int x = area.x1;
-            if (d.align == LV_TEXT_ALIGN_CENTER)
-                x += (attributes.max_width - lv_text_get_width(line, length, font, &attributes)) / 2;
-            else if (d.align == LV_TEXT_ALIGN_RIGHT)
-                x += attributes.max_width - lv_text_get_width(line, length, font, &attributes);
-            for (uint32_t at = 0; at < length;) {
-                uint32_t letter, next;
-                lv_text_encoded_letter_next_2(line, &letter, &next, &at);
-                lv_font_glyph_dsc_t g{};
-                if (!lv_font_get_glyph_dsc(font, &g, letter, next))
-                    continue;
-                const int left = x + g.ofs_x, y0 = y + font->line_height - font->base_line - g.box_h - g.ofs_y;
-                x += g.adv_w;
-                const int from = std::max(top, y0), to = std::min<int>(bottom, y0 + g.box_h);
-                const int a = std::max(r.clip.x0, left), b = std::min<int>(r.clip.x1, left + g.box_w);
-                if (from >= to || a >= b)
-                    continue;
-                g.req_raw_bitmap = 1;
-                const auto *bits = static_cast<const uint8_t *>(g.resolved_font->get_glyph_bitmap(&g, nullptr));
-                if (!bits)
-                    continue;
-                for (int j = from; j < to; ++j) {
-                    auto *row = r.data + j * r.stride;
-                    int nibble = (j - y0) * g.box_w + a - left;
-                    for (int i = a; i < b; ++i, ++nibble) {
-                        const int v = nibble & 1 ? bits[nibble >> 1] & 15 : bits[nibble >> 1] >> 4;
-                        if (!v)
-                            continue;
-                        const int mask = d.opa >= LV_OPA_MAX ? v * 17 : LV_OPA_MIX2(v * 17, d.opa);
-                        row[i] = mask == 255 ? solid : wire(lv_color_16_16_mix(ink, wire(row[i]), uint8_t(mask)));
-                    }
-                }
-            }
-        }
-        line += length;
-    }
-}
+void inkText(Raster &r, const lv_draw_label_dsc_t &d, const lv_area_t &area, int top, int bottom);
 #endif
 } // namespace fredo

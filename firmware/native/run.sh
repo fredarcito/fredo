@@ -33,6 +33,10 @@ case "${1:-}" in
   *) target=fredo ;;
 esac
 cmake --build build --target "$target" -j 8
+if [ "${1:-}" = "--test" ] && nm build/fredo_ui/libfredo_ui.a 2>/dev/null | grep _ZGV; then
+  echo "These statics need code to start: on the board every use of one takes a lock" >&2
+  exit 1
+fi
 if [ "$target" = fredo_pet ]; then
   export FREDO_NODE="$(command -v node)"
   export FREDO_CLI="$PWD/../../packages/cli/src/main.ts"

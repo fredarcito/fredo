@@ -1,5 +1,5 @@
 // Fredo on the Waveshare ESP32-S3-Touch-AMOLED-1.75C: the BSP brings up the
-// panel, touch and LVGL; this file only hosts the shared UI.
+// touch and LVGL, screen.cpp paints; this file only hosts the shared UI.
 #include "bsp/esp-bsp.h"
 #include "bsp/touch.h"
 #include "esp_heap_caps.h"
@@ -10,6 +10,7 @@
 #include "hub.hpp"
 #include "network.hpp"
 #include "robot.hpp"
+#include "screen.hpp"
 #include "speaker.hpp"
 #include "ui.hpp"
 #include <algorithm>
@@ -54,7 +55,6 @@ static void loadSettings() {
             setVolume(ui.soundOn ? ui.volume : 0);
             retuned = true;
         }
-        if (!strcmp(key, "brightness")) bsp_display_brightness_set(ui.brightness);
         unsaved = true;
     };
 }
@@ -90,61 +90,49 @@ static void touch(lv_event_t *event) {
     }
 }
 
-// The second core paints half of every stripe.
-static TaskHandle_t helper;
-static SemaphoreHandle_t halfDone;
-static Ui::Job job;
-static void *jobContext;
-
-static void startHelper() {
-    halfDone = xSemaphoreCreateBinary();
-    assert(halfDone);
-    const auto made = xTaskCreatePinnedToCore([](void *) {
-        for (;;) {
-            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-            job(jobContext);
-            xSemaphoreGive(halfDone);
-        }
-    }, "paint", 8 * 1024, nullptr, ESP_LV_ADAPTER_DEFAULT_TASK_PRIORITY, &helper, 0);
-    assert(made == pdPASS);
-    Ui::fork = [](Ui::Job next, void *context) {
-        job = next;
-        jobContext = context;
-        xTaskNotifyGive(helper);
-    };
-    Ui::join = []() { xSemaphoreTake(halfDone, portMAX_DELAY); };
-}
-
 #ifdef FREDO_BENCH
-constexpr uint32_t report = 1500;
+// Walks through the UI by itself, then through every expression, and logs how smooth
+// each part was.
 static void bench(uint32_t now) {
-    static uint32_t next = 3000;
-    static int step;
-    if (now < next) return;
-    next = now + report;
     using A = Ui::Action;
-    static constexpr A steps[] = {A::Menu, A::Down, A::Down, A::Select, A::Next, A::Next, A::Back, A::Back};
-    static constexpr const char *moods[] = {"neutral", "happy", "love", "yawn", "surprised", "playful", "kiss", "shy"};
-    const int i = step++ % int(std::size(steps) + std::size(moods));
-    if (i < int(std::size(steps))) {
-        ESP_LOGI(TAG, "-- step %d", i);
-        ui.action(steps[i]);
+    static constexpr struct {
+        const char *name;
+        A action;
+        uint32_t length;
+    } moves[] = {{"open the menu", A::Menu, 355}, {"scroll", A::Down, 300},     {"scroll again", A::Down, 300},
+                 {"open an app", A::Select, 390}, {"next app", A::Next, 440},   {"another app", A::Next, 440},
+                 {"close the app", A::Back, 300}, {"close the menu", A::Back, 355}};
+    constexpr int walk = int(std::size(moves));
+    static uint32_t next = 5000, began;
+    static int step;
+    static bool running;
+    if (now < next) return;
+    const int mood = step - walk;
+    const auto told = screen::stats();
+    if (!running) {
+        if (mood < 0) ui.action(moves[step].action);
+        else ui.express(Ui::expressionName(mood));
+        began = now;
+        next = now + (mood < 0 ? moves[step].length : std::clamp(Ui::duration(mood), 500, 1800));
     } else {
-        ESP_LOGI(TAG, "-- %s", moods[i - std::size(steps)]);
-        ui.express(moods[i - std::size(steps)]);
+        ESP_LOGI(TAG, "%-15s %4.1f frames/s, %2d late, %4.1f ms each (max %4.1f), %2.0f%% sent",
+                 mood < 0 ? moves[step].name : Ui::expressionName(mood), told.frames * 1000.f / (now - began),
+                 told.missed, told.paint, told.slowest, told.sent * 100);
+        next = now + (mood < 0 ? 1200 : 300);
+        if (++step == walk + Ui::expressionCount()) {
+            step = 0;
+            ESP_LOGI(TAG, "free %u KB internal, never under %u",
+                     unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                     unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
+        }
     }
+    running = !running;
 }
-#else
-constexpr uint32_t report = 10000;
 #endif
 
-// Time spent painting and sending each refresh.
-static int64_t refreshAt, refreshing, slowest;
-static uint32_t refreshes;
-
-static void frame(lv_timer_t *timer) {
-    static uint32_t since;
-    const uint32_t now = lv_tick_get();
+static void frame(lv_timer_t *) {
+    uint32_t now;
+    if (!screen::due(now)) return;
 #ifdef FREDO_BENCH
     bench(now);
 #endif
@@ -154,50 +142,25 @@ static void frame(lv_timer_t *timer) {
         robot->handle(message, now);
     }
     robot->update(now);
-    // Send each frame as soon as it changes: a second clock would drop some.
-    if (ui.update(now))
-        lv_refr_now(static_cast<lv_display_t *>(lv_timer_get_user_data(timer)));
-    if (now - since < report) return;
-    ESP_LOGI(TAG, "%.1f frames/s, %.1f ms each (max %.1f), free %u KB internal, %u KB PSRAM, stack %u + %u",
-             refreshes * 1000.f / (now - since), refreshes ? refreshing / 1000.f / refreshes : 0.f, slowest / 1000.f,
+    if (ui.update(now)) screen::present();
+#ifndef FREDO_BENCH
+    static uint32_t since;
+    if (now - since < 10000) return;
+    const auto s = screen::stats();
+    ESP_LOGI(TAG, "%.1f frames/s (%d late), %.1f ms each (max %.1f), %.0f%% sent, free %u KB internal, %u KB PSRAM, stack %u",
+             s.frames * 1000.f / (now - since), s.missed, s.paint, s.slowest, s.sent * 100,
              unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-             unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
-             unsigned(uxTaskGetStackHighWaterMark(nullptr)), unsigned(uxTaskGetStackHighWaterMark(helper)));
-    refreshing = slowest = 0;
-    refreshes = 0;
+             unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), unsigned(uxTaskGetStackHighWaterMark(nullptr)));
     since = now;
+#endif
 }
 
-// bsp_display_start() with one change: the BSP keeps LVGL's transfer buffers in
-// PSRAM; the UI paints straight into them, and internal RAM is five times faster.
-static lv_display_t *startDisplay() {
+static void startDisplay() {
     esp_lv_adapter_config_t adapter = ESP_LV_ADAPTER_DEFAULT_CONFIG();
-    adapter.task_stack_size = 24 * 1024; // the UI draws in the LVGL task
+    adapter.task_stack_size = 16 * 1024; // the UI draws in the LVGL task
     adapter.task_core_id = 1;
     ESP_ERROR_CHECK(esp_lv_adapter_init(&adapter));
-
-    constexpr int rows = 32;
-    const bsp_display_config_t bus = {.max_transfer_sz = Ui::size * rows * int(sizeof(uint16_t))};
-    esp_lv_adapter_display_config_t panel = {};
-    ESP_ERROR_CHECK(bsp_display_new(&bus, &panel.panel, &panel.panel_io));
-    panel.profile.interface = ESP_LV_ADAPTER_PANEL_IF_OTHER;
-    panel.profile.rotation = ESP_LV_ADAPTER_ROTATE_0;
-    panel.profile.hor_res = panel.profile.ver_res = Ui::size;
-    panel.profile.buffer_height = rows;
-    panel.profile.require_double_buffer = true;
-    panel.te_sync.gpio_num = -1;
-    lv_display_t *display = esp_lv_adapter_register_display(&panel);
-    assert(display);
-    // The UI paints in the panel's byte order (see wire() in raster.hpp).
-    lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565_SWAPPED);
-    // The CO5300 only takes areas that start on even and end on odd coordinates.
-    lv_display_add_event_cb(display, [](lv_event_t *event) {
-        auto *area = static_cast<lv_area_t *>(lv_event_get_param(event));
-        area->x1 &= ~1;
-        area->y1 &= ~1;
-        area->x2 |= 1;
-        area->y2 |= 1;
-    }, LV_EVENT_INVALIDATE_AREA, nullptr);
+    lv_display_t *display = screen::start(ui);
 
     bsp_display_cfg_t orientation = {};
     orientation.touch_flags.mirror_x = orientation.touch_flags.mirror_y = 1;
@@ -205,9 +168,7 @@ static lv_display_t *startDisplay() {
     ESP_ERROR_CHECK(bsp_touch_new(&orientation, &sensor));
     const esp_lv_adapter_touch_config_t input = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(display, sensor);
     assert(esp_lv_adapter_register_touch(&input));
-    ESP_ERROR_CHECK(bsp_display_brightness_set(ui.brightness));
     ESP_ERROR_CHECK(esp_lv_adapter_start());
-    return display;
 }
 
 extern "C" void app_main() {
@@ -215,25 +176,16 @@ extern "C" void app_main() {
     tzset();
     ui.device = true;
     loadSettings();
-    lv_display_t *display = startDisplay();
-    startHelper();
+    startDisplay();
     startSpeaker();
     ui.onSound = say;
     ESP_ERROR_CHECK(bsp_display_lock(-1));
-    lv_display_add_event_cb(display, [](lv_event_t *) { refreshAt = esp_timer_get_time(); }, LV_EVENT_RENDER_START, nullptr);
-    lv_display_add_event_cb(display, [](lv_event_t *) {
-        const int64_t spent = esp_timer_get_time() - refreshAt;
-        refreshing += spent;
-        slowest = std::max(slowest, spent);
-        ++refreshes;
-    }, LV_EVENT_RENDER_READY, nullptr);
-    auto *screen = lv_screen_active();
-    lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
-    ui.mount(screen, lv_tick_get());
+    ui.mount(nullptr, uint32_t(esp_timer_get_time() / 1000));
     robot = new fredo::Robot(ui, hub::send);
-    lv_obj_add_event_cb(screen, touch, LV_EVENT_ALL, nullptr);
-    lv_timer_create(frame, 2, display);
+    auto *glass = lv_screen_active();
+    lv_obj_remove_flag(glass, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(glass, touch, LV_EVENT_ALL, nullptr);
+    lv_timer_create(frame, 2, nullptr);
     bsp_display_unlock();
     hub::start(ui);
     startNetwork(ui);

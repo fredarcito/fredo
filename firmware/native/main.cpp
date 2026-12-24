@@ -51,9 +51,6 @@ static void init() {
 #ifdef FREDO_FLOATING
     ui.mount(lv_screen_active(), canvas, 0);
 #else
-    // Same halves as the board, one after the other.
-    Ui::fork = [](Ui::Job job, void *context) { job(context); };
-    Ui::join = []() {};
     ui.mount(lv_screen_active(), 0);
 #endif
     lv_refr_now(display);
