@@ -90,6 +90,8 @@ El panel "Ver más" (`View::expand`) lo usan el buzón, el anillo, la lista y el
   - La flash es una espera, no un archivo: al terminar, el robot sube la grabación al hub y la borra.
   - Codificar ocupa casi un cuarto de un núcleo (Muse midió 4,7 ms por cada 20 ms en esta placa): medirlo junto al audio y la cara.
   - Hecho: grabar en la placa (`firmware/board/main/recorder.cpp`), con el disco compartido y la batería anotada cada 5 minutos junto a cada grabación.
+  - Hecho: pasarla a la Mac con confirmación, borrarla de la placa y transcribirla (`packages/hub/src/meetings.ts`).
+  - Falta: el resumen con decisiones y pendientes, verlas y buscarlas en la app de la Mac, y saber quién habló.
   - Falta medir con la batería cuánto dura grabando, y si se entiende a alguien a 2 metros.
 - Hablarle a Fredo: con el botón grande apretado, y la respuesta en su pantalla ✓. También contesta con voz, si la persona quiere, y muestra qué está haciendo mientras tarda ✓. Falta: publicar las voces para descargar, prender y apagar la voz desde el robot, la palabra de activación y levantarlo para hablar.
 - Notas y recordatorios por voz. Hecho: el hub los entiende, los guarda y avisa por el buzón (`npm run demo:notes`); la placa guarda los próximos y suena sola, como una alarma. La app Notas del menú las muestra y las borra. Falta: una copia en Recordatorios de Apple; que se repitan.

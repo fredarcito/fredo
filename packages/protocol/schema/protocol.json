@@ -1271,6 +1271,40 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "recording"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^\\d{1,12}-[0-9a-f]{8}$"
+            },
+            "have": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "kept": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "name",
+            "have"
+          ],
+          "additionalProperties": false,
+          "description": "EXPERIMENTAL. About a meeting that the board recorded: how many bytes of it this computer has, so what to send next. `kept`: all of it, safe on its disk, and the board may delete its own. Not a screen message."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "voice"
             },
             "id": {

@@ -17,6 +17,7 @@ import { Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './di
 import { ConflictError, Inbox } from './inbox.ts';
 import { cleanCode, Lan, LocalNetworkError, type LanOptions } from './lan.ts';
 import { buildView, LiveModules, pendingView, type BuildView } from './live.ts';
+import { Meetings, type MeetingsOptions } from './meetings.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
 import { keyCheck, person } from './person.ts';
 import { Notes, notesApp } from './notes.ts';
@@ -64,6 +65,8 @@ export interface HubOptions {
   assistant?: boolean | ((changed: () => void) => Answers);
   /** Where notes and reminders are kept (notes.ts). Default: in memory. */
   notesFile?: string;
+  /** Where the meetings that a board records go (EXPERIMENTAL). Default: it keeps them. */
+  meetings?: MeetingsOptions;
   /** Reads the answers aloud, if the person wants (voice.ts). Default: off. */
   voice?: VoiceOptions;
   /** What turns the person's voice into text (talk.ts). Default: the Mac app's program. */
@@ -123,6 +126,7 @@ export function createApp(
   /** Where a board finds this computer from another network (relay.ts). Undefined: nowhere to tell. */
   away?: () => string | null | undefined,
   notes?: Notes,
+  meetings?: Meetings,
 ) {
   const app = new Hono();
   const live = liveBuild &&
@@ -373,6 +377,13 @@ export function createApp(
           } catch (err) {
             console.error('notes:', (err as Error).message); // the board says it again
           }
+        } else if (link && (msg.type === 'recording' || msg.type === 'piece')) {
+          try {
+            const told = msg.type === 'recording' ? meetings?.offer(msg) : meetings?.piece(msg);
+            if (told) link.send({ ...told, id: `recording-${Date.now().toString(36)}` });
+          } catch (err) {
+            console.error('meetings:', (err as Error).message); // a full disk: the board keeps it and tries later
+          }
         } else if (link && msg.type === 'forget') {
           try {
             notes?.forget(msg.id);
@@ -464,12 +475,13 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const liveBuild = opts.live === true ? buildView : opts.live || undefined;
   const notes = new Notes(inbox, { ...(opts.notesFile !== undefined && { file: opts.notesFile }) });
   const voice = opts.voice && new Voice(opts.voice);
+  const meetings = opts.meetings && new Meetings(inbox, opts.meetings);
   const watch = new Watch(inbox, { missed: () => notes.missed(), ...opts.watch, ...(voice && { voice }) });
   const phone: Phone = (text, lost) => watch.ring(text, () => void inbox.addCard({ source: 'Fredo', ...lost }));
   const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed, undefined, notes, phone) : opts.assistant || undefined;
   let relay: Relay | undefined;
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
-    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes);
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings);
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey));
   if (voice && opts.appKey) app.route('/', voice.routes(opts.appKey));
@@ -525,6 +537,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
           new Promise<void>(done => {
             watch.close();
             notes.close();
+            meetings?.close();
             voice?.close();
             inbox.close();
             status.close();

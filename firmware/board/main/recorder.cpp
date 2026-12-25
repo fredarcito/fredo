@@ -1,4 +1,5 @@
 #include "recorder.hpp"
+#include "cJSON.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_littlefs.h"
@@ -9,6 +10,8 @@
 #include "freertos/idf_additions.h"
 #include "freertos/message_buffer.h"
 #include "freertos/task.h"
+#include "hub.hpp"
+#include "mbedtls/base64.h"
 #include "microphone.hpp"
 #include <algorithm>
 #include <atomic>
@@ -38,6 +41,7 @@ static Ui::Recorder now_;
 static bool wanted, over, broken; // the person's wish; the microphone finished; by itself
 static End why = End::Saved;
 static Ui::Battery charge;
+static struct { std::string name; size_t have = 0; bool kept = false, news = false; } answer;
 
 // Only the microphone's task.
 static uint8_t block[2048];
@@ -68,12 +72,14 @@ void recorder::ended(bool failed) {
     wake();
 }
 
-static int count() {
+static int count(std::string *first = nullptr) {
     int all = 0;
     if (DIR *dir = opendir(folder)) {
         while (const auto *entry = readdir(dir)) {
-            const size_t n = std::strlen(entry->d_name);
-            all += n > 5 && !std::strcmp(entry->d_name + n - 5, ".opus");
+            const std::string name = entry->d_name;
+            if (name.size() <= 5 || name.compare(name.size() - 5, 5, ".opus")) continue;
+            if (first && !all) *first = name.substr(0, name.size() - 5);
+            ++all;
         }
         closedir(dir);
     }
@@ -170,6 +176,102 @@ static void keep() {
     now_ = {false, int(after / bytesPerSecond), waiting, failed || broken ? End::Failed : why};
 }
 
+// Gives one to the computer, a piece at a time, and deletes it once it is safe there. False:
+// the link broke, or someone wants to record. It goes on later from where it was.
+static bool give(const std::string &name) {
+    constexpr size_t pieceSize = 3000, ahead = 2 * pieceSize;
+    const std::string path = std::string(folder) + "/" + name, audio = path + ".opus", notes = path + ".txt";
+    struct stat about;
+    if (stat(audio.c_str(), &about) || !about.st_size) { // cut off before its first sound
+        unlink(audio.c_str());
+        unlink(notes.c_str());
+        return true;
+    }
+    const size_t bytes = about.st_size;
+    std::string message = "{\"type\":\"recording\",\"name\":\"" + name + "\",\"at\":" + std::to_string(atoll(name.c_str())) +
+                          ",\"bytes\":" + std::to_string(bytes) + ",\"battery\":\"";
+    if (FILE *log = fopen(notes.c_str(), "r")) {
+        for (int c, n = 0; (c = fgetc(log)) != EOF && n < 8000; ++n) c == '\n' ? message += "\\n" : message += char(c);
+        fclose(log);
+    }
+    auto listen = [&](size_t &have, bool &kept) {
+        for (int i = 0; i < 100; ++i) {
+            {
+                std::lock_guard guard(lock);
+                if (now_.on) return false;
+                if (answer.news && answer.name == name) {
+                    answer.news = false;
+                    have = answer.have;
+                    kept = answer.kept;
+                    return true;
+                }
+            }
+            if (!hub::linked()) return false;
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100));
+        }
+        return false;
+    };
+    {
+        std::lock_guard guard(lock);
+        answer = {};
+    }
+    hub::send(message + "\"}");
+    size_t have = 0;
+    bool kept = false;
+    if (!listen(have, kept)) return false;
+    FILE *file = kept ? nullptr : fopen(audio.c_str(), "rb");
+    if (!kept && !file) return false;
+    const int64_t start = esp_timer_get_time();
+    const size_t before = have;
+    bool good = true;
+    for (size_t sent = have; good && !kept;) {
+        while (sent < bytes && sent < have + ahead) {
+            EXT_RAM_BSS_ATTR static uint8_t sound[pieceSize];
+            EXT_RAM_BSS_ATTR static unsigned char text[pieceSize * 4 / 3 + 8];
+            size_t length = 0;
+            fseek(file, long(sent), SEEK_SET);
+            const size_t got = fread(sound, 1, std::min(pieceSize, bytes - sent), file);
+            if (!got || mbedtls_base64_encode(text, sizeof text, &length, sound, got)) break;
+            hub::send("{\"type\":\"piece\",\"name\":\"" + name + "\",\"from\":" + std::to_string(sent) + ",\"data\":\"" +
+                      std::string(reinterpret_cast<char *>(text), length) + "\"}");
+            sent += got;
+        }
+        const size_t last = have;
+        good = listen(have, kept);
+        if (have < last) sent = have; // it lost some
+    }
+    if (file) fclose(file);
+    if (!kept) return false;
+    unlink(audio.c_str());
+    unlink(notes.c_str());
+    ESP_LOGI(TAG, "the computer has %s: %u KB in %.1f s", name.c_str(), unsigned((bytes - before) / 1024), (esp_timer_get_time() - start) / 1e6);
+    return true;
+}
+// Every one. False: later.
+static bool giveAll() {
+    std::string name;
+    while (count(&name)) {
+        if (!give(name)) return false;
+        const size_t room = left();
+        const int waiting = count();
+        std::lock_guard guard(lock);
+        now_.waiting = waiting;
+        if (!now_.on) now_.room = int(room / bytesPerSecond);
+    }
+    return true;
+}
+void recorder::told(const std::string &message) {
+    cJSON *json = cJSON_Parse(message.c_str());
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItem(json, "name"));
+    const cJSON *have = cJSON_GetObjectItem(json, "have");
+    if (name && cJSON_IsNumber(have) && have->valuedouble >= 0) {
+        std::lock_guard guard(lock);
+        answer = {name, size_t(have->valuedouble), bool(cJSON_IsTrue(cJSON_GetObjectItem(json, "kept"))), true};
+    }
+    cJSON_Delete(json);
+    wake();
+}
+
 static void run(void *) {
     esp_vfs_littlefs_conf_t config = {};
     config.base_path = disk;
@@ -189,21 +291,26 @@ static void run(void *) {
         now_.room = int(room / bytesPerSecond);
         now_.waiting = waiting;
     }
-    for (;;) {
-        bool go;
+    for (int64_t next = 0;;) {
+        bool go, waiting;
         {
             std::lock_guard guard(lock);
             go = now_.on;
+            waiting = now_.waiting;
         }
-        if (go) keep();
-        else ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        if (go) {
+            keep();
+            next = 0;
+        } else if (waiting && hub::linked() && esp_timer_get_time() >= next) {
+            if (!giveAll()) next = esp_timer_get_time() + 30 * second;
+        } else ulTaskNotifyTake(pdTRUE, waiting ? pdMS_TO_TICKS(3000) : portMAX_DELAY);
     }
 }
 
 void recorder::start() {
     pieces = xMessageBufferCreateWithCaps(48 * 1024, MALLOC_CAP_SPIRAM);
     assert(pieces);
-    const auto made = xTaskCreatePinnedToCore(run, "recorder", 5 * 1024, nullptr, 3, &task, 0);
+    const auto made = xTaskCreatePinnedToCore(run, "recorder", 6 * 1024, nullptr, 3, &task, 0);
     assert(made == pdPASS);
 }
 Ui::Recorder recorder::state() {

@@ -14,6 +14,7 @@
 #include "lwip/sockets.h"
 #include "mdns.h"
 #include "nvs.h"
+#include "recorder.hpp"
 #include "speaker.hpp"
 #include <algorithm>
 #include <cstring>
@@ -161,6 +162,11 @@ static void event(void *, esp_event_base_t, int32_t type, void *data) {
         if (!message.rfind(R"({"type":"voice")", 0)) {
             if (message.find(R"("state":"start")") != std::string::npos) aloud::begin();
             else aloud::end();
+            message.clear();
+            return;
+        }
+        if (!message.rfind(R"({"type":"recording")", 0)) {
+            recorder::told(message);
             message.clear();
             return;
         }

@@ -10,7 +10,7 @@ import type { Speech } from './voice.ts';
 import type { Along } from './warm.ts';
 
 /** The Mac app carries it (packages/desktop/listen). */
-const program = () => process.env.FREDO_LISTEN ?? 'fredo-listen';
+export const program = () => process.env.FREDO_LISTEN ?? 'fredo-listen';
 /** From the moment they stop talking. It listens along, so this is a program that hangs. */
 const TEXT_MS = 20_000;
 /** Longer than a robot lets anyone talk. */
@@ -33,11 +33,11 @@ export class Deaf extends Error {
     this.why = why;
   }
 }
-const CODES: Record<number, Deaf['why']> = { 3: 'old', 4: 'learning' };
+export const CODES: Record<number, Deaf['why']> = { 3: 'old', 4: 'learning' };
 
 let learning: ChildProcess | undefined;
 /** The language comes from Apple, once. */
-function learn(): void {
+export function learn(): void {
   if (learning) return;
   learning = spawn(program(), ['install'], { stdio: ['ignore', 'ignore', 'inherit'] });
   const over = () => { learning = undefined; };

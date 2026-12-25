@@ -285,6 +285,9 @@ export const InboxItem = z.object({
 });
 export type InboxItem = z.output<typeof InboxItem>;
 
+/** A recording's: when it began, and eight letters of its own. */
+const recordingName = z.string().regex(/^\d{1,12}-[0-9a-f]{8}$/);
+
 export const RobotCommand = z.discriminatedUnion('type', [
   RingMessage.extend({ type: z.literal('ring'), ...envelope }),
   ListMessage.extend({ type: z.literal('list'), ...envelope }),
@@ -326,13 +329,16 @@ export const RobotCommand = z.discriminatedUnion('type', [
     })
     .describe('EXPERIMENTAL. The next reminders, so that the board rings by itself, also without the computer: `due` in seconds since 1970, `options` later and read, `id` the one of its question in the mailbox. Sent to boards on connect and whenever they change. Not a screen message.'),
   z
+    .object({ type: z.literal('recording'), ...envelope, name: recordingName, have: z.number().int().min(0), kept: z.boolean().optional() })
+    .describe('EXPERIMENTAL. About a meeting that the board recorded: how many bytes of it this computer has, so what to send next. `kept`: all of it, safe on its disk, and the board may delete its own. Not a screen message.'),
+  z
     .object({ type: z.literal('voice'), ...envelope, state: z.enum(['start', 'end']) })
     .describe('EXPERIMENTAL. Fredo reads an answer aloud: its sound comes in binary messages between start and end, each one an Opus packet. Only to the robot someone talked to. Not a screen message.'),
 ]);
 export type RobotCommand = z.output<typeof RobotCommand>;
 export type RobotCommandOf<T extends MessageType> = Extract<RobotCommand, { type: T }>;
-/** Commands that change the screen (everything but `voice`, `working`, `relay`, `reminders` and the `modules`, `status`, `inbox` and `assistants` syncs). */
-export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' | 'voice' | 'working' | 'relay' | 'reminders' }>;
+/** Commands that change the screen (everything but `voice`, `working`, `relay`, `reminders`, `recording` and the `modules`, `status`, `inbox` and `assistants` syncs). */
+export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' | 'voice' | 'working' | 'relay' | 'reminders' | 'recording' }>;
 
 // ── Robot → hub ───────────────────────────────────────────────────────────────
 
@@ -374,7 +380,16 @@ export const ReminderEvent = z.object({ type: z.literal('reminder'), id: text, d
 /** EXPERIMENTAL. The person deleted a note, or a reminder, in the notes app. */
 export const ForgetEvent = z.object({ type: z.literal('forget'), id: text });
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent]);
+/** EXPERIMENTAL. The board has a meeting that it recorded: when it began (seconds since 1970, 0 without a clock), what it measures and how the battery went ("seconds percent cable" in each line). It offers it each time it connects, until the computer has it. */
+export const RecordingEvent = z.object({
+  type: z.literal('recording'), name: recordingName,
+  at: z.number().int().min(0).max(8.64e12), bytes: z.number().int().positive().max(32 * 1024 * 1024), battery: z.string().max(20_000).optional(),
+});
+
+/** EXPERIMENTAL. A piece of it, in base64, in order. The sound is Opus packets of 60 ms, each after its length in two bytes. */
+export const PieceEvent = z.object({ type: z.literal('piece'), name: recordingName, from: z.number().int().min(0), data: z.string().max(64 * 1024) });
+
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent, RecordingEvent, PieceEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────

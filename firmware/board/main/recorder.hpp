@@ -1,6 +1,7 @@
 #pragma once
 #include "ui.hpp"
 #include <cstddef>
+#include <string>
 
 // Meetings, kept on the board's own disk until the computer has them. The disk (storage in
 // partitions.csv) is for anything: a recording only takes what it lasts.
@@ -17,4 +18,6 @@ void battery(const fredo::Ui::Battery &now);
 // From the microphone's task: one Opus packet, and the end. Failed: nobody asked for it.
 void hear(const void *packet, size_t bytes);
 void ended(bool failed);
+// From the link: what the computer says about the one it is getting.
+void told(const std::string &message);
 } // namespace recorder
