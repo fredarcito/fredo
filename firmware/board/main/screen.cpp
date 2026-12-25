@@ -304,6 +304,9 @@ void on() {
     for (auto &pixels : landing) xQueueSend(empty, &pixels, portMAX_DELAY);
     std::memset(shown, 0, sizeof shown); // the next frame goes out whole
     light = 1;
+    // due() compares times of 32 bits: more than 35 minutes after the last frame, that one
+    // would seem to be still to come, and no other would ever be painted.
+    slot = micros();
     command(0x29);
 }
 
