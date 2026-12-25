@@ -267,6 +267,12 @@ SOFTWARE.
 
 - Used by: the Mac app, to run Fredo's voice. Unmodified. Copyright (c) Microsoft Corporation, MIT License. https://github.com/microsoft/onnxruntime
 
+## Cohere Transcribe 2 (the text of the meetings)
+
+- Not in this repository nor in the app: the person downloads it from the app (`packages/hub/src/scribe.ts`). Copyright Cohere Labs, Apache-2.0. https://huggingface.co/CohereLabs/cohere-transcribe-2.0
+- Converted for Apple's processors by mlx-community, Apache-2.0. https://huggingface.co/mlx-community/cohere-transcribe-2.0-8bit
+- It comes down with Python, `uv` (MIT or Apache-2.0), `mlx` and `mlx-audio` (MIT) and the packages listed in `packages/hub/src/scribe-files.ts`, each with its license.
+
 ## Board firmware dependencies
 
 `firmware/board` links these unmodified components, downloaded at build time

@@ -57,7 +57,8 @@ export function transcribe(file: string): Promise<string> {
 
 export interface MeetingsOptions {
   dir: string;
-  transcribe?: (file: string) => Promise<string>;
+  /** Its packets, and the same sound as `audio.ogg`. */
+  transcribe?: (raw: string, audio: string) => Promise<string>;
   /** Keeps a reminder. False: it could not. */
   remind?: (memo: Memo) => boolean;
 }
@@ -126,7 +127,7 @@ export class Meetings {
     try {
       const packets = readFileSync(raw), long = lasts(seconds(packets));
       if (!existsSync(audio)) writeFileSync(audio, ogg(packets), { mode: 0o600 });
-      const text = await (this.opts.transcribe ?? transcribe)(raw);
+      const text = await (this.opts.transcribe ?? transcribe)(raw, audio);
       writeFileSync(join(folder, TEXT), `${text}\n`, { mode: 0o600 });
       rmSync(raw); // the other one has the same sound
       const asks = text && this.summarize;

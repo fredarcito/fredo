@@ -80,6 +80,21 @@ fn set_voice(hub: HubState<'_>, change: Value) -> Result<(), String> {
     hub.person("voice/settings", change)
 }
 
+/// What turns the meetings into text.
+#[tauri::command(async)]
+fn meetings(hub: HubState<'_>) -> Result<Value, String> {
+    hub.settings("meetings")
+}
+
+/// Downloads it, stops the download or deletes it.
+#[tauri::command(async)]
+fn get_scribe(hub: HubState<'_>, act: String) -> Result<(), String> {
+    match act.as_str() {
+        "download" | "stop" | "remove" => hub.person(&format!("meetings/{act}"), json!({})),
+        _ => Err("invalid".into()),
+    }
+}
+
 /// Whether the robot can reach this computer from another network.
 #[tauri::command(async)]
 fn away(hub: HubState<'_>) -> Result<Value, String> {
@@ -238,7 +253,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND])))
         .invoke_handler(tauri::generate_handler![
-            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, get_voices, away, set_away, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
+            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, get_voices, meetings, get_scribe, away, set_away, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
             welcomed, menu_ready, open_window, close_menu, quit
         ])
         .setup(|app| {

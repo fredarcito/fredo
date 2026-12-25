@@ -224,7 +224,7 @@ impl Hub {
         done(res)
     }
 
-    /// What the person chose, "call", "voice" or "away", and what else the window shows of it.
+    /// What the person chose, "call", "voice", "meetings" or "away", and what else the window shows of it.
     pub fn settings(&self, of: &str) -> Result<Value, String> {
         if !self.ours() {
             return Err("no_hub".into());

@@ -99,9 +99,9 @@ const TABS = {
     h('h2', {}, 'Agentes'),
     h('div', { class: 'tabs', role: 'tablist' }, Object.entries(PARTS).map(([part, name]) =>
       h('button', { type: 'button', role: 'tab', 'data-key': `part ${part}`, 'aria-selected': String(s.part === part), onclick: () => set({ part, msg: '', bad: false }) }, name))),
-    h('p', { class: 'sub' }, s.part === 'talk' ? 'Cuando le hablás a Fredo, te contesta el que elijas acá.' : s.part === 'voice' ? 'Fredo puede contestarte solo con texto o también hablando.' : 'Los que actives le mandan a Fredo sus avisos y sus permisos.'),
+    h('p', { class: 'sub' }, s.part === 'talk' ? 'Cuando le hablás a Fredo, te contesta el que elijas acá.' : s.part === 'voice' ? 'Fredo puede contestarte solo con texto o también hablando.' : s.part === 'meetings' ? 'Lo que grabás con el robot se pasa a texto en esta Mac. El sonido no sale de acá.' : 'Los que actives le mandan a Fredo sus avisos y sus permisos.'),
     s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
-    ...(s.part === 'talk' ? talking() : s.part === 'voice' ? speaking() : [h('div', { class: 'rows' }, Object.keys(AGENTS).map(agentRow))]),
+    ...(s.part === 'talk' ? talking() : s.part === 'voice' ? speaking() : s.part === 'meetings' ? writing() : [h('div', { class: 'rows' }, Object.keys(AGENTS).map(agentRow))]),
   ],
   inbox() {
     const { items } = s.view;
@@ -220,7 +220,7 @@ async function connect(agent) {
 }
 
 // ── Who answers ──────────────────────────────────────────────────────────────
-const PARTS = { notices: 'Avisos y permisos', talk: 'Quién contesta', voice: 'Voz' };
+const PARTS = { notices: 'Avisos y permisos', talk: 'Quién contesta', voice: 'Voz', meetings: 'Reuniones' };
 const MOST = 12;
 const keyOf = ({ agent, profile }) => `${agent} ${profile ?? ''}`;
 
@@ -369,6 +369,33 @@ async function getVoices(on) {
   await voice();
 }
 setInterval(() => { if (s.voice?.state === 'downloading' && s.tab === 'agents') void voice(); }, 1000);
+
+// ── The meetings ─────────────────────────────────────────────────────────────
+const big = bytes => `${(bytes / 1e9).toFixed(1).replace('.', ',')} GB`;
+function writing() {
+  const m = s.meetings;
+  if (!m) return [h('p', { class: 'msg' }, 'Buscando…')];
+  if (m.state === 'unavailable') return [h('p', { class: 'msg' }, 'Esta Mac usa la transcripción de Apple. La precisa funciona solo con procesador de Apple.')];
+  const title = 'Transcripción precisa';
+  const why = { space: 'No hay lugar en el disco. Liberá unos 4 GB y probá de nuevo.', download: 'No se pudo descargar. Revisá tu conexión: sigue donde quedó.' }[m.failed];
+  return [h('div', { class: 'rows' },
+    m.state === 'ready'
+      ? row(title, m.shared ? 'Lista. Usa la copia que ya tiene Lingora.' : 'Lista. Funciona sin internet.',
+        !m.shared && link('scribeDrop', 'Borrar', () => getScribe('remove')))
+      : m.state === 'installing' ? row('Preparando la transcripción', 'Falta poco. Puede tardar unos minutos.', btn('scribeStop', 'Cancelar', () => getScribe('stop')))
+        : m.state === 'downloading' ? row('Descargando la transcripción', `${big(m.bytes)} de ${big(m.total)}`, btn('scribeStop', 'Cancelar', () => getScribe('stop')))
+          : row(title, why ?? `Entiende mejor que la de Apple, que se usa mientras tanto. Se descarga una sola vez (${big(m.total)}).`,
+            btn('scribeGet', 'Descargar', () => getScribe('download'), { class: 'btn main' })))];
+}
+async function meetings() {
+  try { set({ meetings: await invoke('meetings') }); } catch { /* the rest of the tab still works */ }
+}
+async function getScribe(act) {
+  set({ msg: '', bad: false });
+  try { await invoke('get_scribe', { act }); } catch (err) { set({ msg: explain(err), bad: true }); }
+  await meetings();
+}
+setInterval(() => { if (['downloading', 'installing'].includes(s.meetings?.state) && s.tab === 'agents') void meetings(); }, 1000);
 
 const petRow = () => row('Mostrar la mascota', 'El mismo Fredo, flotando en tu pantalla.',
   flip('pet', 'Mostrar la mascota', s.view.pet.shown, () => act('show_pet', { on: !s.view.pet.shown })));
@@ -523,7 +550,7 @@ function open(tab) {
   document.getElementById('view').scrollTop = 0;
   if (tab === 'general') void prefs();
   if (tab === 'robot') void away();
-  if (tab === 'agents') void Promise.all([agents(), who(), voice()]);
+  if (tab === 'agents') void Promise.all([agents(), who(), voice(), meetings()]);
 }
 
 const explain = err => FAILED[err] ?? 'No se pudo. Probá de nuevo.';

@@ -17,10 +17,11 @@ import { Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './di
 import { ConflictError, Inbox } from './inbox.ts';
 import { cleanCode, Lan, LocalNetworkError, type LanOptions } from './lan.ts';
 import { buildView, LiveModules, pendingView, type BuildView } from './live.ts';
-import { Meetings, type MeetingsOptions } from './meetings.ts';
+import { Meetings, type MeetingsOptions, transcribe } from './meetings.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
 import { keyCheck, person } from './person.ts';
 import { Notes, notesApp } from './notes.ts';
+import { Scribe, type ScribeOptions } from './scribe.ts';
 import { Relay, type RelayOptions } from './relay.ts';
 import { StatusBoard } from './status.ts';
 import { Watch, type WatchOptions } from './watch.ts';
@@ -67,6 +68,8 @@ export interface HubOptions {
   notesFile?: string;
   /** Where the meetings that a board records go (EXPERIMENTAL). Default: it keeps them. */
   meetings?: MeetingsOptions;
+  /** What turns them into text, if the person downloaded it. Default: only Apple's. */
+  scribe?: ScribeOptions;
   /** Reads the answers aloud, if the person wants (voice.ts). Default: off. */
   voice?: VoiceOptions;
   /** What turns the person's voice into text (talk.ts). Default: the Mac app's program. */
@@ -476,7 +479,14 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const liveBuild = opts.live === true ? buildView : opts.live || undefined;
   const notes = new Notes(inbox, { ...(opts.notesFile !== undefined && { file: opts.notesFile }) });
   const voice = opts.voice && new Voice(opts.voice);
-  const meetings = opts.meetings && new Meetings(inbox, { remind: memo => notes.apply(memo, 'es').did === 'saved', ...opts.meetings });
+  const scribe = opts.scribe && new Scribe(opts.scribe);
+  const write = async (raw: string, audio: string) => {
+    if (scribe?.ready) {
+      try { return await scribe.transcribe(audio); } catch (err) { console.error('scribe:', (err as Error).message.slice(-500)); }
+    }
+    return transcribe(raw);
+  };
+  const meetings = opts.meetings && new Meetings(inbox, { remind: memo => notes.apply(memo, 'es').did === 'saved', transcribe: write, ...opts.meetings });
   const watch = new Watch(inbox, { missed: () => notes.missed(), ...opts.watch, ...(voice && { voice }) });
   const phone: Phone = (text, lost) => watch.ring(text, () => void inbox.addCard({ source: 'Fredo', ...lost }));
   const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed, undefined, notes, phone) : opts.assistant || undefined;
@@ -486,6 +496,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey));
   if (voice && opts.appKey) app.route('/', voice.routes(opts.appKey));
+  if (scribe && opts.appKey) app.route('/', scribe.routes(opts.appKey));
   app.route('/', watch.routes(opts.appKey));
   const lan = opts.lan && new Lan(() => robotSocket(), { ...opts.lan, changed: () => relay?.refresh() });
   if (lan && opts.relay && opts.appKey) {
@@ -539,6 +550,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
             watch.close();
             notes.close();
             meetings?.close();
+            scribe?.close();
             voice?.close();
             inbox.close();
             status.close();
