@@ -242,6 +242,23 @@ impl Hub {
         res.body_mut().read_json().map_err(|e| e.to_string())
     }
 
+    /// The sound of a meeting.
+    pub fn sound(&self, id: &str) -> Result<Vec<u8>, String> {
+        if !self.ours() {
+            return Err("no_hub".into());
+        }
+        let mut res = agent(ASK_TIMEOUT)
+            .get(url(&format!("/meetings/audio/{}", escape(id))))
+            .header("authorization", format!("Bearer {}", self.key))
+            .call()
+            .map_err(|_| "no_hub")?;
+        if !res.status().is_success() {
+            return Err(format!("http_{}", res.status().as_u16()));
+        }
+        // What fits in a board is less than 20 MB.
+        res.body_mut().with_config().limit(64 << 20).read_to_vec().map_err(|e| e.to_string())
+    }
+
     /// Who can answer when the person talks to Fredo, or what a program's models are. With a
     /// change, first makes it.
     pub fn assistant(&self, path: &str, change: Option<Value>) -> Result<Value, String> {
@@ -310,7 +327,7 @@ fn done(res: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<()
     }
 }
 
-fn escape(id: &str) -> String {
+pub fn escape(id: &str) -> String {
     id.bytes()
         .map(|b| if b.is_ascii_alphanumeric() || b == b'-' { (b as char).to_string() } else { format!("%{b:02X}") })
         .collect()

@@ -129,3 +129,34 @@ h4 { margin:0; font-size:var(--small); font-weight:500; color:var(--soft); }
 .memo time { width:132px; flex:none; color:var(--aqua); font-size:var(--soft-size); }
 .memo time.late { color:var(--warn); }
 section .rows { margin-top:4px; }
+
+/* Meetings: the list beside the one in sight */
+main.split { padding:0; display:grid; grid-template-columns:216px 1fr; grid-template-rows:minmax(0,1fr); overflow:hidden; }
+main.whole { display:grid; }
+.pick { padding:18px 10px 14px; border-right:1px solid var(--line); overflow:auto; }
+.pick h2, .pick .msg { padding:0 8px; }
+.pick .text { margin:10px 0 2px; }
+.pick h4 { padding:12px 8px 4px; }
+.one { display:block; width:100%; padding:8px; border-radius:8px; overflow-wrap:anywhere; }
+.one:hover { background:var(--side); }
+.one[aria-current=true] { background:var(--raise); }
+.one b { display:block; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.one span { color:var(--soft); font-size:var(--small); }
+mark { border-radius:3px; background:#5a431b; color:#ffe2b0; }
+.split .read { padding:20px 24px; overflow:auto; }
+.read header { display:flex; align-items:flex-start; gap:10px; }
+.read header > div { flex:1; min-width:0; }
+.read h4 { margin:16px 0 4px; }
+.read ul { margin:0; padding-left:18px; }
+.read li { margin:3px 0; }
+.read .link { margin-top:8px; }
+.read header .link { margin:0; }
+.long p { margin-bottom:10px; line-height:1.55; }
+.btn.bad { color:var(--bad); }
+.play { display:flex; align-items:center; gap:12px; margin-top:14px; padding:8px 14px 8px 8px; border-radius:10px; background:#102636; }
+.play button { display:grid; place-items:center; width:34px; height:34px; border-radius:50%; background:var(--aqua); color:var(--on); flex:none; }
+.play svg { width:16px; height:16px; fill:currentColor; stroke:none; }
+.play input { flex:1; width:auto; min-width:0; }
+.play span { color:var(--soft); font-size:var(--small); font-variant-numeric:tabular-nums; }
+.none { place-self:center; text-align:center; }
+.none p { margin-top:6px; max-width:36ch; color:var(--soft); }

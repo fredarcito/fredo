@@ -99,6 +99,30 @@ fn meetings(hub: HubState<'_>) -> Result<Value, String> {
     hub.settings("meetings")
 }
 
+/// The meetings, or only those where some words are.
+#[tauri::command(async)]
+fn meeting_list(hub: HubState<'_>, words: String) -> Result<Value, String> {
+    hub.kept(&format!("meetings/list?words={}", hub::escape(&words)))
+}
+
+#[tauri::command(async)]
+fn meeting(hub: HubState<'_>, id: String) -> Result<Value, String> {
+    hub.kept(&format!("meetings/one/{}", hub::escape(&id)))
+}
+
+#[tauri::command(async)]
+fn meeting_sound(hub: HubState<'_>, id: String) -> Result<tauri::ipc::Response, String> {
+    hub.sound(&id).map(tauri::ipc::Response::new)
+}
+
+#[tauri::command(async)]
+fn change_meeting(hub: HubState<'_>, act: String, body: Value) -> Result<(), String> {
+    match act.as_str() {
+        "summarize" | "delete" | "remind" => hub.person(&format!("meetings/{act}"), body),
+        _ => Err("invalid".into()),
+    }
+}
+
 /// Downloads it, stops the download or deletes it.
 #[tauri::command(async)]
 fn get_scribe(hub: HubState<'_>, act: String) -> Result<(), String> {
@@ -266,7 +290,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND])))
         .invoke_handler(tauri::generate_handler![
-            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, get_voices, notes, change_notes, meetings, get_scribe, away, set_away, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
+            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, get_voices, notes, change_notes, meeting_list, meeting, meeting_sound, change_meeting, meetings, get_scribe, away, set_away, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
             welcomed, menu_ready, open_window, close_menu, quit
         ])
         .setup(|app| {

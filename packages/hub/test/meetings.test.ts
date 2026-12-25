@@ -156,3 +156,43 @@ it('can try again when there is no summary, also after a restart', async () => {
   start();
   expect(inbox.list()).toMatchObject([{ title: 'No pude resumirla', action: 'Resumir' }]);
 });
+
+it('lets the desktop app read, search, summarize, remind and delete, and nobody without its key', async () => {
+  const answer = JSON.stringify({ title: 'Lanzamiento', ...summary, tasks: [{ ...summary.tasks[0], kept: true }] });
+  said = async () => 'Hola a todos. Falta probar la batería antes de salir.';
+  const all = new Meetings(inbox, { ...options(), remind: () => true });
+  open.push(all);
+  let finish = () => {};
+  all.summarize = () => new Promise(resolve => { finish = () => resolve(answer); });
+  all.offer(offer);
+  const app = all.routes('secret');
+  const call = async (path: string, body?: object, key = 'secret') => {
+    const res = await app.request(`/meetings/${path}`, { headers: { authorization: `Bearer ${key}` }, ...(body && { method: 'POST', body: JSON.stringify(body) }) });
+    return { status: res.status, body: path.startsWith('audio') ? await res.arrayBuffer() : await res.json() as any };
+  };
+  expect((await call('list')).body.meetings).toEqual([]); // it is still coming
+  all.piece(piece(0, sound.length));
+  await waitFor(() => inbox.list().length === 1);
+  const id = 'a1b2c3d4';
+  for (const path of ['list', `one/${id}`, `audio/${id}`]) expect((await app.request(`/meetings/${path}`)).status).toBe(403);
+  expect((await call('delete', { id }, 'other')).status).toBe(403);
+  expect((await call('list')).body).toMatchObject({ asks: true, meetings: [{ id, seconds: 6, state: 'ready', summed: false }] });
+  expect((await call('list?words=BATERIA')).body.meetings[0].match).toContain('la batería antes');
+  expect((await call('list?words=presupuesto')).body.meetings).toEqual([]);
+  expect((await call(`audio/${id}`)).body.byteLength).toBe(ogg(sound).length);
+  expect((await call('one/..%2F..')).status).toBe(404);
+  expect((await call('delete', { id: '' })).status).toBe(404);
+
+  expect((await call('summarize', { id })).status).toBe(202);
+  expect((await call('list')).body.meetings[0].state).toBe('summing');
+  finish();
+  await waitFor(() => inbox.list().length === 0); // its card offered the same
+  const one = (await call(`one/${id}`)).body;
+  expect(one).toMatchObject({ title: 'Lanzamiento', summed: true, state: 'ready', text: 'Hola a todos. Falta probar la batería antes de salir.', made: { decisions: ['Sale el lunes'] } });
+  expect(one.made.tasks[0].kept).toBeUndefined(); // only the person says that
+  expect((await call('remind', { id, task: 0 })).status).toBe(200);
+  expect((await call('remind', { id, task: 7 })).status).toBe(409);
+  expect((await call(`one/${id}`)).body.made.tasks[0].kept).toBe(true);
+  expect((await call('delete', { id })).status).toBe(200);
+  expect(await readdir(dir)).toEqual([]);
+});

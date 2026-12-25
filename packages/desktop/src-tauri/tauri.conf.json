@@ -16,7 +16,7 @@
         "transparent": true, "shadow": false, "resizable": false, "alwaysOnTop": true, "skipTaskbar": true, "visibleOnAllWorkspaces": true,
         "acceptFirstMouse": true }
     ],
-    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost" }
+    "security": { "csp": "default-src 'self'; media-src blob:; connect-src ipc: http://ipc.localhost" }
   },
   "bundle": {
     "active": true,

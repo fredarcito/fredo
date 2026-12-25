@@ -1,5 +1,5 @@
-// The window: Robot, Mascota, Agentes, Buzón and General, and the first run,
-// from design/fredo-app.html.
+// The window: Robot, Mascota, Agentes, Buzón, Reuniones, Notas and General, and the
+// first run, from design/fredo-app.html and design/reuniones-propuestas.html.
 
 import { EVERY_MS, btn, current, guard, h, invoke, item, now, redraw } from './shared.js';
 
@@ -8,10 +8,11 @@ const ICON = {
   pet: '<rect x="6" y="3.5" width="12" height="11.5" rx="5"/><path d="M10 8.5V10M14 8.5V10M8.5 19.5h7"/>',
   agents: '<path d="M5 8l4 4-4 4M12 16h7"/>',
   inbox: '<path d="M4 13l2.5-7h11L20 13v5H4zM4 13h4.5l1.5 2.5h4l1.5-2.5H20"/>',
+  recorded: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   notes: '<path d="M12 20h8M16.5 4a2.1 2.1 0 0 1 3 3L8 18.5l-4 1 1-4Z"/>',
   general: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 };
-const NAMES = { robot: 'Robot', pet: 'Mascota', agents: 'Agentes', inbox: 'Buzón', notes: 'Notas', general: 'General' };
+const NAMES = { robot: 'Robot', pet: 'Mascota', agents: 'Agentes', inbox: 'Buzón', recorded: 'Reuniones', notes: 'Notas', general: 'General' };
 /** The pet's own sizes (firmware/native/pet.mm): 80 there is 60 points. */
 const SIZES = [[80, 'Mini'], [100, 'Pequeño'], [120, 'Medio'], [140, 'Normal'], [160, 'Grande'], [180, 'Extra']];
 const FAILED = {
@@ -44,6 +45,8 @@ const s = {
   whole: new Set(),
   /** Notes and reminders; null until the hub tells. `dropped`: the last one deleted. */
   notes: null, remind: false, dropped: null,
+  /** The meetings that a robot recorded, the one in sight, its part, and whether they are about to delete it. */
+  recorded: null, asks: false, meeting: null, side: 'sum', sure: false,
 };
 
 function icon(name) {
@@ -122,6 +125,7 @@ const TABS = {
       !items.length && h('p', { class: 'empty' }, 'No hay nada esperando.'),
     ];
   },
+  recorded: () => meeting(),
   notes: () => noting(),
   general: () => [
     h('h2', {}, 'General'),
@@ -224,7 +228,7 @@ async function connect(agent) {
 }
 
 // ── Who answers ──────────────────────────────────────────────────────────────
-const PARTS = { notices: 'Avisos y permisos', talk: 'Quién contesta', voice: 'Voz', meetings: 'Reuniones' };
+const PARTS = { notices: 'Avisos y permisos', talk: 'Quién contesta', voice: 'Voz', meetings: 'Transcripción' };
 const MOST = 12;
 const keyOf = ({ agent, profile }) => `${agent} ${profile ?? ''}`;
 
@@ -264,7 +268,7 @@ function modelMenu(key, one, pick) {
 const learn = programs => Promise.all(programs.map(async ({ agent, profile }) => {
   s.models[keyOf({ agent, profile })] = await invoke('models', { agent, profile: profile ?? null }).catch(() => ({ models: [] }));
   while (s.dragging) await new Promise(r => setTimeout(r, 100)); // a menu is open
-  if (s.tab === 'agents') draw();
+  if (s.tab === 'agents' || s.tab === 'recorded') draw();
 }));
 async function who() {
   try {
@@ -442,7 +446,169 @@ async function addNote(e) {
 // One added by voice, or deleted on the robot.
 setInterval(() => { if (s.tab === 'notes' && s.step === null && !document.hidden) void notes(); }, 2000);
 
-// ── The meetings ─────────────────────────────────────────────────────────────
+// ── The meetings that a robot recorded ───────────────────────────────────────
+const search = field('search', { placeholder: 'Buscar', 'aria-label': 'Buscar en las reuniones', oninput: () => { clearTimeout(search.soon); search.soon = setTimeout(recorded, 150); } });
+/** As the hub looks for them: without accents or capitals, each letter in its place. */
+const plain = text => Array.from({ length: text.length }, (_, i) => text[i].normalize('NFD')[0].toLowerCase()[0]).join('');
+const words = () => search.value.trim();
+/** A text with what they look for marked. */
+function marked(text) {
+  const wanted = plain(words()), flat = plain(text), out = [];
+  let from = 0;
+  for (let at; wanted && (at = flat.indexOf(wanted, from)) >= 0; from = at + wanted.length) out.push(text.slice(from, at), h('mark', {}, text.slice(at, at + wanted.length)));
+  return [...out, text.slice(from)];
+}
+const lasts = seconds => seconds < 60 ? `${Math.round(seconds)} s` : seconds < 3570 ? `${Math.round(seconds / 60)} min` : `${Math.floor(Math.round(seconds / 60) / 60)} h${Math.round(seconds / 60) % 60 ? ` ${Math.round(seconds / 60) % 60} min` : ''}`;
+const titled = m => m.title ?? `Reunión de ${lasts(m.seconds)}`;
+const DOING = { writing: 'Pasando a texto…', summing: 'Resumiendo…' };
+
+/** Its sound stays the same while the window is drawn again. */
+const player = new Audio();
+const place = h('input', { type: 'range', min: 0, step: 1, value: 0, 'data-key': 'place', 'aria-label': 'Posición', oninput: () => { player.currentTime = Number(place.value); clocks(); } });
+const clockText = h('span', {});
+const PLAY = '<path d="M7 4l13 8-13 8z"/>', PAUSE = '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>';
+const playButton = h('button', { type: 'button', 'data-key': 'play', onclick: listen });
+const stamp = t => { const s = Math.floor(t), two = n => String(n).padStart(2, '0'), min = Math.floor(s / 60); return min < 60 ? `${min}:${two(s % 60)}` : `${Math.floor(min / 60)}:${two(min % 60)}:${two(s % 60)}`; };
+function clocks() {
+  const all = Math.floor(s.meeting?.seconds ?? 0);
+  place.max = all;
+  place.value = player.currentTime;
+  clockText.textContent = `${stamp(player.currentTime)} / ${stamp(all)}`;
+  playButton.setAttribute('aria-label', player.paused ? 'Escuchar' : 'Pausar');
+  playButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${player.paused ? PLAY : PAUSE}</svg>`;
+}
+for (const type of ['timeupdate', 'play', 'pause', 'ended']) player.addEventListener(type, clocks);
+function silence() {
+  player.pause();
+  if (player.src) URL.revokeObjectURL(player.src);
+  player.removeAttribute('src');
+  player.load();
+  player.of = undefined;
+  clocks();
+}
+async function listen() {
+  const { id } = s.meeting;
+  if (player.of === id) return void (player.paused ? player.play() : player.pause());
+  const from = Number(place.value);
+  try {
+    const sound = await invoke('meeting_sound', { id });
+    if (s.meeting?.id !== id || s.tab !== 'recorded') return;
+    player.src = URL.createObjectURL(new Blob([sound], { type: 'audio/ogg' }));
+    player.of = id;
+    player.currentTime = from;
+    await player.play();
+  } catch (err) {
+    if (s.meeting?.id !== id) return;
+    silence();
+    set({ msg: err?.name === 'NotSupportedError' ? 'Esta versión de macOS no puede reproducirlo acá.' : explain(err), bad: true });
+  }
+}
+
+function copy(text) {
+  const area = h('textarea', { value: text });
+  document.body.append(area);
+  area.select();
+  document.execCommand('copy');
+  area.remove();
+  set({ msg: 'Copiado.', bad: false });
+}
+
+function meeting() {
+  if (!s.recorded) return [h('div', { class: 'read' }, h('h2', {}, 'Reuniones'), h('p', { class: 'msg' }, 'Buscando…'))];
+  if (!s.recorded.length && !words()) return [h('div', { class: 'none' }, h('h2', {}, 'Todavía no hay reuniones'), h('p', {}, 'En Fredo, abrí Grabar y tocá el botón. Al terminar, la reunión llega acá sola.'))];
+  let day;
+  const list = s.recorded.flatMap(m => {
+    const at = new Date(m.at), name = dayName(at), first = name !== day && h('h4', {}, day = name);
+    return [first, h('button', { class: 'one', type: 'button', 'data-key': `meeting ${m.id}`, 'aria-current': String(s.meeting?.id === m.id), onclick: () => show(m.id) },
+      h('b', {}, marked(titled(m))),
+      h('span', {}, `${hourOf(at)} · `, DOING[m.state] ?? (m.match ? marked(m.match) : `${lasts(m.seconds)}${m.summed ? '' : ' · sin resumen'}`)))];
+  });
+  return [
+    h('div', { class: 'pick' }, h('h2', {}, 'Reuniones'), search, list, !s.recorded.length && h('p', { class: 'msg' }, `Ninguna dice «${words()}».`)),
+    h('div', { class: 'read' }, s.meeting ? reading(s.meeting) : h('p', { class: 'msg' }, s.msg)),
+  ];
+}
+function reading(m) {
+  const at = new Date(m.at), text = m.text ? m.text.split(/\n+/) : [];
+  const said = [h('div', { class: 'long said' }, text.map(p => h('p', {}, marked(p)))), link('copyText', 'Copiar transcripción', () => copy(m.text))];
+  const top = [
+    h('header', {}, h('div', {}, h('h2', {}, titled(m)), h('p', { class: 'sub' }, `${dayName(at)}, ${hourOf(at)} · ${lasts(m.seconds)}`)),
+      ...(s.sure ? [btn('keepIt', 'Cancelar', () => set({ sure: false })), btn('gone', 'Borrar', drop, { class: 'btn bad' })] : [link('sure', 'Borrar', () => set({ sure: true, msg: '', bad: false }))])),
+    s.sure && h('p', { class: 'msg bad' }, 'Se borran el audio, la transcripción y el resumen. No se puede deshacer.'),
+    h('div', { class: 'play' }, playButton, place, clockText),
+    s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
+  ];
+  if (m.state === 'writing') return [...top, h('p', { class: 'msg' }, 'Pasando a texto en esta Mac. Ya la podés escuchar.')];
+  if (!m.text) return [...top, h('p', { class: 'msg' }, 'No escuché palabras en esta grabación.')];
+  if (!m.made) return [...top, asking(m), h('h4', {}, 'Transcripción'), ...said];
+  const tab = (side, name) => h('button', { type: 'button', role: 'tab', 'data-key': `side ${side}`, 'aria-selected': String(s.side === side), onclick: () => { set({ side, msg: '', bad: false }); } }, name);
+  top.push(h('div', { class: 'tabs', role: 'tablist' }, tab('sum', 'Resumen'), tab('text', 'Transcripción')));
+  if (s.side === 'text') return [...top, ...said];
+  const { summary, decisions, tasks } = m.made;
+  return [...top, h('p', { class: 'said' }, marked(summary)),
+    ...(decisions.length ? [h('h4', {}, 'Decisiones'), h('ul', { class: 'said' }, decisions.map(d => h('li', {}, marked(d))))] : []),
+    ...(tasks.length ? [h('h4', {}, 'Pendientes'), h('div', { class: 'rows' }, tasks.map((t, n) => {
+      const due = t.when && new Date(t.when), ahead = due > Date.now();
+      return h('div', { class: 'row' }, h('div', { class: 'said' }, marked(t.text), due && h('p', {}, `${dayName(due)}, ${hourOf(due)}`)),
+        (t.kept || ahead) && btn(`task ${n}`, t.kept ? 'Guardado' : 'Recordar', () => change('remind', { id: m.id, task: n }), { disabled: !!t.kept }));
+    }))] : []),
+    link('copySum', 'Copiar resumen', () => copy([summary, decisions.length && `Decisiones:\n${decisions.map(d => `- ${d}`).join('\n')}`, tasks.length && `Pendientes:\n${tasks.map(t => `- ${t.text}`).join('\n')}`].filter(Boolean).join('\n\n')))];
+}
+/** Its text leaves the computer only from here, and they read before to whom it goes. */
+function asking(m) {
+  const one = s.who?.assistants.find(a => a.id === s.who.selected), model = one && (one.model ?? s.models[keyOf(one)]?.current);
+  const to = one ? `${one.name}${model && nameOf(one, model) !== one.name ? ` (${nameOf(one, model)})` : ''}` : 'quien te contesta';
+  return h('div', { class: 'item' }, h('h3', {}, m.failed ? 'No pude resumirla' : 'Todavía no tiene resumen'),
+    h('p', {}, m.failed ?? (s.asks ? `Para hacerlo, el texto va a ${to}. El audio no sale de tu Mac.` : 'Primero elegí quién te contesta, en Agentes.')),
+    s.asks && h('footer', {}, btn('summarize', m.state === 'summing' ? 'Resumiendo…' : 'Resumir', () => change('summarize', { id: m.id }), { class: 'btn main', disabled: m.state === 'summing' })));
+}
+let looks = 0;
+/** The list, and the one in sight if something of it changed. */
+async function recorded() {
+  const mine = ++looks, id = s.meeting?.id;
+  const got = await invoke('meeting_list', { words: words() }).catch(() => null);
+  const one = id && await invoke('meeting', { id }).catch(() => null);
+  if (mine !== looks || !got || s.tab !== 'recorded' || s.meeting?.id !== id) return;
+  const next = { recorded: got.meetings, asks: got.asks, ...(one && { meeting: one }) };
+  if (Object.entries(next).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(s[key]))) set(next);
+  if (!s.meeting && got.meetings.length) await show(got.meetings[0].id);
+}
+async function show(id) {
+  const one = await invoke('meeting', { id }).catch(() => null);
+  if (!one || s.tab !== 'recorded') return;
+  if (id !== s.meeting?.id) silence();
+  const wanted = plain(words()), { summary = '', decisions = [], tasks = [] } = one.made ?? {};
+  const inSummary = [titled(one), summary, ...decisions, ...tasks.map(t => t.text)].some(text => plain(text).includes(wanted));
+  set({ meeting: one, side: inSummary ? 'sum' : 'text', sure: false, msg: '', bad: false });
+  document.querySelector('.read').scrollTop = 0;
+  clocks();
+}
+async function change(act, body) {
+  try {
+    await invoke('change_meeting', { act, body });
+    set({ msg: '', bad: false });
+  } catch (err) {
+    set({ msg: err === 'http_409' && act === 'remind' ? 'Esa hora ya pasó.' : explain(err), bad: true });
+    return false;
+  } finally {
+    await recorded();
+  }
+  return true;
+}
+async function drop() {
+  const { id } = s.meeting;
+  silence();
+  try {
+    await invoke('change_meeting', { act: 'delete', body: { id } });
+    set({ meeting: null, sure: false, recorded: s.recorded.filter(m => m.id !== id) });
+  } catch (err) {
+    set({ msg: explain(err), bad: true });
+  }
+  await recorded();
+}
+setInterval(() => { if (s.tab === 'recorded' && s.step === null && !document.hidden) void recorded(); }, 2000);
+
+// ── What turns them into text ─────────────────────────────────────────────────────────────
 const big = bytes => `${(bytes / 1e9).toFixed(1).replace('.', ',')} GB`;
 function writing() {
   const m = s.meetings;
@@ -591,9 +757,10 @@ async function welcome() {
 function draw() {
   const main = document.getElementById('view');
   const nav = document.getElementById('nav');
-  const top = main.scrollTop;
+  const top = main.scrollTop, inner = ['.pick', '.read'].map(part => main.querySelector(part)?.scrollTop ?? 0);
   const count = s.view.items.length;
   document.body.className = s.step === null ? '' : 'first';
+  main.className = s.step === null && s.tab === 'recorded' ? s.recorded?.length || words() ? 'split' : 'whole' : '';
   redraw(() => {
     if (s.step !== null) {
       const [face, body, foot] = STEPS[s.step]();
@@ -609,6 +776,7 @@ function draw() {
   // "Ver más" only where something was cut.
   for (const text of main.querySelectorAll('.cut')) if (text.scrollHeight > text.clientHeight + 1) text.closest('.item').querySelector('.more').hidden = false;
   main.scrollTop = top;
+  ['.pick', '.read'].forEach((part, i) => { const el = main.querySelector(part); if (el) el.scrollTop = inner[i]; });
 }
 function set(changes) {
   const opens = changes.pairing && !s.pairing;
@@ -618,11 +786,13 @@ function set(changes) {
 }
 function open(tab) {
   attempt++;
-  set({ tab, pairing: false, adding: null, busy: false, code: '', msg: '', bad: false, sent: false, dropped: null });
+  set({ tab, pairing: false, adding: null, busy: false, code: '', msg: '', bad: false, sent: false, dropped: null, sure: false });
   document.getElementById('view').scrollTop = 0;
   if (tab === 'general') void prefs();
   if (tab === 'robot') void away();
   if (tab === 'notes') void notes();
+  if (tab === 'recorded') void Promise.all([recorded(), who()]);
+  else silence();
   if (tab === 'agents') void Promise.all([agents(), who(), voice(), meetings()]);
 }
 

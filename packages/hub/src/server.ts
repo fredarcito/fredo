@@ -496,6 +496,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey)).route('/', notes.routes(opts.appKey));
   if (voice && opts.appKey) app.route('/', voice.routes(opts.appKey));
+  if (meetings && opts.appKey) app.route('/', meetings.routes(opts.appKey));
   if (scribe && opts.appKey) app.route('/', scribe.routes(opts.appKey));
   app.route('/', watch.routes(opts.appKey));
   const lan = opts.lan && new Lan(() => robotSocket(), { ...opts.lan, changed: () => relay?.refresh() });

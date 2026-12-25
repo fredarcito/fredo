@@ -60,3 +60,9 @@ export function ogg(raw: Uint8Array): Buffer {
   flush(true);
   return Buffer.concat(pages);
 }
+
+/** How long one of these files lasts: its last page says it. */
+export function length(file: Buffer): number {
+  const last = file.lastIndexOf('OggS');
+  return last < 0 || last + 14 > file.length ? 0 : Number(file.readBigUInt64LE(last + 6)) / 48_000;
+}
