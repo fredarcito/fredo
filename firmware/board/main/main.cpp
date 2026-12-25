@@ -4,6 +4,7 @@
 #include "bsp/esp-bsp.h"
 #include "bsp/touch.h"
 #include "buttons.hpp"
+#include "care.hpp"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_sleep.h"
@@ -223,6 +224,8 @@ static void listen(uint32_t now) {
         robot->handle(message, now);
     }
     ui.setRecorder(recorder::state());
+    care::recording(recorder::state().on);
+    care::tell();
     ui.hear(loudness());
     if (std::string id, view; apps::poll(id, view)) robot->fresh(id, view);
     static uint32_t asked;
@@ -275,6 +278,7 @@ static bool fallAsleep(uint32_t now) {
 // Asleep: he looks at the buttons and the computer now and then, for as long as the battery
 // lasts. Almost empty, he turns himself off while the small button can still wake him.
 static void nap() {
+    care::beat();
     constexpr int empty = 2; // %
     constexpr uint32_t sure = 60000; // one wrong reading is not enough
     // The network's task also needs the lock, to say how it goes.
@@ -393,6 +397,7 @@ static void frame(lv_timer_t *) {
     uint32_t now;
     if (napping) return nap();
     if (!screen::due(now)) return;
+    care::beat(); // here, not before: once no frame was ever due, and the screen stayed black
 #ifdef FREDO_BENCH
     bench(now);
 #endif
@@ -441,6 +446,7 @@ extern "C" void app_main() {
     tzset();
     ui.device = true;
     loadSettings();
+    care::start();
     startDisplay();
     power::start();
     motion::start();

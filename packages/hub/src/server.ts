@@ -388,6 +388,13 @@ export function createApp(
           } catch (err) {
             console.error('meetings:', (err as Error).message); // a full disk: the board keeps it and tries later
           }
+        } else if (link && msg.type === 'restarted') {
+          console.error(`the board started again: ${msg.why} after ${msg.after} s${msg.at.length ? `, at ${msg.at.join(' ')}` : ''}`);
+          inbox.addCard({
+            source: 'Fredo', title: 'Me reinicié solo',
+            subtitle: { stuck: 'Me había trabado.', crash: 'Tuve una falla.', power: 'Me faltó energía un momento.' }[msg.why]
+              + (msg.recording ? ' Estaba grabando: guardé hasta unos segundos antes.' : ' Ya estoy funcionando de nuevo.'),
+          });
         } else if (link && msg.type === 'forget') {
           try {
             notes?.forget(msg.id);

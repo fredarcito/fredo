@@ -196,3 +196,18 @@ it('lets the desktop app read, search, summarize, remind and delete, and nobody 
   expect((await call('delete', { id })).status).toBe(200);
   expect(await readdir(dir)).toEqual([]);
 });
+
+it('says that the board started again by itself, and what was cut', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const hub = await startHub({ port: 0, meetings: options() });
+  open.push(hub);
+  const robot = new WebSocket(`${hub.url.replace('http', 'ws')}/ws`);
+  open.push(robot);
+  const cards: string[] = [];
+  robot.addEventListener('message', e => cards.push(String(e.data)));
+  await new Promise(resolve => robot.addEventListener('open', resolve));
+  robot.send(JSON.stringify({ type: 'hello', protocol: 1, robot: { kind: 'device' } }));
+  robot.send(JSON.stringify({ type: 'restarted', why: 'stuck', after: 90, recording: true, at: ['42001234'] }));
+  await waitFor(() => cards.some(m => m.includes('Me reinicié solo') && m.includes('Estaba grabando')));
+  expect(error).toHaveBeenCalledWith('the board started again: stuck after 90 s, at 42001234');
+});

@@ -391,7 +391,13 @@ export const RecordingEvent = z.object({
 /** EXPERIMENTAL. A piece of it, in base64, in order. The sound is Opus packets of 60 ms, each after its length in two bytes. */
 export const PieceEvent = z.object({ type: z.literal('piece'), name: recordingName, from: z.number().int().min(0), data: z.string().max(64 * 1024) });
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent, RecordingEvent, PieceEvent]);
+/** EXPERIMENTAL. The board started again by itself: the screen or the program was `stuck`, it was a `crash`, or it ran out of `power` for a moment. `after`: seconds that it had been on. `recording`: it cut a recording. `at`: where the program was, for who fixes it. */
+export const RestartedEvent = z.object({
+  type: z.literal('restarted'), why: z.enum(['stuck', 'crash', 'power']), after: z.number().int().min(0), recording: z.boolean(),
+  at: z.array(z.string().regex(/^[0-9a-f]{8}$/)).max(16),
+});
+
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent, RecordingEvent, PieceEvent, RestartedEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────
