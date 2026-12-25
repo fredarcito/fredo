@@ -966,7 +966,15 @@ template <class Snapshot> static void testRecorder(Snapshot snapshot) {
     check(asked == "1", "it asks to record");
     ui.setRecorder({.on = true, .room = 9000});
     takeHeard();
-    run(3000);
+    // A voice, with its pauses.
+    auto talk = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            const float t = ticks * .001f;
+            ui.hear(std::fmod(t, 7.f) < 5.4f ? .55f + .45f * std::sin(t * 2.1f) : .08f);
+            run(17);
+        }
+    };
+    talk(3000);
     snapshot("recorder-on");
     check(!ui.resting(ticks), "the time shows for a moment");
     run(3000);
@@ -977,7 +985,7 @@ template <class Snapshot> static void testRecorder(Snapshot snapshot) {
     check(!ui.resting(ticks), "a question turns the screen on");
     run(1200);
     snapshot("recorder-question");
-    run(20000);
+    talk(20000);
     check(!ui.resting(ticks) && robot.reading() && takeHeard().empty(), "time to answer it, in silence");
     run(12000);
     check(ui.resting(ticks), "but not forever");
@@ -995,7 +1003,8 @@ template <class Snapshot> static void testRecorder(Snapshot snapshot) {
     ui.wake();
     run(1200);
     check(ui.selected() == 9 && ui.showingView(), "waking him shows it");
-    run(6000);
+    talk(6000);
+    snapshot("recorder-long");
     ui.setRecorder({.on = true, .room = 599});
     check(!ui.resting(ticks), "little room turns the screen on");
     run(700);
@@ -1005,6 +1014,14 @@ template <class Snapshot> static void testRecorder(Snapshot snapshot) {
     ui.setRecorder({.on = false, .room = 9000, .waiting = 1, .end = End::Saved});
     run(700);
     snapshot("recorder-saved");
+    ui.setRecorder({.on = false, .room = 9000, .waiting = 1, .end = End::Saved, .sent = 4});
+    run(700);
+    ui.setRecorder({.on = false, .room = 9000, .waiting = 1, .end = End::Saved, .sent = 62});
+    run(700);
+    snapshot("recorder-sending");
+    ui.setRecorder({.on = false, .room = 9600, .end = End::Saved});
+    run(700);
+    snapshot("recorder-there");
     ui.setRecorder({.on = true, .room = 60});
     ui.action(Action::Back);
     ui.action(Action::Back);

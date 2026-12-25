@@ -2383,7 +2383,9 @@ void Ui::paint(Raster &r, bool staticContent) {
     } else if (carried) {
         drawCard(r);
     } else if (!staticContent && view_ && appAlpha > 0) {
-        view_->draw(r, canvas_, now_, appAlpha * smooth((now_ - paged_) / 195.f));
+        const float shown = appAlpha * smooth((now_ - paged_) / 195.f);
+        view_->draw(r, canvas_, now_, shown);
+        if (!r.layout) paintPulse(r, surface, shown);
     } else if (!staticContent && appAlpha > 0 && sample==Clock) {
         clockCard(r, canvas_, date_, 202 + direction_ * 300 * (1-page), appAlpha * (direction_ ? page : 1.f));
     } else if (!staticContent && appAlpha > 0 && inOrbit() && !orbit.running())

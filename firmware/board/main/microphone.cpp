@@ -10,6 +10,7 @@
 #include "voice.hpp"
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 
 static const char *TAG = "microphone";
@@ -17,6 +18,8 @@ constexpr float gain = 30, farGain = 36; // dB: the mouth is close, or around a 
 constexpr int packetMs = 60, packet = fredo::Voice::rate * packetMs / 1000;
 static TaskHandle_t task;
 static std::atomic<bool> wanted, kept, meeting;
+static std::atomic<float> loud;
+float loudness() { return loud; }
 
 // Opus makes the voice 16 times smaller: with a weak Wi-Fi, all of it would arrive late.
 static void *startOpus(bool small) {
@@ -53,7 +56,14 @@ static void listen(void *) {
             do {
                 if (esp_codec_dev_read(codec, samples, sizeof samples) != ESP_CODEC_DEV_OK) break;
                 if (++packets <= 2) continue; // the pop of turning them on
-                for (const int sample : samples) peak = std::max(peak, std::abs(sample));
+                float power = 0;
+                for (const int sample : samples) {
+                    peak = std::max(peak, std::abs(sample));
+                    power += float(sample) * sample;
+                }
+                // Recorded across a table, a quiet room is at -46 dB and a voice up to -28.
+                const float level = 10 * std::log10(power / packet / (32768.f * 32768.f) + 1e-9f);
+                loud = std::clamp((level + 46) / 18, 0.f, 1.f);
                 esp_audio_enc_in_frame_t from = {reinterpret_cast<uint8_t *>(samples), sizeof samples};
                 esp_audio_enc_out_frame_t to = {small, sizeof small, 0, 0};
                 if (esp_opus_enc_process(encoder, &from, &to) != ESP_AUDIO_ERR_OK) continue;

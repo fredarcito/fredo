@@ -266,32 +266,42 @@ void Ui::refreshLocal() {
         p.add("orbit","buttons",R"("items":[{"label":"Salir","tone":"neutral"},{"label":"Seguir","tone":"info","solid":true}])");
     } else if (builtin() == Meeting && recorder_.on) {
         p.align = "center";
-        p.add("icon","icon",R"("name":"mic","tone":"bad")");
-        p.text("clock","title",recordedTime());
-        p.add("rec","tag","\"tone\":\"bad\",\"text\":" + quote(recorder_.room >= lowRoom ? S("Grabando") :
-              "Queda lugar para " + spell(recorder_.room)));
+        if (recorder_.room >= lowRoom) p.add("rec","tag",R"("dot":true,"text":"Grabando")");
+        else p.add("rec","tag","\"tone\":\"bad\",\"text\":" + quote("Queda lugar para " + spell(recorder_.room)));
+        p.add("clock","title","\"size\":\"xl\",\"text\":" + quote(recordedTime()));
         p.add("record","buttons",R"("items":[{"label":"Terminar","tone":"info","solid":true}])");
     } else if (builtin() == Meeting) {
         using End = Recorder::End;
         const bool fits = recorder_.room >= leastRoom;
         const auto end = recordEnd_;
+        const S percent = std::to_string(recorder_.sent) + " %";
+        auto big = [&](const S &text) { p.add("big","title","\"size\":\"lg\",\"text\":" + quote(text)); };
         p.align = "center";
-        p.gap = "lg";
-        Page words;
-        words.align = "center";
-        words.text("title","title",end==End::None ? "Grabar" : end==End::Failed ? "Se cortó" : "Guardada");
-        words.add("room","text","\"lines\":2,\"text\":" + quote(
-            recorder_.room < 0 ? S("No puedo guardar grabaciones.") :
-            end==End::Full ? S("Terminó porque se llenó la memoria.") :
-            !fits ? S("No queda lugar.") :
-            end==End::Battery ? S("Terminó porque queda poca batería.") :
-            end==End::Failed ? S("Guardé lo que alcancé a grabar.") :
-            "Hay lugar para " + spell(recorder_.room)));
-        if (recorder_.waiting)
-            words.text("waiting","label",recorder_.waiting==1 ? S("1 grabación sin pasar") :
-                       std::to_string(recorder_.waiting) + " grabaciones sin pasar");
-        p.group("words",words);
-        if (fits) p.add("record","buttons",R"("items":[{"label":"Grabar","tone":"good"}])");
+        if (end == End::Saved) {
+            const bool there = !recorder_.waiting, going = !there && recorder_.sent >= 0;
+            p.text("title","label",there ? "Ya está en la Mac" : going ? "Pasando a la Mac" : "Guardada");
+            big(recorded_ < 60 ? std::to_string(std::max(0,recorded_)) + " s" : spell(recorded_));
+            if (going) p.add("sent","tag","\"tone\":\"info\",\"text\":" + quote(percent));
+            else p.text("next","label",there ? "Te aviso al tener el texto" : "La paso al ver la Mac");
+        } else if (end == End::None && fits) {
+            p.add("icon","icon",R"("name":"mic","tone":"info")");
+            big(spell(recorder_.room));
+            p.text("room","label","de lugar");
+        } else {
+            p.text("title","title",end==End::None ? "Grabar" : end==End::Failed ? "Se cortó" : "Guardada");
+            p.add("room","text","\"lines\":2,\"text\":" + quote(
+                recorder_.room < 0 ? S("No puedo guardar grabaciones.") :
+                end==End::Full ? S("Terminó porque se llenó la memoria.") :
+                end==End::Battery ? S("Terminó porque queda poca batería.") :
+                end==End::Failed ? S("Guardé lo que alcancé a grabar.") : S("No queda lugar.")));
+        }
+        // The others that wait, or this one when the screen is about something else.
+        if (end != End::Saved && recorder_.waiting) {
+            const S many = recorder_.waiting==1 ? S("1 grabación") : std::to_string(recorder_.waiting) + " grabaciones";
+            p.text("waiting","label",many + (recorder_.sent >= 0 ? " en camino a la Mac" : " sin pasar"));
+        }
+        if (fits) p.add("record","buttons",end==End::Saved ? R"("items":[{"label":"Grabar otra","tone":"neutral"}])" :
+                        R"("items":[{"label":"Grabar","tone":"info","solid":true}])");
     } else if (builtin() == Guests && wifi_ == Wifi::Connected) {
         p.align = "center";
         p.text("title","label","Escaneá para conectarte");
@@ -586,10 +596,15 @@ void Ui::openWifi() {
 void Ui::setRecorder(const Recorder &now) {
     if (now == recorder_) return;
     const auto before = std::exchange(recorder_,now);
-    if (now.on && !before.on) recordingSince_ = now_, recorded_ = 0;
+    if (now.on && !before.on) recordingSince_ = now_, recorded_ = 0, pulse_.start();
+    if (before.on && !now.on) recorded_ = int((now_-recordingSince_)/1000), pulse_.finish();
     if (now.on != before.on || (now.on && now.room < lowRoom && before.room >= lowRoom)) use();
     // While it goes on, only the minutes that are left change what it says.
-    const bool same = now.on && before.on && (now.room >= lowRoom || now.room/60 == before.room/60);
+    bool same = now.on && before.on && (now.room >= lowRoom || now.room/60 == before.room/60);
+    if (!now.on && !before.on && now.sent >= 0 && before.sent >= 0 && now.waiting == before.waiting) {
+        same = true;
+        if (view_==&local_ && builtin()==Meeting && !refresh_) local_.setText("sent",(std::to_string(now.sent) + " %").c_str());
+    }
     if (before.on && !now.on) {
         // He says why it ended by himself, whatever was on the screen. Not over a question.
         if (now.end != Recorder::End::Saved && !hot() && !(robot_ && robot_->reading())) showRecorder();
@@ -603,6 +618,22 @@ void Ui::showRecorder() {
     use();
     if (view_==&local_ && builtin()==Meeting) return;
     open(menuCount()-appCount()+Meeting);
+}
+void Ui::hear(float level) {
+    if (!recorder_.on) return;
+    pulse_.hear(level,int((now_-recordingSince_)/1000));
+    if (!(view_==&local_ && builtin()==Meeting) || now_-pulsedAt_ < 66) return;
+    pulsedAt_ = now_;
+    settled_ = false;
+    dirty_ = true;
+}
+void Ui::paintPulse(Raster &r, Color back, float alpha) const {
+    if (view_==&local_ && builtin()==Meeting) {
+        if (recorder_.on) pulse_.paintMinute(r,back,alpha,recorded_,false);
+        else if (recordEnd_ == Recorder::End::None) Pulse::paintEmpty(r,back,alpha);
+        else pulse_.paintWhole(r,back,alpha,!recorder_.waiting ? 1.f : std::max(0,recorder_.sent)/100.f);
+    } else if (recorder_.on && robot_ && robot_->reading() && !view_->expanded() && !view_->hasDial())
+        pulse_.paintMinute(r,back,alpha,std::max(0,recorded_),true);
 }
 S Ui::recordedTime() const {
     char time[16];

@@ -7,3 +7,5 @@ void startMicrophone();
 void openMicrophone(bool records = false);
 // keep: false forgets it, for a tap that was not a phrase.
 void closeMicrophone(bool keep);
+// How loud it is now, from 0 (the room) to 1 (someone near).
+float loudness();

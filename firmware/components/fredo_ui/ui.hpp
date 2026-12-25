@@ -6,6 +6,7 @@
 #include "voice.hpp"
 #include "maze.hpp"
 #include "potato.hpp"
+#include "pulse.hpp"
 #include "orbit.hpp"
 #include "motion.hpp"
 #include "view.hpp"
@@ -149,11 +150,14 @@ class Ui {
         int room = -1;   // seconds that still fit; -1: there is nowhere to keep them
         int waiting = 0; // recordings that the computer does not have yet
         End end = End::None; // why the last one ended
+        int sent = -1;   // % of the one that is going to the computer; -1: none is
         bool operator==(const Recorder &) const = default;
     };
     const Recorder &recorder() const { return recorder_; }
     void setRecorder(const Recorder &now);
     void showRecorder();
+    // How loud it is now, 0..1, while he records.
+    void hear(float level);
     void (*onRecord)(bool on) = nullptr;
     static constexpr int recordingNap = 5, questionNap = 30, leastRoom = 60, lowRoom = 600; // seconds
     bool plugged() const { return battery_.level < 0 || battery_.plugged; }
@@ -210,6 +214,9 @@ class Ui {
     Recorder::End recordEnd_ = Recorder::End::None; // told once, until the app is opened again
     uint32_t recordingSince_ = 0;
     int recorded_ = -1; // seconds of it that the screen shows
+    Pulse pulse_;
+    uint32_t pulsedAt_ = 0;
+    void paintPulse(Raster &r, uint32_t back, float alpha) const;
     void tickRecorder(uint32_t now);
     std::string recordedTime() const;
     bool recordingElsewhere() const { return recorder_.on && !(view_ == &local_ && builtin() == Meeting); }

@@ -29,6 +29,7 @@ class View {
     void measure(float &width, float &height) const;
 #endif
     bool hasSky() const;
+    bool hasDial() const; // it draws around the whole screen
     bool redraw(uint32_t now) const;
     void draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity);
     bool touch(Touch event, float x, float y, uint32_t now);

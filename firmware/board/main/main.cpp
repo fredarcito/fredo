@@ -223,6 +223,7 @@ static void listen(uint32_t now) {
         robot->handle(message, now);
     }
     ui.setRecorder(recorder::state());
+    ui.hear(loudness());
     if (std::string id, view; apps::poll(id, view)) robot->fresh(id, view);
     static uint32_t asked;
     static Ui::Battery battery;

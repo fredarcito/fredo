@@ -500,6 +500,7 @@ struct View::Impl {
         if (type == Row && !*str(p, "title"))
             return -1;
         if (type == Title && eq(str(p, "size"), "lg")) node.height = 51;
+        else if (type == Title && eq(str(p, "size"), "xl")) node.height = 78; // digits and a colon
         else if (type == Title) node.height += 30 * (titleLines(p) - 1);
         if (type == Clock && (node.value = minutes(str(p, "time"))) < 0)
             return -1;
@@ -641,7 +642,7 @@ bool View::setText(const char *key, const char *text) {
     if (!impl || std::strlen(text) > 12) return false;
     for (int i=0;i<impl->used;i++) {
         const auto &n = impl->nodes[i];
-        if (n.type == Title && eq(n.key,key)) {
+        if ((n.type == Title || n.type == Tag) && eq(n.key,key)) {
             impl->doc["elements"][key]["props"]["text"].SetString(text,impl->pool);
             impl->dirty = true;
             return true;
@@ -662,6 +663,11 @@ const char *View::prop(const char *key, const char *name) const {
     for (int i = 0; impl && i < impl->used; i++)
         if (eq(impl->nodes[i].key, key)) return str(*impl->nodes[i].props, name);
     return "";
+}
+bool View::hasDial() const {
+    for (int i = 0; impl && i < impl->used; i++)
+        if (impl->nodes[i].type == Clock) return true;
+    return false;
 }
 bool View::scrolling() const {
     if (open_) return goal_ != scroll_;
@@ -828,7 +834,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         } else
             // "expand": a cut text ends with "… Ver más" and opens the full text when tapped.
             node.cut = g.text(str(p, "text"), x, y, w, node.type == Title || skyVisible ? white : tone(p, grey),
-                              node.type != Title ? 22 : eq(str(p, "size"), "lg") ? 48 : 34, alignment, node.type == Text ? textLines(p) : node.type == Title ? titleLines(p) : 1, false,
+                              node.type != Title ? 22 : eq(str(p, "size"), "xl") ? 86 : eq(str(p, "size"), "lg") ? 48 : 34, alignment, node.type == Text ? textLines(p) : node.type == Title ? titleLines(p) : 1, false,
                               flag(p, "expand") ? str(p, "moreLabel", "Ver más") : nullptr) &&
                        flag(p, "expand");
         break;
@@ -855,7 +861,10 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     }
     case Tag: {
         auto s = str(p, "text");
-        label(s, y, accent);
+        if (flag(p, "dot")) { // it goes on now: a red light that blinks
+            g.dot(x - textWidth(s) / 2 - 7, y, 5, g.now % 1600 < 1000 ? coral : mix(track, coral, .3f));
+            g.text(s, x + 7, y, w, grey);
+        } else label(s, y, accent);
         break;
     }
     case Icon:

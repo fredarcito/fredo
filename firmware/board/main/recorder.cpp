@@ -257,6 +257,11 @@ static bool give(const std::string &name) {
     const int64_t start = esp_timer_get_time();
     const size_t before = have;
     bool good = true;
+    auto tell = [&] {
+        std::lock_guard guard(lock);
+        now_.sent = int(uint64_t(std::min(have, bytes)) * 100 / bytes);
+    };
+    tell();
     for (size_t sent = have; good && !kept;) {
         while (sent < bytes && sent < have + ahead) {
             EXT_RAM_BSS_ATTR static uint8_t sound[pieceSize];
@@ -271,6 +276,7 @@ static bool give(const std::string &name) {
         }
         const size_t last = have;
         good = listen(have, kept);
+        tell();
         if (have < last) sent = have; // it lost some
     }
     if (file) fclose(file);
@@ -284,11 +290,16 @@ static bool give(const std::string &name) {
 static bool giveAll() {
     std::string name;
     while (count(&name)) {
-        if (!give(name)) return false;
+        if (!give(name)) {
+            std::lock_guard guard(lock);
+            now_.sent = -1;
+            return false;
+        }
         const size_t room = left();
         const int waiting = count();
         std::lock_guard guard(lock);
         now_.waiting = waiting;
+        now_.sent = -1;
         if (!now_.on) now_.room = int(room / bytesPerSecond);
     }
     return true;
