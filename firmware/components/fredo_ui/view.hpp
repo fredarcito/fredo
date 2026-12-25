@@ -41,6 +41,9 @@ class View {
     bool expanded() const { return open_; }
     void scroll(float delta);
     bool scrolling() const;
+    // Where its list is, to load it again without a jump.
+    float listAt() const;
+    void listAt(float at);
     using Callback = void (*)(const char *key, int index, double value, void *context);
     Callback onChange = nullptr;
     void *context = nullptr;

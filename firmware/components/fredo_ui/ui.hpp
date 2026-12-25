@@ -237,8 +237,9 @@ class Ui {
     Countdown timer_{300000}, pomodoro_{1500000};
     int phase_ = 0; // even phases focus, odd phases rest
     bool refresh_ = false;
-    enum class Section { Main, Character, Screen, Sound, Energy, Network, Wifi, Computer, Assistants };
-    Section section_ = Section::Main;
+    enum class Section { Main, Character, Screen, Sound, Assistants, Network, Color, Wifi, Computer };
+    Section section_ = Section::Main, listed_ = Section::Main; // the second is the one on the screen
+    float mainAt_ = 0; // where they left the list of Settings
     Battery battery_;
     // Over the face or the menu: what the battery says, or the panel that a swipe down the
     // face opens, with what is changed the most.

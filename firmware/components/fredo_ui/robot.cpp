@@ -143,37 +143,29 @@ void Ui::refreshLocal() {
         const S wifiNow = wifi_ == Wifi::Off ? "Sin conectar" : wifi_ == Wifi::Connected ? wifiName_ :
             wifi_ == Wifi::Setup ? "Configurando" : "Conectando…";
         auto time = [](int seconds) {
-            return !seconds ? S("No se apaga") : "Se apaga en " +
-                (seconds < 60 ? std::to_string(seconds) + " s" : std::to_string(seconds/60) + " min");
+            return !seconds ? S("Nunca") : seconds < 60 ? "A los " + std::to_string(seconds) + " s" :
+                seconds == 60 ? S("Al minuto") : "A los " + std::to_string(seconds/60) + " min";
         };
-        const S charge = std::to_string(battery_.level) + " %";
-        if (section_ == Section::Main) { // four rows leave no room for a title
+        if (section_ == Section::Main) { // what changes most comes first
+            p.text("title","title","Configuración");
             row("character","droplet","Personaje",eyesOnly ? "Solo ojos" : "Color y forma");
             row("screen","sun","Pantalla","Brillo " + brightnessText + " %");
             row("audio","volume-2","Sonido",soundOn ? "Volumen " + volumeText + " %" : "En silencio");
-            if (battery_.level >= 0) {
-                p.text("title","title","Configuración");
-                row("energy","zap","Energía","Batería " + charge);
-            }
-            row("network","wifi","Conexión",wifiNow);
-            p.group("sections",rows,battery_.level >= 0);
-        } else if (section_ == Section::Energy) {
-            p.text("title","title","Energía");
-            rows.add("battery","row",R"("icon":"zap","title":"Batería","subtitle":)" +
-                     quote(charge + (battery_.charging ? " · Cargando" : "")));
-            row("napBattery","moon","Pantalla con batería",time(napOnBattery));
-            row("napCable","monitor","Pantalla con cable",time(napOnCable));
-            p.group("sections",rows);
-        } else if (section_ == Section::Network) {
-            p.text("title","title","Conexión");
-            row("wifi","wifi","Wi-Fi",wifiNow);
-            row("computer","monitor","Computadora",hub_ == Hub::Connected ? hubText_ :
-                hub_ == Hub::Connecting ? "Buscando…" : "Sin emparejar");
             if (!assistants_.empty()) {
                 auto it = std::find_if(assistants_.begin(),assistants_.end(),[&](auto &a) { return a.id == assistant_; });
                 row("assistants","message-circle","Quién contesta",it == assistants_.end() ? "Elegí a alguien" :
                     it->model.empty() ? it->name : it->name + " · " + it->model);
             }
+            row("network","wifi","Conexión",wifiNow);
+            if (battery_.level >= 0)
+                rows.add("battery","row",R"("icon":"zap","title":"Batería","subtitle":)" +
+                         quote(std::to_string(battery_.level) + " %" + (battery_.charging ? " · Cargando" : "")));
+            p.group("sections",rows,true);
+        } else if (section_ == Section::Network) {
+            p.text("title","title","Conexión");
+            row("wifi","wifi","Wi-Fi",wifiNow);
+            row("computer","monitor","Computadora",hub_ == Hub::Connected ? hubText_ :
+                hub_ == Hub::Connecting ? "Buscando…" : "Sin emparejar");
             p.group("sections",rows);
         } else if (section_ == Section::Assistants) {
             p.text("title","title","Quién contesta");
@@ -197,12 +189,20 @@ void Ui::refreshLocal() {
                       (hub_ == Hub::Unpaired ? "\"Emparejar\"" : "\"Cambiar\"") + "}]");
             }
         } else if (section_ == Section::Character) {
-            p.add("color","character","\"value\":" + std::to_string(color));
+            p.text("title","title","Personaje");
+            row("palette","droplet","Color","Tocá para elegirlo");
+            p.group("sections",rows);
             toggle("eyes","Solo ojos",eyesOnly);
+            percent("opacity","Opacidad",20,restOpacity);
+        } else if (section_ == Section::Color) {
+            p.text("title","title","Color");
+            p.add("color","character","\"value\":" + std::to_string(color));
         } else if (section_ == Section::Screen) {
             p.text("title","title","Pantalla");
             percent("brightness","Brillo",10,brightness);
-            percent("opacity","Opacidad",20,restOpacity);
+            row("napBattery","moon","Apagar con batería",time(napOnBattery));
+            row("napCable","monitor","Apagar con cable",time(napOnCable));
+            p.group("sections",rows);
         } else if (section_ == Section::Sound) {
             p.text("title","title","Sonido");
             toggle("sound","Activado",soundOn);
@@ -323,7 +323,11 @@ void Ui::refreshLocal() {
         p.add("settings","buttons",agentSetup ? R"("items":[{"label":"Agentes"},{"label":"Quién contesta"}])" : R"("items":[{"label":"Quién contesta"}])");
 #endif
     }
+    const float at = local_.listAt();
+    if (listed_ == Section::Main) mainAt_ = at;
     local_.load(p.build().c_str(),now_);
+    local_.listAt(section_ == listed_ ? at : section_ == Section::Main ? mainAt_ : 0);
+    listed_ = section_;
     settled_ = false;
     dirty_ = true;
 }
@@ -393,7 +397,6 @@ void Ui::localChange(const char *key, int index, double value) {
             if (robot_ && i < assistants_.size()) {
                 robot_->send(R"({"type":"assistant","id":)" + quote(assistants_[i].id) + "}");
                 assistant_ = assistants_[i].id; // the hub confirms it
-                section_ = Section::Network;
             }
             refresh_ = true;
             return;
@@ -409,9 +412,9 @@ void Ui::localChange(const char *key, int index, double value) {
             refresh_ = true;
             return;
         }
-        if (name=="energy" || name=="character" || name=="screen" || name=="audio" || name=="network" ||
+        if (name=="palette" || name=="character" || name=="screen" || name=="audio" || name=="network" ||
             name=="wifi" || name=="computer" || name=="assistants") {
-            section_ = name=="energy" ? Section::Energy : name=="character" ? Section::Character : name=="screen" ? Section::Screen :
+            section_ = name=="palette" ? Section::Color : name=="character" ? Section::Character : name=="screen" ? Section::Screen :
                 name=="audio" ? Section::Sound : name=="network" ? Section::Network :
                 name=="wifi" ? Section::Wifi : name=="computer" ? Section::Computer : Section::Assistants;
             refresh_ = true;
@@ -459,7 +462,7 @@ void Ui::setHub(Hub state, const char *text) {
 void Ui::setAssistants(std::vector<Assistant> all, const S &selected) {
     assistants_ = std::move(all);
     assistant_ = selected;
-    if (section_ == Section::Assistants && assistants_.empty()) section_ = Section::Network;
+    if (section_ == Section::Assistants && assistants_.empty()) section_ = Section::Main;
     if (view_==&local_ && builtin()==Settings) refresh_ = true;
 }
 void Ui::setBattery(Battery now) {

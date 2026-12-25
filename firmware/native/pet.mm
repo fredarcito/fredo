@@ -508,11 +508,15 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     opacity = item.tag;
     [self saveSettings];
 }
+- (void)toggleEyes:(NSMenuItem *)item {
+    ui->eyesOnly = !ui->eyesOnly;
+    [self saveSettings];
+}
 - (NSMenu *)settingsMenu {
     NSMenu *settings = [[NSMenu alloc] initWithTitle:@"Configuración"];
-    auto group = [&](NSString *title) {
+    auto group = [](NSMenu *parent, NSString *title) {
         NSMenu *menu = [[NSMenu alloc] initWithTitle:title];
-        [settings addItemWithTitle:title action:nullptr keyEquivalent:@""].submenu = menu;
+        [parent addItemWithTitle:title action:nullptr keyEquivalent:@""].submenu = menu;
         return menu;
     };
     auto choice = [&](NSMenu *menu, NSString *title, SEL action, NSInteger value, NSInteger current) {
@@ -521,16 +525,18 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
         item.tag = value;
         item.state = value == current ? NSControlStateValueOn : NSControlStateValueOff;
     };
-    NSMenu *sizeMenu = group(@"Tamaño en reposo");
+    NSMenu *character = group(settings, @"Personaje"); // the same names as on the board
+    NSMenu *sizeMenu = group(character, @"Tamaño en reposo");
     NSArray *names = @[@"Mini", @"Pequeño", @"Medio", @"Normal", @"Grande", @"Extra"];
     int i = 0;
     for (NSInteger size : sizes)
         choice(sizeMenu, [NSString stringWithFormat:@"%@ · %ld pt", names[i++], lround(size * unit)],
                @selector(setRestSize:), size, restSize);
-    NSMenu *opacityMenu = group(@"Opacidad en reposo");
+    NSMenu *opacityMenu = group(character, @"Opacidad en reposo");
     for (NSInteger value : opacities)
         choice(opacityMenu, [NSString stringWithFormat:@"%ld %%", (long)value],
                @selector(setRestOpacity:), value, opacity);
+    choice(character, @"Solo ojos", @selector(toggleEyes:), 1, ui->eyesOnly);
     if (ui->agentSetup)
         [settings addItemWithTitle:@"Conectar agentes…" action:@selector(connectAgents) keyEquivalent:@""].target = self;
     [settings addItemWithTitle:@"Quién contesta" action:nullptr keyEquivalent:@""].submenu = [self agentMenu];
@@ -598,17 +604,20 @@ int testPetPlacement(fredo::Ui &ui) {
         NSMenu *settings = [surface settingsMenu];
         NSInteger index = 0;
         for (NSInteger size : sizes) {
-            [settings.itemArray[0].submenu performActionForItemAtIndex:index++];
+            [settings.itemArray[0].submenu.itemArray[0].submenu performActionForItemAtIndex:index++];
             [surface applyAppearance:1];
             const auto point = localPoint(NSMakePoint(extent / 2 + size * unit / 2, extent / 2), surface->scale);
             if (std::abs(point.x - (extent / 2 + 70 * unit) * side / extent) > .5)
                 return 1;
         }
-        [settings.itemArray[0].submenu performActionForItemAtIndex:0];
-        [settings.itemArray[1].submenu performActionForItemAtIndex:4];
+        NSMenu *character = settings.itemArray[0].submenu;
+        [character.itemArray[0].submenu performActionForItemAtIndex:0];
+        [character.itemArray[1].submenu performActionForItemAtIndex:4];
+        [character performActionForItemAtIndex:2];
         [surface loadSettings:[[NSUserDefaults alloc] initWithSuiteName:suite]];
         [defaults removePersistentDomainForName:suite];
-        if (surface->restSize != 80 || surface->opacity != 60) return 1;
+        if (surface->restSize != 80 || surface->opacity != 60 || !surface->ui->eyesOnly) return 1;
+        [surface change:@{@"eyes": @NO}];
         // What the app sends: only offered values, and the rest stays.
         [surface change:@{@"size": @81, @"opacity": @"x", @"eyes": @YES}];
         if (surface->restSize != 80 || surface->opacity != 60 || !surface->ui->eyesOnly) return 1;

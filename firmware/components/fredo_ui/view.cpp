@@ -669,6 +669,10 @@ bool View::hasDial() const {
         if (impl->nodes[i].type == Clock) return true;
     return false;
 }
+float View::listAt() const { return impl && impl->list ? impl->target : 0; }
+void View::listAt(float at) {
+    if (impl && impl->list) impl->list->value = impl->target = std::clamp(at, 0.f, impl->limit);
+}
 bool View::scrolling() const {
     if (open_) return goal_ != scroll_;
     return impl && impl->list && impl->target != impl->list->value;

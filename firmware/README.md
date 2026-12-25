@@ -30,7 +30,7 @@ The ESP32-S3 and circular simulator keep their 466 × 466 RGB565 screen,
 layout, animation and hit testing code. Only the floating host caches the
 background of an expanded card.
 
-Right-click and open **Configuración** to change resting size (80, 100, 140
+Right-click and open **Configuración → Personaje** to change resting size (80, 100, 140
 or 180 points) and opacity (20–100% in 10% steps). macOS remembers both
 settings. Cards and the app grid always open at full opacity and their normal
 size. Run `npm run native -- --test-pet-placement` in a macOS desktop session
@@ -49,7 +49,7 @@ Start the local hub with `npm run hub`. In the floating pet, right-click and
 choose **Configuración → Quién contesta**. The hub probes Claude Code, Codex and
 Hermes through their own commands. With one ready and no saved choice it uses
 that one. With more, choose first. The Mac app adds others, each with its model
-and a name; the board chooses under **Configuración → Conexión**. The hub keeps
+and a name; the board chooses in the same place. The hub keeps
 the list and the choice in `$FREDO_HOME/agent.json` (default `~/.fredo/agent.json`).
 Use **Actualizar** after signing in, then reopen the menu. The chosen one never
 silently fails over to another.
@@ -203,7 +203,7 @@ gentle for the small ones that fit (500 mAh): 200 mA, up to 4.1 V. The chip forg
 only when it is left without any power, so Fredo sets it each time he starts.
 
 Nobody uses him: the screen fades out after 30 seconds on the battery and 5 minutes on the
-cable (Ajustes, Energía), and the chip naps between looks at the buttons and the Wi-Fi. Either
+cable (Configuración, Pantalla), and the chip naps between looks at the buttons and the Wi-Fi. Either
 button wakes him, and so does a question from an agent; a card does not. Asleep he
 stays on the Wi-Fi and, if the computer is gone, keeps looking for it: every 2 seconds at first
 and up to every 32 (without Wi-Fi, he looks for a network up to every 5 minutes). He only turns

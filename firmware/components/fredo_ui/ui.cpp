@@ -393,7 +393,8 @@ void Ui::open(int i, int dir) {
     if (robot_ && robot_->openModule(selected_)) return;
     month_ = 0;
     recordEnd_ = Recorder::End::None;
-    section_ = Section::Main;
+    section_ = listed_ = Section::Main;
+    local_.listAt(0);
     checkedAt_ = now_ - 1000;
     if (builtin() == Timer) timer_.alarm = false;
     if (builtin() == Pomodoro) pomodoro_.alarm = false;
@@ -450,7 +451,7 @@ void Ui::action(Action a) {
         return;
     }
     if (a == Action::Back && view_ == &local_ && section_ != Section::Main) {
-        section_ = section_ >= Section::Wifi ? Section::Network : Section::Main;
+        section_ = section_ == Section::Color ? Section::Character : section_ >= Section::Wifi ? Section::Network : Section::Main;
         refreshLocal();
         return;
     }
