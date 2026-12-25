@@ -6,23 +6,24 @@
 #include "esp_opus_enc.h"
 #include "freertos/idf_additions.h"
 #include "hub.hpp"
+#include "recorder.hpp"
 #include "voice.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
 
 static const char *TAG = "microphone";
-constexpr float gain = 30; // dB
+constexpr float gain = 30, farGain = 36; // dB: the mouth is close, or around a table
 constexpr int packetMs = 60, packet = fredo::Voice::rate * packetMs / 1000;
 static TaskHandle_t task;
-static std::atomic<bool> wanted, kept;
+static std::atomic<bool> wanted, kept, meeting;
 
 // Opus makes the voice 16 times smaller: with a weak Wi-Fi, all of it would arrive late.
-static void *startOpus() {
+static void *startOpus(bool small) {
     esp_opus_enc_config_t config = ESP_OPUS_ENC_CONFIG_DEFAULT();
     config.sample_rate = fredo::Voice::rate;
     config.channel = 1;
-    config.bitrate = 24000;
+    config.bitrate = small ? 16000 : 24000;
     config.frame_duration = ESP_OPUS_ENC_FRAME_DURATION_60_MS;
     config.complexity = 0;
     void *encoder = nullptr;
@@ -42,23 +43,31 @@ static void listen(void *) {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         if (!wanted) continue;
-        buttons::talking(true);
+        const bool records = meeting;
+        if (!records) buttons::talking(true);
         if (!codec) codec = bsp_audio_codec_microphone_init();
-        void *encoder = startOpus();
+        void *encoder = startOpus(records);
         int packets = 0, peak = 0;
         if (codec && encoder && esp_codec_dev_open(codec, &format) == ESP_CODEC_DEV_OK) {
-            esp_codec_dev_set_in_gain(codec, gain);
+            esp_codec_dev_set_in_gain(codec, records ? farGain : gain);
             do {
                 if (esp_codec_dev_read(codec, samples, sizeof samples) != ESP_CODEC_DEV_OK) break;
                 if (++packets <= 2) continue; // the pop of turning them on
                 for (const int sample : samples) peak = std::max(peak, std::abs(sample));
                 esp_audio_enc_in_frame_t from = {reinterpret_cast<uint8_t *>(samples), sizeof samples};
                 esp_audio_enc_out_frame_t to = {small, sizeof small, 0, 0};
-                if (esp_opus_enc_process(encoder, &from, &to) == ESP_AUDIO_ERR_OK) hub::hear(small, to.encoded_bytes);
+                if (esp_opus_enc_process(encoder, &from, &to) != ESP_AUDIO_ERR_OK) continue;
+                records ? recorder::hear(small, to.encoded_bytes) : hub::hear(small, to.encoded_bytes);
             } while (wanted);
             esp_codec_dev_close(codec);
         }
         if (encoder) esp_opus_enc_close(encoder);
+        if (records) {
+            const bool failed = wanted.exchange(false);
+            ESP_LOGI(TAG, "recorded %.1f s, at most %d%% loud", packets * packetMs / 1000.f, peak * 100 / 32768);
+            recorder::ended(failed);
+            continue;
+        }
         hub::send(kept ? R"({"type":"talk","state":"end"})" : R"({"type":"talk","state":"cancel"})");
         buttons::talking(false);
         ESP_LOGI(TAG, "heard %.1f s, at most %d%% loud%s", packets * packetMs / 1000.f, peak * 100 / 32768,
@@ -72,7 +81,8 @@ void startMicrophone() {
                                                       ESP_LV_ADAPTER_DEFAULT_TASK_PRIORITY + 1, &task, 0, MALLOC_CAP_SPIRAM);
     assert(made == pdPASS);
 }
-void openMicrophone() {
+void openMicrophone(bool records) {
+    meeting = records;
     wanted = true;
     xTaskNotifyGive(task);
 }

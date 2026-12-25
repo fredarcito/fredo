@@ -6,5 +6,6 @@ dependencies:
   espressif/mdns: "1.16.1"
   espressif/cjson: "1.7.19~2"
   espressif/esp_audio_codec: "2.7.0"
+  joltwallet/littlefs: "1.23.4"
   waveshare/qmi8658: "2.0.3"
   waveshare/esp32_s3_touch_amoled_1_75c: "3.0.1"

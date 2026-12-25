@@ -16,6 +16,7 @@
 #include "motion.hpp"
 #include "network.hpp"
 #include "power.hpp"
+#include "recorder.hpp"
 #include "robot.hpp"
 #include "screen.hpp"
 #include "speaker.hpp"
@@ -148,6 +149,10 @@ static void talk(uint32_t now) {
     const bool down = buttons::big(), pressed = down && !held && !ui.connecting();
     held = down;
     if (pressed) hush();
+    if (pressed && ui.recorder().on) { // the microphone is taken: he shows by whom
+        ui.showRecorder();
+        return;
+    }
     if (!pressed && !talking) return;
     if (!hub::linked()) {
         stopTalking(false);
@@ -193,6 +198,7 @@ static void turnOff(uint32_t now) {
         leaving = true;
         since = now;
         stopTalking(false);
+        recorder::record(false);
         hub::online(false); // the computer sees him go
         if (ui.hot()) ui.action(Ui::Action::Back);
         robot->handle(R"({"type":"face","emotion":"sleepy","ms":10000})", now);
@@ -201,6 +207,7 @@ static void turnOff(uint32_t now) {
     const uint32_t t = now - since;
     if (t > asleep) screen::fade(float(dark - std::min(t, dark)) / (dark - asleep));
     if (t < dark) return;
+    recorder::close();
     saveSettings();
     screen::off();
     esp_wifi_stop();
@@ -214,11 +221,14 @@ static void listen(uint32_t now) {
         if (message.empty()) break;
         robot->handle(message, now);
     }
+    ui.setRecorder(recorder::state());
     static uint32_t asked;
     static Ui::Battery battery;
     if (asked && now - asked < 2000) return;
     asked = now | 1;
-    if (power::read(battery)) ui.setBattery(battery);
+    if (!power::read(battery)) return;
+    ui.setBattery(battery);
+    recorder::battery(battery);
 }
 
 static bool touched() {
@@ -291,6 +301,7 @@ static void nap() {
     if (ui.plugged() || ui.battery().level > empty || ui.counting()) lastCharged = now;
     if (now - lastCharged < sure) return;
     ESP_LOGI(TAG, "battery almost empty: off");
+    recorder::close();
     screen::off();
     hub::online(false);
     esp_wifi_stop();
@@ -434,6 +445,8 @@ extern "C" void app_main() {
     ESP_ERROR_CHECK(bsp_audio_init(nullptr)); // the speaker and the microphones share it
     startSpeaker();
     startMicrophone();
+    recorder::start();
+    ui.onRecord = recorder::record;
     // He would hear himself.
     ui.onSound = [](fredo::Sound sound) {
         if (!talking && !aloud::on()) say(sound);

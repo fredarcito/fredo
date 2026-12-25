@@ -777,6 +777,92 @@ template <class Snapshot> static void testPotato(Snapshot snapshot) {
     ui.onSound = nullptr;
     ui.device = false;
 }
+// The meeting recorder: the host records, and this shows how it goes.
+template <class Snapshot> static void testRecorder(Snapshot snapshot) {
+    using End = Ui::Recorder::End;
+    static std::string asked;
+    asked.clear();
+    static std::vector<std::string> sent;
+    sent.clear();
+    fredo::Robot robot(ui, [](const std::string &message) { sent.push_back(message); });
+    ui.device = true;
+    ui.onRecord = [](bool on) { asked += on ? '1' : '0'; };
+    listen();
+    auto run = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot.update(ticks);
+            render(ticks + 17);
+        }
+    };
+    auto tap = [&](int x, int y) {
+        run(300);
+        ui.pointerDown(int(x * fredo::k), int(y * fredo::k));
+        ui.pointerUp(int(x * fredo::k), int(y * fredo::k));
+        run(700);
+    };
+    ui.setRecorder({.on = false, .room = 2 * 3600 + 47 * 60});
+    ui.showRecorder();
+    run(1200);
+    snapshot("recorder-home");
+    tap(202, 280);
+    check(asked == "1", "it asks to record");
+    ui.setRecorder({.on = true, .room = 9000});
+    takeHeard();
+    run(3000);
+    snapshot("recorder-on");
+    check(!ui.resting(ticks), "the time shows for a moment");
+    run(3000);
+    check(ui.resting(ticks), "then the screen may go off");
+    check(takeHeard().empty(), "in silence");
+    // A question shows, without a sound, and the recording goes on below.
+    robot.handle(R"({"type":"inbox","items":[{"id":"q","kind":"ask","title":"npm test","source":"codex:1"}]})", ticks);
+    check(!ui.resting(ticks), "a question turns the screen on");
+    run(1200);
+    snapshot("recorder-question");
+    run(20000);
+    check(!ui.resting(ticks) && robot.reading() && takeHeard().empty(), "time to answer it, in silence");
+    run(12000);
+    check(ui.resting(ticks), "but not forever");
+    ui.wake();
+    check(robot.reading(), "and it is still there");
+    robot.handle(R"({"type":"inbox","items":[]})", ticks);
+    run(600);
+    check(ui.showingView() && ui.selected() == 9, "back to the recording");
+    // Out of the app it goes on, with its time.
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    run(1200);
+    check(ui.screen() == Ui::Screen::Face && ui.recorder().on, "it goes on elsewhere");
+    snapshot("recorder-face");
+    ui.wake();
+    run(1200);
+    check(ui.selected() == 9 && ui.showingView(), "waking him shows it");
+    run(6000);
+    ui.setRecorder({.on = true, .room = 599});
+    check(!ui.resting(ticks), "little room turns the screen on");
+    run(700);
+    snapshot("recorder-low");
+    tap(202, 272);
+    check(asked == "10", "it asks to end");
+    ui.setRecorder({.on = false, .room = 9000, .waiting = 1, .end = End::Saved});
+    run(700);
+    snapshot("recorder-saved");
+    ui.setRecorder({.on = true, .room = 60});
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    run(900);
+    ui.setRecorder({.on = false, .room = 0, .waiting = 2, .end = End::Full});
+    run(1200);
+    check(ui.selected() == 9 && ui.showingView(), "he says why it ended by itself");
+    snapshot("recorder-full");
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    run(700);
+    ui.setRecorder({});
+    ui.onRecord = nullptr;
+    ui.onSound = nullptr;
+    ui.device = false;
+}
 // ORBIT: the rules alone first, then the whole game on the screen.
 template <class Snapshot> static void testOrbit(Snapshot snapshot) {
     using fredo::Orbit;
@@ -1780,7 +1866,7 @@ static void test(bool capture, bool review, bool motion) {
         shot(name);
     };
     const auto codeShows = [&] { return std::count(std::begin(panel),std::end(panel),fredo::pack(0xffffff)) > 12000; };
-    check(ui.appCount()==9,"the board has four apps more");
+    check(ui.appCount()==10,"the board has five apps more");
     ui.setWifi(Ui::Wifi::Connected,"Casa; de \"Ana\"","una:clave,con\\marcas");
     guests("guests");
     check(ui.selected()==8 && codeShows(),"visitors scan the code");
@@ -2065,6 +2151,7 @@ static void test(bool capture, bool review, bool motion) {
     testTalk(shot);
     testLongText(shot);
     testMaze(shot);
+    testRecorder(shot);
     testPotato(shot);
     testOrbit(shot);
     testAlarm(shot);

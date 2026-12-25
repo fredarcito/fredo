@@ -72,7 +72,7 @@ void Ui::showView(View &view) {
     play(0);
 }
 int Ui::appCount() const {
-    return device ? count : count - 4; // the last ones need its motion sensor and its own Wi-Fi
+    return device ? count : count - 5; // the last ones need its motion sensor, its own Wi-Fi and its microphone
 }
 int Ui::duration(int i) {
     return i >= 0 && i < moods ? expressions[i].duration : 0;
@@ -392,6 +392,7 @@ void Ui::open(int i, int dir) {
     revealSelection();
     if (robot_ && robot_->openModule(selected_)) return;
     month_ = 0;
+    recordEnd_ = Recorder::End::None;
     section_ = Section::Main;
     checkedAt_ = now_ - 1000;
     if (builtin() == Timer) timer_.alarm = false;
@@ -864,6 +865,7 @@ bool Ui::resting(uint32_t now) const {
     const auto mood = Mood(mood_);
     if (screen_==Screen::Face && !sleeping_ && (mood==Mood::sleepy || mood==Mood::yawn || mood==Mood::doze))
         return false; // let him finish the yawn
+    if (recorder_.on) return int32_t(now-used_) >= (robot_ && robot_->reading() ? questionNap : recordingNap)*1000;
     const int limit = battery_.level >= 0 && !battery_.plugged ? napOnBattery : napOnCable;
     return limit && int32_t(now-used_) >= limit*1000;
 }

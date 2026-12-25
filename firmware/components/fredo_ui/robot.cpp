@@ -112,6 +112,14 @@ struct Page {
 };
 }
 
+// "2 h 40 min": a bit less than what there is, never more.
+static S spell(int seconds) {
+    const int minutes = std::max(0,seconds/60);
+    if (minutes < 60) return std::to_string(minutes) + " min";
+    const int rest = minutes%60/10*10;
+    return std::to_string(minutes/60) + " h" + (rest ? " " + std::to_string(rest) + " min" : "");
+}
+
 // One local view for the active tool. Rebuild it only on navigation or edits.
 void Ui::refreshLocal() {
     refresh_ = false;
@@ -275,6 +283,34 @@ void Ui::refreshLocal() {
         p.text("title","title","En pausa");
         p.add("score","number",R"("size":"lg","value":)" + std::to_string(orbit.score()));
         p.add("orbit","buttons",R"("items":[{"label":"Salir","tone":"neutral"},{"label":"Seguir","tone":"info","solid":true}])");
+    } else if (builtin() == Meeting && recorder_.on) {
+        p.align = "center";
+        p.add("icon","icon",R"("name":"mic","tone":"bad")");
+        p.text("clock","title",recordedTime());
+        p.add("rec","tag","\"tone\":\"bad\",\"text\":" + quote(recorder_.room >= lowRoom ? S("Grabando") :
+              "Queda lugar para " + spell(recorder_.room)));
+        p.add("record","buttons",R"("items":[{"label":"Terminar","tone":"info","solid":true}])");
+    } else if (builtin() == Meeting) {
+        using End = Recorder::End;
+        const bool fits = recorder_.room >= leastRoom;
+        const auto end = recordEnd_;
+        p.align = "center";
+        p.gap = "lg";
+        Page words;
+        words.align = "center";
+        words.text("title","title",end==End::None ? "Grabar" : end==End::Failed ? "Se cortó" : "Guardada");
+        words.add("room","text","\"lines\":2,\"text\":" + quote(
+            recorder_.room < 0 ? S("No puedo guardar grabaciones.") :
+            !fits ? S("No queda lugar.") :
+            end==End::Full ? S("Terminó porque se llenó la memoria.") :
+            end==End::Battery ? S("Terminó porque queda poca batería.") :
+            end==End::Failed ? S("Guardé lo que alcancé a grabar.") :
+            "Hay lugar para " + spell(recorder_.room)));
+        if (recorder_.waiting)
+            words.text("waiting","label",recorder_.waiting==1 ? S("1 grabación sin pasar") :
+                       std::to_string(recorder_.waiting) + " grabaciones sin pasar");
+        p.group("words",words);
+        if (fits) p.add("record","buttons",R"("items":[{"label":"Grabar","tone":"good"}])");
     } else if (builtin() == Guests && wifi_ == Wifi::Connected) {
         p.align = "center";
         p.text("title","label","Escaneá para conectarte");
@@ -344,6 +380,9 @@ void Ui::localChange(const char *key, int index, double value) {
         aimX_ = aimY_ = 0;
         attending_ = looking_ = false;
         express("playful");
+        return;
+    } else if (name=="record") {
+        if (onRecord) onRecord(!recorder_.on);
         return;
     } else if (name=="orbit") {
         if (index) orbit.resume(now_);
@@ -549,6 +588,7 @@ void Ui::wake() {
     if (showing(Over::Quick)) closePower();
     idle_ = now_;
     if (sleeping_) play(0);
+    if (recorder_.on && !(robot_ && robot_->reading())) showRecorder();
 #ifndef FREDO_FLOATING
     painted_ = {0,0,size,size};
 #endif
@@ -560,6 +600,47 @@ void Ui::openWifi() {
     open(menuCount()-appCount()+Settings);
     section_ = Section::Wifi;
     refreshLocal();
+}
+
+void Ui::setRecorder(const Recorder &now) {
+    if (now == recorder_) return;
+    const auto before = std::exchange(recorder_,now);
+    if (now.on && !before.on) recordingSince_ = now_, recorded_ = 0;
+    if (now.on != before.on || (now.on && now.room < lowRoom && before.room >= lowRoom)) use();
+    // While it goes on, only the minutes that are left change what it says.
+    const bool same = now.on && before.on && (now.room >= lowRoom || now.room/60 == before.room/60);
+    if (before.on && !now.on) {
+        // He says why it ended by himself, whatever was on the screen. Not over a question.
+        if (now.end != Recorder::End::Saved && !hot() && !(robot_ && robot_->reading())) showRecorder();
+        recordEnd_ = now.end;
+    }
+    if (!same && view_==&local_ && builtin()==Meeting) refresh_ = true;
+    settled_ = false;
+    dirty_ = true;
+}
+void Ui::showRecorder() {
+    use();
+    if (view_==&local_ && builtin()==Meeting) return;
+    open(menuCount()-appCount()+Meeting);
+}
+S Ui::recordedTime() const {
+    char time[16];
+    const int s = std::max(0,recorded_);
+    if (s < 3600) std::snprintf(time,sizeof time,"%02d:%02d",s/60,s%60);
+    else std::snprintf(time,sizeof time,"%d:%02d:%02d",s/3600,s/60%60,s%60);
+    return time;
+}
+void Ui::tickRecorder(uint32_t now) {
+    if (!recorder_.on) return;
+    const int seconds = int((now-recordingSince_)/1000);
+    if (seconds == recorded_) return;
+    recorded_ = seconds;
+    if (view_==&local_ && builtin()==Meeting) {
+        if (!refresh_ && !local_.setText("clock",recordedTime().c_str())) refresh_ = true;
+    } else {
+        settled_ = false;
+        dirty_ = true;
+    }
 }
 
 void Ui::showMaze() {
@@ -585,6 +666,7 @@ void Ui::nextPhase(bool reset) {
 }
 
 void Ui::tickLocal(uint32_t now) {
+    tickRecorder(now);
     // Fredo's own network lives only while its code is on the screen.
     if (wifi_==Wifi::Setup && !(view_==&local_ && builtin()==Settings && section_==Section::Wifi)) {
         wifi_ = Wifi::Off;
@@ -1551,6 +1633,15 @@ void Robot::decorate(Raster &r) {
         }
     }
     const bool playing=ui.playing() || ui.flying();
+    // A recording goes on under something else: its time, in red.
+    if (ui.recordingElsewhere() && !playing && !r.layout) {
+        const float in = smooth((ui.now_-ui.paged_)/195.f);
+        if (r.dry) r.box.add(int(150*k),int(362*k),int(254*k),int(386*k));
+        else if (in > .9f) {
+            r.circle(170,374,4,popCoral);
+            ui.write(r,ui.recordedTime().c_str(),208,374,0xfff3dd);
+        }
+    }
     if (listening() && !playing) for (int side:{-1,1}) for(int j=0;j<3;j++) {
         float x=cx+side*((top?30:left?19:163)+j*(left?3:5));
         if (frame) x=cx+side*((top||left?38:49)+j*4);

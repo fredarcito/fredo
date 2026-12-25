@@ -89,6 +89,8 @@ El panel "Ver más" (`View::expand`) lo usan el buzón, el anillo, la lista y el
   - Espacio: quedarían unos 18 MB libres en la flash (estimado, ver `docs/firmware-reuse.md`), unas 2,5 horas a 16 kbps (~3,5 h a 12 kbps, ~1,7 h a 24 kbps).
   - La flash es una espera, no un archivo: al terminar, el robot sube la grabación al hub y la borra.
   - Codificar ocupa casi un cuarto de un núcleo (Muse midió 4,7 ms por cada 20 ms en esta placa): medirlo junto al audio y la cara.
+  - Hecho: grabar en la placa (`firmware/board/main/recorder.cpp`), con el disco compartido y la batería anotada cada 5 minutos junto a cada grabación.
+  - Falta medir con la batería cuánto dura grabando, y si se entiende a alguien a 2 metros.
 - Hablarle a Fredo: con el botón grande apretado, y la respuesta en su pantalla ✓. También contesta con voz, si la persona quiere, y muestra qué está haciendo mientras tarda ✓. Falta: publicar las voces para descargar, prender y apagar la voz desde el robot, la palabra de activación y levantarlo para hablar.
 - Notas y recordatorios por voz. Hecho: el hub los entiende, los guarda y avisa por el buzón (`npm run demo:notes`); la placa guarda los próximos y suena sola, como una alarma. La app Notas del menú las muestra y las borra. Falta: una copia en Recordatorios de Apple; que se repitan.
 - ORBIT, un juego que se maneja inclinando la placa (`npm run demo:orbit`). Hecho: el juego, las pantallas, el récord y el control, ajustado en la placa. Va a 59 cuadros por segundo en la partida y a 31 en el inicio.
@@ -171,6 +173,16 @@ Solo si hace falta que Fredo funcione sin compu ni teléfono cerca.
 1. Hub en la nube con el mismo contrato, y la placa se conecta a un hub remoto, no solo a uno de la red local.
 2. MCP remoto, para que Fredo aparezca como conector en ChatGPT y Claude.ai.
 3. Integraciones con inicio de sesión (Google Calendar primero). Gmail pide una auditoría de seguridad anual paga: dejarla para después.
+
+### Servidor (futuro, sin empezar)
+Instalar el hub en un servidor para que Fredo esté siempre disponible, sin la Mac. El hub ya es Node y la placa ya se conecta desde otra red. Falta resolver:
+- **Seguridad:** notas, reuniones y cuentas quedarían siempre en internet. Se diseña primero.
+- **Quién contesta:** el agente se instala ahí, con su propia cuenta.
+- **Voz a texto:** hoy usa la de Apple, que solo existe en la Mac.
+- **Llamada al teléfono:** `pjsua` preparado para el servidor.
+- **Permisos de los agentes de la Mac:** la Mac tendría que mandárselos al servidor.
+
+Mientras tanto, lo nuevo del hub no se ata a la Mac cuando se pueda.
 
 ### Preguntas abiertas
 - **Que Fredo le pregunte a la IA por voz sin la Mac.** Con la Mac prendida ya funciona, con la sesión que la persona tiene en Claude Code, Codex o Hermes. Las suscripciones (ChatGPT Plus, Claude Pro) en general no se pueden usar desde un aparato de terceros sin una clave de API. Investigar qué proveedores dejan iniciar sesión con la suscripción, y si las acciones de Atajos y Siri de ChatGPT y Claude (o los intents de Android) se pueden llamar desde otra app en segundo plano. Hasta resolverlo, Fredo recibe y responde lo que la IA le manda, y la conversación sigue en la app de la IA.

@@ -77,7 +77,7 @@ class Ui {
     void attend();
     // The host plays them. Life at rest and reminders stay silent.
     void (*onSound)(Sound sound) = nullptr;
-    void sound(Sound s) { if (onSound && soundOn) onSound(s); }
+    void sound(Sound s) { if (onSound && soundOn && !recorder_.on) onSound(s); }
     bool attending() const { return attending_; }
     // Badge ripple around a dot of `radius`: false when it is not running.
     bool ripple(float radius, float &out, float &opacity) const;
@@ -140,6 +140,22 @@ class Ui {
     // While the screen is off the host calls tick() instead of update(), then wake().
     void tick(uint32_t now) { now_ = now; tickLocal(now); }
     void wake();
+    // The meeting recorder, only on the board. The host records, keeps the files and says how
+    // it goes; onRecord asks it to start or to end. Meanwhile the screen goes off after a few
+    // seconds and nothing sounds, but a question or a reminder still shows.
+    struct Recorder {
+        enum class End { None, Saved, Full, Battery, Failed };
+        bool on = false;
+        int room = -1;   // seconds that still fit; -1: there is nowhere to keep them
+        int waiting = 0; // recordings that the computer does not have yet
+        End end = End::None; // why the last one ended
+        bool operator==(const Recorder &) const = default;
+    };
+    const Recorder &recorder() const { return recorder_; }
+    void setRecorder(const Recorder &now);
+    void showRecorder();
+    void (*onRecord)(bool on) = nullptr;
+    static constexpr int recordingNap = 5, questionNap = 30, leastRoom = 60, lowRoom = 600; // seconds
     bool plugged() const { return battery_.level < 0 || battery_.plugged; }
     bool counting() const { return timer_.running || pomodoro_.running; }
     // Fredo owns the screen, speaker and network (the board): Settings has a
@@ -183,13 +199,20 @@ class Ui {
     float scrollLimit() const;
     View *view_ = nullptr;
     View local_;
-    enum Builtin { Calendar, Clock, Timer, Settings, Pomodoro, Labyrinth, HotPotato, Spaceship, Guests };
+    enum Builtin { Calendar, Clock, Timer, Settings, Pomodoro, Labyrinth, HotPotato, Spaceship, Guests, Meeting };
     int builtin() const { return selected_ - (menuCount() - appCount()); }
     bool playing() const { return screen_ == Screen::App && !view_ && builtin() == Labyrinth && maze.running(); }
     bool inOrbit() const { return screen_ == Screen::App && !view_ && builtin() == Spaceship; }
     void fly(uint32_t now);
     void pauseOrbit();
     void paintOrbit(Raster &r, float shown);
+    Recorder recorder_;
+    Recorder::End recordEnd_ = Recorder::End::None; // told once, until the app is opened again
+    uint32_t recordingSince_ = 0;
+    int recorded_ = -1; // seconds of it that the screen shows
+    void tickRecorder(uint32_t now);
+    std::string recordedTime() const;
+    bool recordingElsewhere() const { return recorder_.on && !(view_ == &local_ && builtin() == Meeting); }
     void showMaze();
     void showPotato();
     void warm(uint32_t now);
