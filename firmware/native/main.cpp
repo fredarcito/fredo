@@ -778,6 +778,42 @@ template <class Snapshot> static void testPotato(Snapshot snapshot) {
     ui.onSound = nullptr;
     ui.device = false;
 }
+// A card with a button of its own: a meeting that can be summarized.
+template <class Snapshot> static void testCard(Snapshot snapshot) {
+    using namespace fredo;
+    static std::vector<std::string> sent;
+    sent.clear();
+    Robot robot(ui, [](const std::string &message) { sent.push_back(message); });
+    auto run = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot.update(ticks);
+            render(ticks + 17);
+        }
+    };
+    const auto card = [&](const char *title, const char *text, const char *action) {
+        robot.handle(std::string(R"({"type":"inbox","items":[{"id":"meeting-1","kind":"show","source":"Fredo","title":")") + title + R"(","subtitle":")" + text + "\"" + action + "}]}", ticks);
+    };
+    const auto tap = [&](int x, int y) {
+        ui.pointerDown(int(x * k), int(y * k));
+        ui.pointerUp(int(x * k), int(y * k));
+        run(700);
+    };
+    card("Reunión lista", "10 min. «Resumir» le pasa el texto a quien te contesta. La transcripción está en ~/.fredo/meetings", R"(,"action":"Resumir")");
+    run(700);
+    robot.mailbox();
+    run(700);
+    snapshot("card-action");
+    tap(275, 262);
+    check(sent == std::vector<std::string>{R"({"type":"answer","id":"meeting-1","approved":true})"}, "the card's own button");
+    card("Resumiendo…", "Tarda un momento. Te aviso acá.", "");
+    run(700);
+    snapshot("card-working");
+    card("Resumen", R"(El lanzamiento pasa al lunes porque falta el pago. Marta lo termina mañana.\n\nDecisiones:\n- El lanzamiento pasa al lunes\n\nPendientes:\n- Terminar el pago (sáb, 26 dic, 15:00))", "");
+    run(700);
+    snapshot("card-summary");
+    robot.handle(R"({"type":"inbox","items":[]})", ticks);
+    run(700);
+}
 // The apps that live on the board: what they show without the computer, and what they ask for.
 template <class Snapshot> static void testApps(Snapshot snapshot) {
     using namespace fredo;
@@ -2275,6 +2311,7 @@ static void test(bool capture, bool review, bool motion) {
     testMaze(shot);
     testRecorder(shot);
     testApps(shot);
+    testCard(shot);
     testPotato(shot);
     testOrbit(shot);
     testAlarm(shot);

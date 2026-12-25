@@ -1,7 +1,9 @@
 // EXPERIMENTAL. Meetings that a board recorded. It keeps each one until this computer has all
 // of it: the sound comes in pieces, in order, and goes on where it was if the link breaks.
 // Then the Mac turns it into text, without internet, and a card says that it is ready.
-//   ~/.fredo/meetings/2026-12-25 10.30 a1b2c3d4/  audio.ogg, transcript.txt, battery.txt
+// Only if the person taps "Resumir", its text goes to whoever answers them (summary.ts), and
+// each thing to do that has a day comes back as a card: it is a reminder if they say so.
+//   ~/.fredo/meetings/2026-12-25 10.30 a1b2c3d4/  audio.ogg, transcript.txt, battery.txt, summary.txt
 
 import { spawn } from 'node:child_process';
 import {
@@ -12,6 +14,9 @@ import { join } from 'node:path';
 import type { RobotCommand, RobotEvent } from '@fredo/protocol';
 import type { Inbox } from './inbox.ts';
 import { ogg, seconds } from './ogg.ts';
+import { date, hour, type Memo, moment } from './notes.ts';
+import { HasTools } from './programs.ts';
+import { Summary, asText, read as readSummary, request } from './summary.ts';
 import { CODES, Deaf, learn, program } from './talk.ts';
 
 type Offer = Extract<RobotEvent, { type: 'recording' }>;
@@ -19,9 +24,13 @@ type Piece = Extract<RobotEvent, { type: 'piece' }>;
 type Told = Omit<Extract<RobotCommand, { type: 'recording' }>, 'id'>;
 
 /** While it comes; then until its text is ready: Opus packets, each after its length in two bytes. */
-const PART = 'audio.part', RAW = 'audio.packets', AUDIO = 'audio.ogg', TEXT = 'transcript.txt', BATTERY = 'battery.txt';
+const PART = 'audio.part', RAW = 'audio.packets', AUDIO = 'audio.ogg', TEXT = 'transcript.txt', BATTERY = 'battery.txt',
+  SUMMARY = 'summary.txt', DATA = 'summary.json';
+const SUMMING = 'Resumiendo…';
 /** A board asks again for the language's model, or for a Mac that can: not more often than this. */
 const AGAIN_MS = 10 * 60_000;
+/** What a card shows of a summary; all of it is in its file. */
+const MOST = 1500;
 
 const two = (n: number) => String(n).padStart(2, '0');
 const size = (file: string) => { try { return statSync(file).size; } catch { return 0; } };
@@ -49,6 +58,8 @@ export function transcribe(file: string): Promise<string> {
 export interface MeetingsOptions {
   dir: string;
   transcribe?: (file: string) => Promise<string>;
+  /** Keeps a reminder. False: it could not. */
+  remind?: (memo: Memo) => boolean;
 }
 
 export class Meetings {
@@ -59,10 +70,15 @@ export class Meetings {
   private queue: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
+  /** Asks whoever answers the person. Undefined: nobody does. */
+  summarize: ((prompt: string) => Promise<string>) | undefined;
 
   constructor(inbox: Inbox, opts: MeetingsOptions) {
     this.inbox = inbox;
     this.opts = opts;
+    inbox.acted = id => this.act(id);
+    // The hub closed before the summary came.
+    for (const { id, title } of inbox.list()) if (id.startsWith('meeting-') && title === SUMMING) this.failed(id);
     this.catchUp();
   }
 
@@ -113,10 +129,11 @@ export class Meetings {
       const text = await (this.opts.transcribe ?? transcribe)(raw);
       writeFileSync(join(folder, TEXT), `${text}\n`, { mode: 0o600 });
       rmSync(raw); // the other one has the same sound
+      const asks = text && this.summarize;
       this.inbox.addCard({
         source: 'Fredo', title: 'Reunión lista',
-        subtitle: `${long}. ${text ? 'La transcripción está' : 'No escuché palabras. El audio está'} en ${folder.replace(process.env.HOME ?? '\0', '~')}`,
-      });
+        subtitle: `${long}. ${asks ? '«Resumir» le pasa el texto a quien te contesta. ' : ''}${text ? 'La transcripción está' : 'No escuché palabras. El audio está'} en ${folder.replace(process.env.HOME ?? '\0', '~')}`,
+      }, { id: `meeting-${folder.slice(-8)}`, ...(asks && { action: 'Resumir' }) });
     } catch (err) {
       if (this.closed) return;
       console.error('meetings:', (err as Error).message); // the sound is safe: only its text waits
@@ -124,6 +141,48 @@ export class Meetings {
       this.timer = setTimeout(() => this.catchUp(), AGAIN_MS);
       this.timer.unref();
     }
+  }
+
+  /** They tapped the button of one of these cards. */
+  private act(id: string): void {
+    const [, kind, meeting, n] = /^(meeting|task)-([0-9a-f]{8})(?:-(\d))?$/.exec(id) ?? [];
+    const folder = meeting && this.folders().find(each => each.endsWith(` ${meeting}`));
+    if (!folder) return void this.inbox.dismiss(id); // they deleted that meeting
+    if (kind === 'meeting') return void this.sum(id, folder);
+    try {
+      const task = Summary.parse(JSON.parse(readFileSync(join(folder, DATA), 'utf8'))).tasks[Number(n)];
+      if (task?.when && this.opts.remind?.({ do: 'remind', text: task.text, when: task.when })) return void this.inbox.dismiss(id);
+    } catch (err) {
+      console.error('meetings:', (err as Error).message);
+    }
+    this.inbox.addCard({ source: 'Fredo', title: 'No pude guardarlo', subtitle: 'Puede que esa hora ya haya pasado.' }, { id });
+  }
+
+  private async sum(id: string, folder: string): Promise<void> {
+    this.inbox.addCard({ source: 'Fredo', title: SUMMING, subtitle: 'Tarda un momento. Te aviso acá.' }, { id });
+    try {
+      if (!this.summarize) throw new Error('nobody answers');
+      const made = readSummary(await this.summarize(request(readFileSync(join(folder, TEXT), 'utf8'), folder.split('/').pop()!.slice(0, 16))));
+      if (this.closed) return;
+      const text = asText(made);
+      writeFileSync(join(folder, DATA), `${JSON.stringify(made, null, 2)}\n`, { mode: 0o600 });
+      writeFileSync(join(folder, SUMMARY), `${text}\n`, { mode: 0o600 });
+      made.tasks.forEach(({ text, when }, n) => {
+        const due = when && moment(when);
+        if (!due || due.getTime() <= Date.now()) return;
+        const at = due.toISOString();
+        this.inbox.addCard({ source: 'Fredo', title: '¿Te lo recuerdo?', subtitle: `${date(at, 'es')}, ${hour(at)}: ${text}` }, { id: `task-${id.slice(-8)}-${n}`, action: 'Recordar' });
+      });
+      // The last one is the first that they see.
+      this.inbox.addCard({ source: 'Fredo', title: 'Resumen', subtitle: text.length > MOST ? `${text.slice(0, MOST)}…` : text }, { id });
+    } catch (err) {
+      if (this.closed) return;
+      console.error('meetings:', (err as Error).message);
+      this.failed(id, err instanceof HasTools ? 'Hermes no puede hacerlo sin sus herramientas. Elegí a Claude Code o a Codex y probá de nuevo.' : undefined);
+    }
+  }
+  private failed(id: string, why = 'La transcripción sigue guardada. Revisá quién te contesta y probá de nuevo.'): void {
+    this.inbox.addCard({ source: 'Fredo', title: 'No pude resumirla', subtitle: why }, { id, action: 'Resumir' });
   }
 
   /** The ones that wait for their text, perhaps since the last time. */

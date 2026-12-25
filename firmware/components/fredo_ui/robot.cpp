@@ -1173,6 +1173,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
             bool ask = str(v,"kind") == "ask";
             next.push_back({str(v,"id"),str(v,"source"),str(v,"title"),str(v,ask?"detail":"subtitle"),
                             str(v,"label"),ask,field(v,"priority").IsTrue(),{}});
+            if (!ask) next.back().action = str(v,"action");
             auto &options = field(v,"options");
             if (ask && options.IsArray())
                 for (auto &o : options.GetArray())
@@ -1546,6 +1547,8 @@ void Robot::showMail() {
         p.group("answers",rows);
     } else if (item.ask)
         p.add("answer","buttons",R"("items":[{"label":"Rechazar","tone":"neutral"},{"label":"Aprobar","tone":"info","solid":true}])");
+    else if (!item.action.empty())
+        p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"neutral"},{"label":)"+quote(first(item.action,16))+R"(,"tone":"info","solid":true}])");
     else
         p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"info"}])");
     if (!item.source.empty() && !reminder(item.id))
@@ -1616,6 +1619,10 @@ void Robot::changed(const char *key, int index) {
         waiting = true;
         if (index) ui.sound(Sound::Approve);
         send("{\"type\":\"answer\",\"id\":"+quote(item.id)+",\"approved\":"+(index?"true}":"false}"));
+    } else if (name=="dismiss" && !item.ask && index==1 && !item.action.empty()) {
+        waiting = true;
+        ui.sound(Sound::Approve);
+        send("{\"type\":\"answer\",\"id\":"+quote(item.id)+",\"approved\":true}");
     } else if (name=="dismiss" && !item.ask) {
         waiting = true;
         send("{\"type\":\"dismiss\",\"id\":"+quote(item.id)+"}");

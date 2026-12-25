@@ -1048,6 +1048,9 @@
                   "subtitle": {
                     "type": "string"
                   },
+                  "action": {
+                    "type": "string"
+                  },
                   "label": {
                     "type": "string"
                   },

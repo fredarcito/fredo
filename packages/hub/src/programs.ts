@@ -147,16 +147,40 @@ export const models = async (agent: Agent, profile?: string): Promise<Models> =>
 // ── Asking ────────────────────────────────────────────────────────────────────
 
 /** Without the person's settings, so also without their model and effort: they have to come along. */
-export async function codex(question: string, model?: string, effort?: string, { signal }: Along = {}): Promise<Answer> {
+export const codex = async (question: string, model?: string, effort?: string, { signal }: Along = {}): Promise<Answer> => ({
+  text: await codexRun(answerRule + '\nNo tools are available. Do not claim access to private data. You do not remember earlier questions: if a reminder lacks its time, ask them to say all of it again.\nQuestion: ' + question, model, effort, signal),
+});
+
+async function codexRun(prompt: string, model?: string, effort?: string, signal?: AbortSignal, more: string[] = []): Promise<string> {
   const cwd = await mkdtemp(join(tmpdir(), 'fredo-chat-'));
   try {
     const args = ['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
       '--sandbox', 'read-only', '-c', 'features.shell_tool=false', ...(model ? ['--model', model] : []),
-      ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), '-'];
-    return { text: await run('codex', args, cwd, answerRule + '\nNo tools are available. Do not claim access to private data. You do not remember earlier questions: if a reminder lacks its time, ask them to say all of it again.\nQuestion: ' + question, ANSWER_MS, signal) };
+      ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), ...more, '-'];
+    return await run('codex', args, cwd, prompt, ANSWER_MS, signal);
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
+}
+
+/** What a program printed, a JSON object on each line: its last result. */
+const resultOf = (printed: string) => printed.split('\n').map(line => { try { return JSON.parse(line); } catch { return null; } })
+  .findLast(line => line?.type === 'result');
+
+/** It cannot go without tools, so it does not get what others said. */
+export class HasTools extends Error {}
+
+/**
+ * One task outside of any conversation, for text that others said or wrote: it gets no tools,
+ * so nothing in that text can become an action, and it leaves no session behind.
+ */
+export async function alone({ agent, model, profile }: { agent: Agent; model?: string | undefined; profile?: string | undefined }, prompt: string, effort?: string): Promise<string> {
+  if (agent === 'codex') return codexRun(prompt, model, effort, undefined, ['-c', 'web_search="disabled"']);
+  if (agent === 'hermes') throw new HasTools('hermes');
+  const own = model ?? await ownModel();
+  const result = resultOf(await run('claude', ['-p', ...BARE, ...(own === 'default' ? [] : ['--model', own])], tmpdir(), prompt, ANSWER_MS));
+  if (!result || result.is_error || typeof result.result !== 'string') throw Error(`claude: ${result?.result ?? 'no answer'}`);
+  return result.result;
 }
 
 const inProfile = (profile?: string) => (profile ? ['--profile', profile] : []);
@@ -188,8 +212,7 @@ export class Hermes {
       ...(session ? ['--resume', session] : ['--toolsets', 'web', ...(model ? ['--provider', provider!, '--model', name.join(':')] : [])])];
     const rule = session ? '[Fredo UI: only the JSON object, as before, in the language of this question.]' : answerRule;
     try {
-      const lines = (await this.run('hermes', args, homedir(), `${rule}\nQuestion: ${question}`, HERMES_MS, along.signal)).split('\n');
-      const result = lines.map(line => { try { return JSON.parse(line); } catch { return null; } }).findLast(line => line?.type === 'result');
+      const result = resultOf(await this.run('hermes', args, homedir(), `${rule}\nQuestion: ${question}`, HERMES_MS, along.signal));
       if (!result || result.exit_code) throw Error(`hermes: ${result?.error ?? 'no answer'}`);
       this.talks.set(key, { session: result.session_id, at: this.now() });
       return { text: result.text, session: result.session_id };

@@ -159,6 +159,7 @@ export function createApp(
   };
   const agent: Answers | undefined = newAssistant?.(() => void assistantsCommand(agent!).then(cmd => dispatcher.sync(cmd)));
   if (agent) app.route('/assistant', agent);
+  if (agent && meetings) meetings.summarize = agent.task;
   if (robotDir) {
     app.get('/robot', c => c.redirect('/robot/'));
     app.get('/robot/*', serveStatic({
@@ -475,7 +476,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const liveBuild = opts.live === true ? buildView : opts.live || undefined;
   const notes = new Notes(inbox, { ...(opts.notesFile !== undefined && { file: opts.notesFile }) });
   const voice = opts.voice && new Voice(opts.voice);
-  const meetings = opts.meetings && new Meetings(inbox, opts.meetings);
+  const meetings = opts.meetings && new Meetings(inbox, { remind: memo => notes.apply(memo, 'es').did === 'saved', ...opts.meetings });
   const watch = new Watch(inbox, { missed: () => notes.missed(), ...opts.watch, ...(voice && { voice }) });
   const phone: Phone = (text, lost) => watch.ring(text, () => void inbox.addCard({ source: 'Fredo', ...lost }));
   const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed, undefined, notes, phone) : opts.assistant || undefined;

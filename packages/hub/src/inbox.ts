@@ -73,12 +73,17 @@ export class Inbox {
     return this.list().length;
   }
 
-  /** A card. One with the same source and title replaces the older one. */
-  addCard(msg: Message<'show'>): InboxItem {
-    for (const old of this.items.values()) {
+  /** The person tapped a card's own button. The card stays until whoever put it there changes it. */
+  acted: (id: string) => void = () => {};
+
+  /** A card. One with the same source and title replaces the older one; one of the hub's, with an id, only itself. */
+  addCard(msg: Message<'show'>, own?: { id: string; action?: string }): InboxItem {
+    if (own) this.items.delete(own.id);
+    else for (const old of this.items.values()) {
       if (old.kind === 'show' && old.source === msg.source && old.title === msg.title) this.items.delete(old.id);
     }
-    const item = this.item('show', this.nextId('show'), msg.source, msg.title, {
+    const item = this.item('show', own?.id ?? this.nextId('show'), msg.source, msg.title, {
+      ...(own?.action !== undefined && { action: own.action }),
       ...(msg.subtitle !== undefined && { subtitle: msg.subtitle }),
     });
     this.items.set(item.id, item);
@@ -106,7 +111,13 @@ export class Inbox {
 
   /** The person answered a question on a robot; with options, `choice` is the tapped one's index. */
   answer(id: string, approved: boolean, choice?: number): boolean {
-    const options = this.items.get(id)?.options;
+    const item = this.items.get(id);
+    if (item?.kind === 'show') {
+      if (!approved || !item.action) return false;
+      this.acted(id);
+      return true;
+    }
+    const options = item?.options;
     if (options && (choice === undefined || !options[choice])) return false; // options need a choice
     const picked = options && choice !== undefined ? options[choice] : undefined;
     return this.settle(id, { id, approved: picked !== undefined ? true : approved, ...(picked !== undefined && { choice: picked }) });
@@ -227,7 +238,7 @@ export class Inbox {
     try {
       mkdirSync(dirname(this.file), { recursive: true });
       const tmp = `${this.file}.${process.pid}.tmp`;
-      writeFileSync(tmp, `${JSON.stringify({ cards, priority: [...this.priority] }, null, 2)}\n`);
+      writeFileSync(tmp, `${JSON.stringify({ cards, priority: [...this.priority] }, null, 2)}\n`, { mode: 0o600 });
       renameSync(tmp, this.file);
     } catch (err) {
       console.warn(`[fredo] could not save the mailbox: ${err instanceof Error ? err.message : String(err)}`);

@@ -274,6 +274,8 @@ export const InboxItem = z.object({
   title: text,
   /** show */
   subtitle: z.string().optional(),
+  /** show: a second button, with this label. Only the hub's own cards have it; a tap comes back as an `answer`. */
+  action: z.string().optional(),
   /** ask */
   label: z.string().optional(),
   detail: z.string().optional(),

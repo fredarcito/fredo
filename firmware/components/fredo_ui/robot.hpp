@@ -74,7 +74,7 @@ class Robot {
     void hideForgotten(std::vector<Module> &all, bool synced);
     void keepFresh(uint32_t now);
     void showAge();
-    struct Item { S id, source, title, detail, label; bool ask, priority; std::vector<S> options; bool own = false; };
+    struct Item { S id, source, title, detail, label; bool ask, priority; std::vector<S> options; bool own = false; S action = {}; };
     // `due` in seconds since 1970. Quiet: it rang enough, and only waits in the mailbox.
     struct Reminder { S id, source, title; std::vector<S> options; int64_t due = 0; int rings = 0; bool quiet = false; };
     // Answered here, and the computer has not said that it knows. `due` 0: read.

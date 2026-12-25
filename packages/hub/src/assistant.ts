@@ -16,7 +16,7 @@ export { REPLY_KEY };
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { fredoHome } from './modules.ts';
-import { AGENTS, type Agent, ANSWER_MS, Hermes, type Models, PROFILE, type State, codex, detect, models, names, profiles } from './programs.ts';
+import { AGENTS, type Agent, ANSWER_MS, Hermes, type Models, PROFILE, type State, alone, codex, detect, models, names, profiles } from './programs.ts';
 import { forecast, geocode, notFound } from './weather.ts';
 import { clock, day, hour, type Memo, type Note, type Notes, rows as rowsOf, when } from './notes.ts';
 import type { Speech } from './voice.ts';
@@ -336,7 +336,15 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
       return notice(name, local('No respondió. Revisá tu sesión y su modelo.', 'No answer. Check your login and its model.', 'Não respondeu. Verifique a sessão e o modelo.'));
     } finally { busy = false; }
   }
-  return Object.assign(app, { answer, who, shown, change });
+  /** A task for whoever answers, with no tools and outside of their conversation. Throws if they cannot. */
+  async function task(prompt: string): Promise<string> {
+    const states = await look();
+    const { selected } = await list(states);
+    if (!selected || states[selected.agent] !== 'ready') throw Error('nobody is ready to answer');
+    const own = selected.agent === 'codex' && !selected.model ? await offer('codex').catch(() => undefined) : undefined;
+    return alone({ ...selected, model: selected.model ?? own?.current }, prompt, own?.effort);
+  }
+  return Object.assign(app, { answer, who, shown, change, task });
 }
 /** The routes under /assistant, and what the hub asks of it for the robots. */
 export type Answers = ReturnType<typeof assistant>;

@@ -58,7 +58,7 @@ export const REMINDER = 'reminder-';
 const words = (said: string) => said.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
 /** Local time as a date. Undefined if that day or hour does not exist. */
-function moment(when: string): Date | undefined {
+export function moment(when: string): Date | undefined {
   const [year, month, day, hour, minute, second = 0] = when.split(/\D/).map(Number) as [number, number, number, number, number, number?];
   const date = new Date(year, month - 1, day, hour, minute, second);
   return date.getMonth() === month - 1 && date.getDate() === day && hour < 24 && minute < 60 && second < 60 ? date : undefined;

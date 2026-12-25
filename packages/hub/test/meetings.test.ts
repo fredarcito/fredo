@@ -105,3 +105,54 @@ it('takes them from a robot over its link, never with a path for a name', async 
   await waitFor(() => received.some(m => m.type === 'inbox' && JSON.stringify(m).includes('Reunión lista')));
   expect(await readdir(dir)).toHaveLength(1);
 });
+
+const summary = {
+  summary: 'Hablaron del lanzamiento.', decisions: ['Sale el lunes'],
+  tasks: [{ text: 'Avisarle a Ana', when: '2099-01-05T15:00' }, { text: 'Revisar el texto' }, { text: 'Ya pasó', when: '2020-01-05T15:00' }, { text: 'Mal', when: 'mañana' }],
+};
+async function ready(answer: () => Promise<string>, remind = vi.fn(() => true)) {
+  const all = new Meetings(inbox, { ...options(), remind });
+  open.push(all);
+  const asked: string[] = [];
+  all.summarize = async prompt => { asked.push(prompt); return answer(); };
+  all.offer(offer);
+  all.piece(piece(0, sound.length));
+  await waitFor(() => inbox.list().length === 1);
+  return { asked, remind };
+}
+
+it('gives the text to the agent only if they ask, and proposes reminders', async () => {
+  const { asked, remind } = await ready(async () => `\`\`\`json\n${JSON.stringify(summary)}\n\`\`\``);
+  expect(inbox.list()[0]).toMatchObject({ id: 'meeting-a1b2c3d4', title: 'Reunión lista', action: 'Resumir' });
+  expect(asked).toEqual([]);
+  expect(inbox.answer('meeting-a1b2c3d4', false)).toBe(false);
+  expect(inbox.answer('meeting-a1b2c3d4', true)).toBe(true);
+  expect(inbox.list()).toMatchObject([{ title: 'Resumiendo…' }]);
+  expect(inbox.answer('meeting-a1b2c3d4', true)).toBe(false); // from another robot
+  await waitFor(() => inbox.list().length === 2);
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain('Hola a todos.');
+  const [first, task] = inbox.list();
+  expect(first).toMatchObject({ id: 'meeting-a1b2c3d4', title: 'Resumen' });
+  expect(first!.action).toBeUndefined();
+  expect(first!.subtitle).toContain('- Sale el lunes');
+  expect(await readFile(join(await only(), 'summary.txt'), 'utf8')).toContain('Avisarle a Ana');
+  // Only what has a time that is still to come, and nothing is saved by itself.
+  expect(task).toMatchObject({ title: '¿Te lo recuerdo?', action: 'Recordar' });
+  expect(task!.subtitle).toContain('15:00: Avisarle a Ana');
+  expect(remind).not.toHaveBeenCalled();
+  inbox.answer(task!.id, true);
+  expect(remind).toHaveBeenCalledWith({ do: 'remind', text: 'Avisarle a Ana', when: '2099-01-05T15:00' });
+  expect(inbox.list()).toHaveLength(1);
+});
+
+it('can try again when there is no summary, also after a restart', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await ready(async () => 'No puedo.');
+  inbox.answer('meeting-a1b2c3d4', true);
+  await waitFor(() => inbox.list()[0]!.title === 'No pude resumirla');
+  expect(inbox.list()[0]!.action).toBe('Resumir');
+  inbox.addCard({ source: 'Fredo', title: 'Resumiendo…' }, { id: 'meeting-a1b2c3d4' });
+  start();
+  expect(inbox.list()).toMatchObject([{ title: 'No pude resumirla', action: 'Resumir' }]);
+});
