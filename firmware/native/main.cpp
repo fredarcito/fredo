@@ -225,6 +225,8 @@ template <class Snapshot> static void testAlarm(Snapshot snapshot) {
     ui.napOnBattery = ui.napOnCable = 30;
     run(50000);
     check(!robot->ringing() && !robot->reading() && robot->unread() == 0, "after a minute it puts itself off");
+    check(!sent.empty() && sent.back().find(R"("missed":true)") != std::string::npos, "the computer hears that nobody came");
+    check(saved.find(R"("missed":true)") != std::string::npos, "also after a restart");
     takeHeard();
     for (int again = 2; again <= 3; ++again) {
         wallNow += 599;

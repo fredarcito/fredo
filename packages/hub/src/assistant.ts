@@ -21,6 +21,7 @@ import { forecast, geocode, notFound } from './weather.ts';
 import { clock, day, hour, type Memo, type Note, type Notes, rows as rowsOf, when } from './notes.ts';
 import type { Speech } from './voice.ts';
 import { type Along, type Answer, ClaudeSession } from './warm.ts';
+import type { Ringing } from './watch.ts';
 
 /** Someone who can answer: a program of this computer, and one of its models if the person chose it. */
 const Assistant = z.object({
@@ -145,11 +146,28 @@ function remember(notes: Notes, a: ReturnType<typeof decode>, asked: Local): Car
   return { ...shown, say: { text: say, lang: a.lang } };
 }
 
+/** Makes the person's phone ring. `lost`: later, if it did not get there. */
+export type Phone = (text: string, lost: { title: string; subtitle: string }) => Ringing;
+
+/** They cannot find their phone. What it shows is what happened, never the agent's words. */
+function ring(phone: Phone, lang: string, asked: Local): Card {
+  const local: Local = (es, en, pt) => lang === 'en' ? en : lang === 'pt' ? pt : lang === 'es' ? es : asked(es, en, pt);
+  const lost = local('No pude llamarte', 'I could not call you', 'Não consegui ligar');
+  const [heading, body] = {
+    calling: [local('Te estoy llamando', 'I am calling you', 'Estou ligando para você'), local('Suena hasta un minuto.', 'It rings for up to a minute.', 'Toca por até um minuto.')],
+    busy: [local('Ya te estoy llamando', 'I am already calling you', 'Já estou ligando'), local('Esperá a que termine esa llamada.', 'Wait until that call is over.', 'Espere essa ligação terminar.')],
+    unset: [lost, local('Poné tu Linphone en la app de la computadora, en General.', 'Set your Linphone in the app on your computer, under General.', 'Configure seu Linphone no app do computador, em Geral.')],
+    unable: [lost, local('A esta computadora le falta el programa para llamar.', 'This computer lacks the program that calls.', 'Falta neste computador o programa para ligar.')],
+  }[phone(local('Hola, soy Fredo. Acá está tu teléfono.', 'Hi, it is Fredo. Here is your phone.', 'Oi, é o Fredo. Seu telefone está aqui.'),
+    { title: lost, subtitle: local('No llegué a tu teléfono. Puede estar apagado o sin internet.', 'I did not reach your phone. It may be off or offline.', 'Não alcancei seu telefone. Pode estar desligado ou sem internet.') })] as [string, string];
+  return { ...notice(heading, body), say: { text: `${heading}. ${body}`, lang } };
+}
+
 /** How long what a program said about its models holds: the person may choose another there. */
 const OFFER_MS = 10 * 60_000;
 
 /** `changed`: the list, the choice or a model did, for the robots. */
-export function assistant(home = fredoHome(), probe = detect, given?: Ask, changed: () => void = () => {}, ofProgram = models, notes?: Notes) {
+export function assistant(home = fredoHome(), probe = detect, given?: Ask, changed: () => void = () => {}, ofProgram = models, notes?: Notes, phone?: Phone) {
   const app = new Hono();
   const file = join(home, 'agent.json');
   let busy = false;
@@ -292,6 +310,8 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
       const match = /^CLIMA\|([^|\n]{1,60})\|([A-Z]{2})$/iu.exec(raw);
       if (!raw) throw Error('empty');
       const a = decode(raw, fallback);
+      const rang = phone && a.call ? ring(phone, a.lang, local) : undefined;
+      if (rang && a.memo && !a.memo.length) return rang;
       if (notes && (!a.memo || a.memo.length)) return remember(notes, a, local);
       const city = match?.[1]?.trim() || a.city;
       const country = match?.[2]?.toUpperCase() || a.country;

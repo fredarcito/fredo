@@ -36,6 +36,8 @@ const Note = z.object({
   at: z.iso.datetime(),
   /** Only a reminder has it. */
   due: z.iso.datetime().optional(),
+  /** It rang on a board and nobody came: it waits for them since then, also until it rings again. */
+  missed: z.boolean().optional(),
   lang: z.string(),
 });
 export type Note = z.output<typeof Note>;
@@ -154,14 +156,19 @@ export class Notes {
     if (this.notes.some(note => note.id === id)) this.remove(id);
   }
 
-  /** Answered on a board: put off until `due`, in seconds, or read. */
-  settle(id: string, due: number | null): void {
+  /** In the mailbox or not, these still wait for the person. */
+  missed(): string[] {
+    return this.notes.filter(note => note.due && note.missed).map(note => REMINDER + note.id);
+  }
+
+  /** Answered on a board: put off until `due`, in seconds, or read. `missed`: nobody answered. */
+  settle(id: string, due: number | null, missed = false): void {
     const note = this.notes.find(one => one.due && REMINDER + one.id === id);
     if (!note) return;
     if (due === null) return this.remove(note.id);
     const later = new Date(due * 1000).toISOString();
     if (note.due === later) return;
-    this.save(this.notes.map(one => (one === note ? { ...one, due: later } : one)));
+    this.save(this.notes.map(one => (one === note ? { ...one, due: later, missed } : one)));
     this.inbox.cancel(id);
   }
 
@@ -178,7 +185,7 @@ export class Notes {
       if (choice === say.done) this.remove(id);
       else if (choice === say.later) {
         const due = new Date(this.now() + SNOOZE_MS).toISOString();
-        this.save(this.notes.map(note => (note.id === id ? { ...note, due } : note)));
+        this.save(this.notes.map(note => (note.id === id ? { ...note, due, missed: false } : note)));
       }
     } catch (err) {
       console.error('notes:', (err as Error).message);

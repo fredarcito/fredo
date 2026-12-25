@@ -154,3 +154,21 @@ it('reads a Linphone user or address, and nothing else', async () => {
   expect(sipAddress('sip:ana@example.org')).toBe('sip:ana@example.org');
   for (const bad of ['', '--log-file=x', 'ana bob', 'ana;x', 'a@b@c', 'ana@-x']) expect(sipAddress(bad)).toBeNull();
 });
+
+it('rings their phone when they ask, also with the waiting calls off, and tells if it did not get there', async () => {
+  let end!: (outcome: Outcome) => void;
+  const { fake } = await start(() => new Promise(resolve => { end = resolve; }), false);
+  const lost = vi.fn();
+  expect(hub.watch.ring('Hola', lost)).toBe('unset');
+  await post('/call/settings', { on: false, to: 'ana' }, 'k');
+  expect(hub.watch.ring('Hola', lost)).toBe('calling');
+  expect(hub.watch.ring('Hola', lost)).toBe('busy');
+  expect(fake).toHaveBeenCalledOnce();
+  expect(fake.mock.calls[0]!.slice(0, 2)).toEqual(['sip:ana@sip.linphone.org', 'Hola']);
+  end('rang');
+  await new Promise(r => setTimeout(r, 10));
+  expect(lost).not.toHaveBeenCalled();
+  expect(hub.watch.ring('Hola', lost)).toBe('calling');
+  end('unreached');
+  await waitFor(() => lost.mock.calls.length === 1);
+});

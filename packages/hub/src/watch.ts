@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { call, canCall, sipAddress } from './call.ts';
+import { call, canCall, type Outcome, sipAddress } from './call.ts';
 import type { Inbox } from './inbox.ts';
 import { REMINDER } from './notes.ts';
 import { keyCheck } from './person.ts';
@@ -34,10 +34,15 @@ export interface WatchOptions {
   callMs?: number;
   /** Fredo's own, for the call. */
   voice?: Voice;
+  /** Reminders that nobody came for and will ring again: they wait too (notes.ts). */
+  missed?: () => string[];
   /** For tests. */
   call?: typeof call;
   available?: () => boolean;
 }
+
+/** What came of asking for a call now. `unset`: nobody to call; `unable`: this computer cannot. */
+export type Ringing = 'calling' | 'busy' | 'unset' | 'unable';
 
 interface Command { source: string; ms: number; card?: string }
 
@@ -102,7 +107,7 @@ export class Watch {
     }
     const stuck = new Set([...this.commands.values()].map(c => c.card));
     const waiting = this.inbox.list().filter(i => i.kind === 'ask' || stuck.has(i.id));
-    const ids = new Set(waiting.map(i => i.id));
+    const ids = new Set([...waiting.map(i => i.id), ...(this.opts.missed?.() ?? [])]);
     for (const id of this.waits.keys()) if (!ids.has(id)) this.waits.delete(id);
     for (const id of ids) {
       const wait = this.waits.get(id);
@@ -121,20 +126,32 @@ export class Watch {
     // Only who waits: the call goes through Linphone's servers.
     const source = waiting[0]?.source ?? '';
     const who = /^claude/.test(source) ? 'Claude' : /^codex/.test(source) ? 'Codex' : /^hermes/.test(source) ? 'Hermes' : /^openclaw/.test(source) ? 'OpenClaw' : 'Un agente';
-    const text = waiting[0]?.id.startsWith(REMINDER) ? 'Tenés un recordatorio.' : `${who} te está esperando en la computadora.`;
+    const text = [...ids][0]!.startsWith(REMINDER) ? 'Tenés un recordatorio.' : `${who} te está esperando en la computadora.`;
     void this.dial(`Hola, soy Fredo. ${text}`, [...ids]);
   }
 
-  private async dial(text: string, ids: string[]): Promise<void> {
+  /** The person wants their phone to ring, to find it. It only ever calls theirs. `lost`: it did not get there. */
+  ring(text: string, lost: () => void): Ringing {
+    if (!sipAddress(this.settings.to)) return 'unset';
+    if (!(this.opts.available ?? canCall)()) return 'unable';
+    if (this.calling) return 'busy';
+    void this.dial(text, []).then(outcome => { if (outcome === 'unreached') lost(); });
+    return 'calling';
+  }
+
+  private async dial(text: string, ids: string[]): Promise<Outcome | undefined> {
     const to = sipAddress(this.settings.to);
     if (!to) return;
     const hangUp = new AbortController();
     this.calling = { hangUp, ids };
     try {
       const outcome = await (this.opts.call ?? call)(to, text, hangUp.signal, this.opts.voice);
-      if (outcome === 'unreached' && !hangUp.signal.aborted) this.again(ids);
+      if (hangUp.signal.aborted) return;
+      if (outcome === 'unreached') this.again(ids);
+      return outcome;
     } catch (err) {
       console.error(`Fredo could not call: ${err instanceof Error ? err.message : String(err)}`);
+      return 'unreached';
     } finally {
       this.calling = undefined;
     }

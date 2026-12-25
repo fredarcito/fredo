@@ -1091,7 +1091,7 @@ void Robot::remember(const S &text) {
     auto &items = field(d,"items"), &done = field(d,"done");
     if (!items.IsArray() || !done.IsArray()) return;
     for (auto &v : items.GetArray()) reminders.push_back(reminderFrom<Reminder>(v));
-    for (auto &v : done.GetArray()) settled.push_back({str(v,"id"),int64_t(number(v,"due"))});
+    for (auto &v : done.GetArray()) settled.push_back({str(v,"id"),int64_t(number(v,"due")),field(v,"missed").IsTrue()});
     kept = text;
 }
 void Robot::store() {
@@ -1104,23 +1104,23 @@ void Robot::store() {
     }
     text += R"(],"done":[)";
     for (auto &s : settled)
-        text += S(&s==&settled.front()?"":",")+"{\"id\":"+quote(s.id)+",\"due\":"+std::to_string(s.due)+"}";
+        text += S(&s==&settled.front()?"":",")+"{\"id\":"+quote(s.id)+",\"due\":"+std::to_string(s.due)+(s.missed?",\"missed\":true}":"}");
     text += "]}";
     if (text == kept) return;
     kept = text;
     if (keep) keep(kept);
 }
 void Robot::tell(const Settled &one) {
-    send("{\"type\":\"reminder\",\"id\":"+quote(one.id)+",\"due\":"+(one.due?std::to_string(one.due):S("null"))+"}");
+    send("{\"type\":\"reminder\",\"id\":"+quote(one.id)+",\"due\":"+(one.due?std::to_string(one.due):S("null"))+(one.missed?",\"missed\":true}":"}"));
 }
 // They answered it here. `due` 0: read. It leaves the screen now, with or without the computer.
-void Robot::settle(S id, int64_t due) {
+void Robot::settle(S id, int64_t due, bool missed) {
     if (ring==id) ring.clear();
     if (due) {
         if (auto *r = reminder(id)) r->due = due, r->quiet = false;
     } else eraseIf(reminders,[&](auto &r){ return r.id==id; });
     eraseIf(settled,[&](auto &s){ return s.id==id; });
-    settled.push_back({id,due});
+    settled.push_back({id,due,missed});
     store();
     eraseIf(inbox,[&](auto &item){ return item.id==id; });
     if (opened==id) {
@@ -1191,7 +1191,7 @@ void Robot::alarms(uint32_t now) {
     }
     if (now-ringSince >= ringMs) {
         auto *r = reminder(ring);
-        if (r->rings<mostRings && clock) settle(ring,clock+snoozeSeconds);
+        if (r->rings<mostRings && clock) settle(ring,clock+snoozeSeconds,true);
         else {
             r->quiet = true;
             ring.clear();

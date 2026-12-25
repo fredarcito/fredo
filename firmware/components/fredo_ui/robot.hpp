@@ -58,7 +58,8 @@ class Robot {
     // `due` in seconds since 1970. Quiet: it rang enough, and only waits in the mailbox.
     struct Reminder { S id, source, title; std::vector<S> options; int64_t due = 0; int rings = 0; bool quiet = false; };
     // Answered here, and the computer has not said that it knows. `due` 0: read.
-    struct Settled { S id; int64_t due; };
+    // Missed: nobody did, it only comes back later.
+    struct Settled { S id; int64_t due; bool missed = false; };
     std::vector<Reminder> reminders;
     std::vector<Settled> settled;
     S ring, before, kept; // the one that rings; the item it covered; the last text for keep()
@@ -67,7 +68,7 @@ class Robot {
     Reminder *reminder(const S &id);
     void store();
     void tell(const Settled &one);
-    void settle(S id, int64_t due);
+    void settle(S id, int64_t due, bool missed = false);
     void dropOwn();
     void alarms(uint32_t now);
     Ui &ui;

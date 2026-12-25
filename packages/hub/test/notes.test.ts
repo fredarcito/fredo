@@ -2,7 +2,7 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { assistant } from '../src/assistant.ts';
+import { assistant, type Phone } from '../src/assistant.ts';
 import { Inbox } from '../src/inbox.ts';
 import { clock, day, Notes, notesApp, REMINDER } from '../src/notes.ts';
 import { startHub } from '../src/server.ts';
@@ -252,4 +252,46 @@ it('gives the app, and lets delete, only to the robots of the person', async () 
   } finally {
     await hub.close();
   }
+});
+
+it('keeps waiting for the person while a reminder nobody came for is put off by itself', async () => {
+  const call = vi.fn(async (_to: string, _text: string) => 'answered' as const);
+  await writeFile(join(dir, 'call.json'), JSON.stringify({ on: true, to: 'ana', minutes: 10 }));
+  const notes = start();
+  const watch = new Watch(inbox, { file: join(dir, 'call.json'), call, missed: () => notes.missed() });
+  open.push(watch);
+  notes.apply({ do: 'remind', text: 'Regar', when: '2026-12-24T14:00' }, 'es');
+  notes.tick();
+  const { id } = notes.next()[0]!;
+  watch.tick(0);
+  watch.tick(60_000);
+  notes.settle(id, at('2026-12-24T14:11:00') / 1000, true);
+  expect(inbox.size).toBe(0);
+  watch.tick(8 * 60_000);
+  expect(call).not.toHaveBeenCalled();
+  watch.tick(60_000);
+  expect(call.mock.calls.map(c => c[1])).toEqual(['Hola, soy Fredo. Tenés un recordatorio.']);
+  // Put off by the person, it starts again.
+  await settled();
+  notes.settle(id, at('2026-12-24T14:30:00') / 1000);
+  expect(notes.missed()).toEqual([]);
+  watch.tick(60 * 60_000);
+  expect(call).toHaveBeenCalledOnce();
+});
+
+it('calls their phone when they ask, and shows what really happened', async () => {
+  const asked = async (phone: Phone, extra: object) => {
+    const app = assistant(dir, async a => (a === 'claude' ? 'ready' : 'missing'),
+      async () => ({ text: JSON.stringify({ lang: 'es', text: 'No tengo cómo llamar.', ...extra }) }), undefined, async () => ({ models: [] }), start(), phone);
+    return JSON.stringify(await app.answer('llamame, no encuentro el teléfono', true));
+  };
+  const phone = vi.fn<Phone>(() => 'calling');
+  const shown = await asked(phone, { call: true });
+  expect(shown).toContain('Te estoy llamando');
+  expect(shown).not.toContain('No tengo');
+  expect(phone.mock.calls[0]![0]).toBe('Hola, soy Fredo. Acá está tu teléfono.');
+  for (const why of ['busy', 'unset', 'unable'] as const) expect(await asked(() => why, { call: true })).not.toContain('Te estoy llamando');
+  await asked(phone, {});
+  await asked(phone, { call: 'sip:eve@example.org' });
+  expect(phone).toHaveBeenCalledOnce();
 });

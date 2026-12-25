@@ -368,8 +368,8 @@ export const TalkEvent = z.object({ type: z.literal('talk'), state: z.enum(['end
 /** EXPERIMENTAL. The person chose on the robot who answers what they say. */
 export const AssistantEvent = z.object({ type: z.literal('assistant'), id: text });
 
-/** EXPERIMENTAL. The person answered a reminder on a board, perhaps a while ago, without the computer: put off until `due` (seconds since 1970), or read (null). The board says it again until `reminders` agrees. */
-export const ReminderEvent = z.object({ type: z.literal('reminder'), id: text, due: z.number().int().positive().max(8.64e12).nullable() });
+/** EXPERIMENTAL. The person answered a reminder on a board, perhaps a while ago, without the computer: put off until `due` (seconds since 1970), or read (null). `missed`: nobody did, it rang long enough and comes back by itself. The board says it again until `reminders` agrees. */
+export const ReminderEvent = z.object({ type: z.literal('reminder'), id: text, due: z.number().int().positive().max(8.64e12).nullable(), missed: z.boolean().optional() });
 
 /** EXPERIMENTAL. The person deleted a note, or a reminder, in the notes app. */
 export const ForgetEvent = z.object({ type: z.literal('forget'), id: text });

@@ -10,7 +10,7 @@ import {
 } from '@fredo/protocol';
 import { Hono, type Context } from 'hono';
 import type { WSEvents } from 'hono/ws';
-import { type Answers, type Card, assistant } from './assistant.ts';
+import { type Answers, type Card, type Phone, assistant } from './assistant.ts';
 import { Talk, type Listener } from './talk.ts';
 import { Voice, type VoiceOptions } from './voice.ts';
 import { Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './dispatcher.ts';
@@ -369,7 +369,7 @@ export function createApp(
           inbox.answer(msg.id, msg.approved, msg.choice);
         } else if (link && msg.type === 'reminder') {
           try {
-            notes?.settle(msg.id, msg.due);
+            notes?.settle(msg.id, msg.due, msg.missed);
           } catch (err) {
             console.error('notes:', (err as Error).message); // the board says it again
           }
@@ -463,15 +463,16 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const host = opts.host ?? DEFAULT_HOST;
   const liveBuild = opts.live === true ? buildView : opts.live || undefined;
   const notes = new Notes(inbox, { ...(opts.notesFile !== undefined && { file: opts.notesFile }) });
-  const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed, undefined, notes) : opts.assistant || undefined;
   const voice = opts.voice && new Voice(opts.voice);
+  const watch = new Watch(inbox, { missed: () => notes.missed(), ...opts.watch, ...(voice && { voice }) });
+  const phone: Phone = (text, lost) => watch.ring(text, () => void inbox.addCard({ source: 'Fredo', ...lost }));
+  const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed, undefined, notes, phone) : opts.assistant || undefined;
   let relay: Relay | undefined;
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
     createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes);
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey));
   if (voice && opts.appKey) app.route('/', voice.routes(opts.appKey));
-  const watch = new Watch(inbox, { ...opts.watch, ...(voice && { voice }) });
   app.route('/', watch.routes(opts.appKey));
   const lan = opts.lan && new Lan(() => robotSocket(), { ...opts.lan, changed: () => relay?.refresh() });
   if (lan && opts.relay && opts.appKey) {
