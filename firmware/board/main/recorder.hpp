@@ -11,6 +11,9 @@ void start();
 // The apps of the menu, as text: keeps them soon, and reads them back when he starts.
 void keepApps(const std::string &text);
 std::string apps();
+// From the link: the copy of what he knows of the person, to keep it or to give it. He does
+// not look inside: another computer gets it when it is paired (packages/hub/src/backup.ts).
+void carry(std::string &&message);
 fredo::Ui::Recorder state();
 // The person starts one, or ends it.
 void record(bool on);

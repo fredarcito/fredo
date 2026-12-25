@@ -32,7 +32,7 @@ export const Memo = z.discriminatedUnion('do', [
 ]);
 export type Memo = z.output<typeof Memo>;
 
-const Note = z.object({
+export const Note = z.object({
   id: z.string(),
   text: z.string(),
   at: z.iso.datetime(),
@@ -189,6 +189,14 @@ export class Notes {
       return c.json({ ok: true });
     });
     return app;
+  }
+
+  /** All of them at once: this computer and a board put theirs together. */
+  replace(next: Note[]): void {
+    const before = this.notes;
+    if (JSON.stringify(next) === JSON.stringify(this.list())) return;
+    this.save(next);
+    for (const old of before) if (old.due !== next.find(note => note.id === old.id)?.due) this.inbox.cancel(REMINDER + old.id);
   }
 
   /** In the mailbox or not, these still wait for the person. */

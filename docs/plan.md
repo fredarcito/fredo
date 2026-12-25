@@ -95,6 +95,9 @@ El panel "Ver más" (`View::expand`) lo usan el buzón, el anillo, la lista y el
   - Falta medir con la batería cuánto dura grabando, y si se entiende a alguien a 2 metros.
 - Hablarle a Fredo: con el botón grande apretado, y la respuesta en su pantalla ✓. También contesta con voz, si la persona quiere, y muestra qué está haciendo mientras tarda ✓. Falta: publicar las voces para descargar, prender y apagar la voz desde el robot, la palabra de activación y levantarlo para hablar.
 - Notas y recordatorios por voz. Hecho: el hub los entiende, los guarda y avisa por el buzón (`npm run demo:notes`); la placa guarda los próximos y suena sola, como una alarma. La app Notas del menú las muestra y las borra. Falta: una copia en Recordatorios de Apple; que se repitan.
+- Memoria (`packages/hub/src/memory.ts`). Hecho: aprende sola y la usa quien conteste; la placa lleva una copia, con las notas, y otra computadora la recibe al emparejarla (`backup.ts`).
+  - Falta la seguridad, dejada para después por decisión de la persona: la copia va **sin cifrar**, y quien tenga la placa en la mano puede leerla o emparejarla con su computadora (el código sale en la pantalla). Propuesto: que la Mac la cifre (AES-256-GCM, con `node:crypto`), con la llave en el iCloud Drive de la persona y un código de recuperación de respaldo, que se pueda mandar por email. La clave del chip (eFuse) no alcanza: es irreversible y otro programa cargado por cable podría usarla.
+  - Ideas: un botón Exportar en Memoria.
 - ORBIT, un juego que se maneja inclinando la placa (`npm run demo:orbit`). Hecho: el juego, las pantallas, el récord y el control, ajustado en la placa. Va a 59 cuadros por segundo en la partida y a 31 en el inicio.
 - Energía: detectar la base de carga, apagar la pantalla de noche y despertar al levantarlo. El botón chico ya lo apaga y lo prende, y la pantalla se duerme sin uso; falta medir cuánto gasta dormido y apagado.
 - Configurador de personaje y sitio web (Next.js).

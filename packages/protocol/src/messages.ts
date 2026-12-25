@@ -287,6 +287,8 @@ export const InboxItem = z.object({
 });
 export type InboxItem = z.output<typeof InboxItem>;
 
+/** Which copy it is. */
+const backupTag = z.string().regex(/^[0-9a-f]{16}$/);
 /** A recording's: when it began, and eight letters of its own. */
 const recordingName = z.string().regex(/^\d{1,12}-[0-9a-f]{8}$/);
 
@@ -334,13 +336,16 @@ export const RobotCommand = z.discriminatedUnion('type', [
     .object({ type: z.literal('recording'), ...envelope, name: recordingName, have: z.number().int().min(0), kept: z.boolean().optional() })
     .describe('EXPERIMENTAL. About a meeting that the board recorded: how many bytes of it this computer has, so what to send next. `kept`: all of it, safe on its disk, and the board may delete its own. Not a screen message.'),
   z
+    .object({ type: z.literal('backup'), ...envelope, give: z.literal(true).optional(), tag: backupTag.optional(), data: z.string().max(200_000).optional() })
+    .describe('EXPERIMENTAL. About the copy of the memory and the notes that the board carries. With `tag` and `data`: keep this one instead. With `give`: send it. In any case the board says which one it has. Not a screen message.'),
+  z
     .object({ type: z.literal('voice'), ...envelope, state: z.enum(['start', 'end']) })
     .describe('EXPERIMENTAL. Fredo reads an answer aloud: its sound comes in binary messages between start and end, each one an Opus packet. Only to the robot someone talked to. Not a screen message.'),
 ]);
 export type RobotCommand = z.output<typeof RobotCommand>;
 export type RobotCommandOf<T extends MessageType> = Extract<RobotCommand, { type: T }>;
-/** Commands that change the screen (everything but `voice`, `working`, `relay`, `reminders`, `recording` and the `modules`, `status`, `inbox` and `assistants` syncs). */
-export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' | 'voice' | 'working' | 'relay' | 'reminders' | 'recording' }>;
+/** Commands that change the screen (everything but `voice`, `working`, `relay`, `reminders`, `recording`, `backup` and the `modules`, `status`, `inbox` and `assistants` syncs). */
+export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' | 'voice' | 'working' | 'relay' | 'reminders' | 'recording' | 'backup' }>;
 
 // ── Robot → hub ───────────────────────────────────────────────────────────────
 
@@ -397,7 +402,11 @@ export const RestartedEvent = z.object({
   at: z.array(z.string().regex(/^[0-9a-f]{8}$/)).max(16),
 });
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent, RecordingEvent, PieceEvent, RestartedEvent]);
+/** EXPERIMENTAL. The copy that the board carries: its tag, empty if it has none, and the copy itself if this computer asked for it. */
+export const BackupEvent = z.object({ type: z.literal('backup'), tag: backupTag.or(z.literal('')), data: z.string().max(200_000).optional() });
+export type BackupEvent = z.output<typeof BackupEvent>;
+
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent, RecordingEvent, PieceEvent, RestartedEvent, BackupEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────

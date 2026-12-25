@@ -63,7 +63,7 @@ export async function connectFakeRobot(hub: Hub, name = 'test', key?: string): P
     else if (cmd.type === 'status') statuses.push(cmd.state);
     else if (cmd.type === 'inbox') inboxes.push(cmd.items);
     else if (cmd.type === 'assistants') assistants.push(cmd);
-    else if (cmd.type !== 'voice' && cmd.type !== 'working' && cmd.type !== 'relay' && cmd.type !== 'reminders' && cmd.type !== 'recording') received.push(cmd);
+    else if (cmd.type !== 'voice' && cmd.type !== 'working' && cmd.type !== 'relay' && cmd.type !== 'reminders' && cmd.type !== 'recording' && cmd.type !== 'backup') received.push(cmd);
     waiters.splice(0).forEach(w => w());
   });
   await new Promise(r => ws.addEventListener('open', r, { once: true }));

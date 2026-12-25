@@ -36,7 +36,7 @@ export const Learn = z.discriminatedUnion('do', [
 ]);
 export type Learn = z.output<typeof Learn>;
 
-const Item = z.object({
+export const Item = z.object({
   id, text: z.string(), at: z.iso.datetime(),
   /** A line of the diary has its day, in local time. A fact has none. */
   day: z.string().optional(),
@@ -102,6 +102,10 @@ export interface MemoryOptions {
 export class Memory {
   /** Asks the one who answers, outside of the conversation. */
   think: ((prompt: string) => Promise<string>) | undefined;
+  /** It changed: for the copy on the board. */
+  changed: () => void = () => {};
+  /** When a board last had all of it (backup.ts). */
+  copied: () => string | null = () => null;
   private saved: Saved = { on: true, items: [], said: [] };
   private dropped: Item | undefined;
   private thinking = false;
@@ -264,7 +268,7 @@ export class Memory {
     const app = new Hono(), allowed = keyCheck(key);
     app.use('/memory/*', async (c, next) => (allowed(c.req.header('authorization')) ? next() : c.json({ error: 'forbidden' }, 403)));
     app.get('/memory', c => c.json({
-      on: this.on, waiting: this.saved.said.length > 0,
+      on: this.on, copied: this.copied(), waiting: this.saved.said.length > 0,
       facts: this.facts().map(({ id, text, at }) => ({ id, text, at })), diary: this.diary().map(({ id, text, day }) => ({ id, text, day })),
     }));
     app.post('/memory/:act{add|change|forget|restore|learn|clear}', async c => {
@@ -302,6 +306,12 @@ export class Memory {
     clearInterval(this.timer);
   }
 
+  /** All of it at once: this computer and a board put theirs together. */
+  replace(items: Item[], on: boolean): void {
+    this.changes++;
+    this.save({ ...this.saved, on, items: this.tidy(items), ...(!on && { said: [] }) });
+  }
+
   private at(): string { return new Date(this.now()).toISOString(); }
   private item(said: string): Item { return { id: randomBytes(3).toString('hex'), text: said, at: this.at() }; }
 
@@ -313,6 +323,8 @@ export class Memory {
       writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
       renameSync(tmp, this.file);
     }
+    const { on, items } = this.saved;
     this.saved = next;
+    if (on !== next.on || items !== next.items) this.changed();
   }
 }

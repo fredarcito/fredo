@@ -170,6 +170,11 @@ static void event(void *, esp_event_base_t, int32_t type, void *data) {
             message.clear();
             return;
         }
+        if (!message.rfind(R"({"type":"backup")", 0)) {
+            recorder::carry(std::move(message));
+            message.clear();
+            return;
+        }
         if (!message.rfind(R"({"type":"relay")", 0)) {
             remember(message);
             message.clear();

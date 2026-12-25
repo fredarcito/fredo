@@ -20,6 +20,7 @@ import { buildView, LiveModules, pendingView, type BuildView } from './live.ts';
 import { Meetings, type MeetingsOptions, transcribe } from './meetings.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
 import { keyCheck, person } from './person.ts';
+import { Backup, type Carrier } from './backup.ts';
 import { Memory, type MemoryOptions } from './memory.ts';
 import { Notes, notesApp } from './notes.ts';
 import { Scribe, type ScribeOptions } from './scribe.ts';
@@ -67,6 +68,8 @@ export interface HubOptions {
   assistant?: boolean | ((changed: () => void) => Answers);
   /** What Fredo remembers of the person (memory.ts). Default: nothing. */
   memory?: MemoryOptions;
+  /** What the boards have of it and of the notes (backup.ts). Default: in memory. */
+  backupFile?: string;
   /** Where notes and reminders are kept (notes.ts). Default: in memory. */
   notesFile?: string;
   /** Where the meetings that a board records go (EXPERIMENTAL). Default: it keeps them. */
@@ -134,6 +137,7 @@ export function createApp(
   notes?: Notes,
   meetings?: Meetings,
   memory?: Memory,
+  backup?: Backup,
 ) {
   const app = new Hono();
   const live = liveBuild &&
@@ -308,6 +312,7 @@ export function createApp(
     let link: RobotLink | null = null;
     let socket: { send(data: Uint8Array<ArrayBuffer>): void } | undefined;
     const voice = `talk:${++voices}`;
+    let carrier: Carrier | undefined;
     const talk = agent && answers ? new Talk({
       answer: (said, along) => agent.answer(said.slice(0, 1000), true, along),
       show: card => link?.send(answerCommand(card)),
@@ -370,6 +375,7 @@ export function createApp(
           if (notes && answers && msg.robot.kind === 'device') {
             boards.add(self);
             self.send(remindersCommand(notes));
+            backup?.join(carrier = self);
           }
           self.send(inboxCommand(inbox.list()));
           const url = msg.robot.kind === 'device' ? away?.() : undefined;
@@ -392,6 +398,12 @@ export function createApp(
             if (told) link.send({ ...told, id: `recording-${Date.now().toString(36)}` });
           } catch (err) {
             console.error('meetings:', (err as Error).message); // a full disk: the board keeps it and tries later
+          }
+        } else if (carrier && msg.type === 'backup') {
+          try {
+            backup?.told(carrier, msg);
+          } catch (err) {
+            console.error('backup:', (err as Error).message); // when it connects again
           }
         } else if (link && msg.type === 'restarted') {
           console.error(`the board started again: ${msg.why} after ${msg.after} s${msg.at.length ? `, at ${msg.at.join(' ')}` : ''}`);
@@ -429,6 +441,7 @@ export function createApp(
         dispatcher.removeRobot(link);
         robots.delete(link);
         boards.delete(link);
+        if (carrier) backup?.leave(carrier);
         own.delete(link);
         link = null;
       },
@@ -503,9 +516,19 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const watch = new Watch(inbox, { missed: () => notes.missed(), ...opts.watch, ...(voice && { voice }) });
   const phone: Phone = (text, lost) => watch.ring(text, () => void inbox.addCard({ source: 'Fredo', ...lost }));
   const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed, undefined, notes, phone, memory, opts.appKey ? keyCheck(opts.appKey) : undefined) : opts.assistant || undefined;
+  const backup = memory && new Backup(memory, notes, {
+    ...(opts.backupFile !== undefined && { file: opts.backupFile }),
+    restored: () => void inbox.addCard({ source: 'Fredo', title: 'Recuperé tu memoria', subtitle: 'Traje lo que sabía de vos y tus notas.' }),
+  });
   let relay: Relay | undefined;
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
-    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings, memory);
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings, memory, backup);
+  if (memory && backup) {
+    const before = notes.changed;
+    notes.changed = () => { before(); backup.touch(); };
+    memory.changed = () => backup.touch();
+    memory.copied = () => backup.at;
+  }
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey)).route('/', notes.routes(opts.appKey));
   if (memory && opts.appKey) app.route('/', memory.routes(opts.appKey));
@@ -565,6 +588,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
             watch.close();
             notes.close();
             memory?.close();
+            backup?.close();
             meetings?.close();
             scribe?.close();
             voice?.close();

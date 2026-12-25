@@ -27,10 +27,11 @@
 using fredo::Ui;
 using End = Ui::Recorder::End;
 static const char *TAG = "recorder";
-constexpr const char *disk = "/data", *folder = "/data/meetings", *appsFile = "/data/apps.json";
+constexpr const char *disk = "/data", *folder = "/data/meetings", *appsFile = "/data/apps.json",
+                      *copyFile = "/data/memory.txt";
 // 16 kbps in packets of 60 ms, each with its length in two bytes, and what the disk adds.
 constexpr size_t bytesPerSecond = 2050;
-constexpr size_t spare = 256 * 1024; // for everything else that lives there
+constexpr size_t spare = 512 * 1024; // for everything else that lives there
 constexpr int emptyBattery = 3;      // %
 constexpr int64_t second = 1000000;
 
@@ -42,6 +43,7 @@ static bool wanted, over, broken; // the person's wish; the microphone finished;
 static End why = End::Saved;
 static Ui::Battery charge;
 static std::string newApps; // not on the disk yet
+static std::string asked;   // the last thing the computer said about its copy
 static struct { std::string name; size_t have = 0; bool kept = false, news = false; } answer;
 
 // Only the microphone's task.
@@ -93,6 +95,24 @@ static size_t left() {
     return total > used + spare ? total - used - spare : 0;
 }
 
+// All of it or nothing: until it is complete, the one before stays.
+static bool replace(const char *path, const std::string &text) {
+    const std::string part = std::string(path) + ".new";
+    FILE *file = fopen(part.c_str(), "wb");
+    bool good = file && fwrite(text.data(), 1, text.size(), file) == text.size();
+    if (file) good = !fclose(file) && good;
+    return good && !rename(part.c_str(), path);
+}
+static std::string read(const char *path) {
+    std::string text;
+    if (FILE *file = fopen(path, "rb")) {
+        char piece[512];
+        while (const size_t got = fread(piece, 1, sizeof piece, file)) text.append(piece, got);
+        fclose(file);
+    }
+    return text;
+}
+
 static void saveApps() {
     std::string text;
     {
@@ -100,11 +120,41 @@ static void saveApps() {
         text.swap(newApps);
     }
     if (text.empty()) return;
-    const std::string part = std::string(appsFile) + ".new";
-    FILE *file = fopen(part.c_str(), "wb");
-    bool good = file && fwrite(text.data(), 1, text.size(), file) == text.size();
-    if (file) good = !fclose(file) && good;
-    if (!good || rename(part.c_str(), appsFile)) ESP_LOGW(TAG, "apps not saved");
+    if (!replace(appsFile, text)) ESP_LOGW(TAG, "apps not saved");
+}
+
+// Its tag in the first line, then the copy. It says which one it has, so the computer knows
+// if this one was kept.
+static void carryCopy() {
+    std::string message;
+    {
+        std::lock_guard guard(lock);
+        message.swap(asked);
+    }
+    if (message.empty()) return;
+    cJSON *json = cJSON_Parse(message.c_str());
+    std::string().swap(message);
+    const char *tag = cJSON_GetStringValue(cJSON_GetObjectItem(json, "tag"));
+    const char *data = cJSON_GetStringValue(cJSON_GetObjectItem(json, "data"));
+    const bool give = cJSON_IsTrue(cJSON_GetObjectItem(json, "give"));
+    if (tag && data) {
+        const bool good = replace(copyFile, std::string(tag) + '\n' + data);
+        ESP_LOGI(TAG, "copy %s: %u KB%s", tag, unsigned(std::strlen(data) / 1024), good ? "" : ", not saved");
+    }
+    cJSON_Delete(json);
+    const std::string kept = read(copyFile);
+    const size_t line = kept.find('\n');
+    const bool some = line != std::string::npos;
+    std::string reply = R"({"type":"backup","tag":")" + (some ? kept.substr(0, line) : "") + '"';
+    if (give && some) reply.append(R"(,"data":")").append(kept, line + 1).append("\"");
+    hub::send(reply + '}');
+}
+void recorder::carry(std::string &&message) {
+    {
+        std::lock_guard guard(lock);
+        asked = std::move(message);
+    }
+    wake();
 }
 void recorder::keepApps(const std::string &text) {
     {
@@ -114,13 +164,7 @@ void recorder::keepApps(const std::string &text) {
     wake();
 }
 std::string recorder::apps() {
-    std::string text;
-    if (FILE *file = fopen(appsFile, "rb")) {
-        char piece[512];
-        while (const size_t got = fread(piece, 1, sizeof piece, file)) text.append(piece, got);
-        fclose(file);
-    }
-    return text;
+    return read(appsFile);
 }
 
 // One recording, from the first packet to the last.
@@ -340,6 +384,7 @@ static void run(void *) {
     }
     for (int64_t next = 0;;) {
         saveApps();
+        carryCopy();
         bool go, waiting;
         {
             std::lock_guard guard(lock);

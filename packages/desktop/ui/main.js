@@ -454,14 +454,16 @@ setInterval(() => { if (s.tab === 'notes' && s.step === null && !document.hidden
 
 // ── What Fredo remembers ─────────────────────────────────────────────────────
 function remembering() {
-  const { on, facts, diary } = s.memory ?? { facts: [], diary: [] };
+  const { on, facts, diary, copied } = s.memory ?? { facts: [], diary: [] };
+  const at = copied && new Date(copied);
   const days = [...new Set(diary.map(line => line.day))];
   const drop = one => link(`drop ${one.id}`, 'Borrar', () => changeMemory('forget', { id: one.id }, { dropped: one, fixing: null }));
   return [
     h('h2', {}, 'Memoria'),
     h('p', { class: 'sub' }, 'Lo que Fredo sabe de vos por lo que le decís. Se guarda en esta Mac y acompaña tus preguntas, sin importar quién te conteste.'),
     s.memory && h('div', { class: 'rows' }, row('Aprender solo', 'Después de cada charla se queda con lo importante. Nunca guarda claves ni tarjetas.',
-      flip('learn', 'Aprender solo', on, () => changeMemory('learn', { on: !on })))),
+      flip('learn', 'Aprender solo', on, () => changeMemory('learn', { on: !on }))),
+      row('Copia en el robot', at ? `Al día. ${dayName(at)}, ${hourOf(at)}.` : 'Se guarda sola cuando el robot se conecta. Si cambiás de computadora, vuelve al emparejarlo.')),
     h('form', { class: 'new', onsubmit: addFact }, fields.fact, h('button', { class: 'btn main', type: 'submit', 'data-key': 'addFact' }, 'Agregar')),
     h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg || (!!s.dropped && ['Borrado. ', link('undo', 'Deshacer', () => changeMemory('restore', { id: s.dropped.id }))])),
     facts.length > 0 && h('section', {}, h('h4', {}, 'Lo que sabe de vos'), h('div', { class: 'rows' }, facts.map(one => s.fixing === one.id
