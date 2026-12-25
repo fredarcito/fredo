@@ -61,9 +61,9 @@ static void listen(void *) {
                     peak = std::max(peak, std::abs(sample));
                     power += float(sample) * sample;
                 }
-                // Recorded across a table, a quiet room is at -46 dB and a voice up to -28.
+                // Recorded one or two meters away, a quiet room is at -56 dB and a voice from -45 to -33.
                 const float level = 10 * std::log10(power / packet / (32768.f * 32768.f) + 1e-9f);
-                loud = std::clamp((level + 46) / 18, 0.f, 1.f);
+                loud = std::clamp((level + 54) / 20, 0.f, 1.f);
                 esp_audio_enc_in_frame_t from = {reinterpret_cast<uint8_t *>(samples), sizeof samples};
                 esp_audio_enc_out_frame_t to = {small, sizeof small, 0, 0};
                 if (esp_opus_enc_process(encoder, &from, &to) != ESP_AUDIO_ERR_OK) continue;
