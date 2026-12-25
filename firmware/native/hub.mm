@@ -13,6 +13,8 @@ void setKey(const std::string &key) {
     authorization = [@"Bearer " stringByAppendingString:@(key.c_str())];
 }
 
+const char *key() { return authorization.UTF8String; }
+
 void send(const std::string &json) {
     @autoreleasepool {
         NSURLSessionWebSocketTask *socket;

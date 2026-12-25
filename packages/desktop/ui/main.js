@@ -1,4 +1,4 @@
-// The window: Robot, Mascota, Agentes, Buzón, Reuniones, Notas and General, and the
+// The window: Robot, Mascota, Agentes, Buzón, Reuniones, Notas, Memoria and General, and the
 // first run, from design/fredo-app.html and design/reuniones-propuestas.html.
 
 import { EVERY_MS, btn, current, guard, h, invoke, item, now, redraw } from './shared.js';
@@ -10,9 +10,10 @@ const ICON = {
   inbox: '<path d="M4 13l2.5-7h11L20 13v5H4zM4 13h4.5l1.5 2.5h4l1.5-2.5H20"/>',
   recorded: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   notes: '<path d="M12 20h8M16.5 4a2.1 2.1 0 0 1 3 3L8 18.5l-4 1 1-4Z"/>',
+  memory: '<path d="M12 20s-7-4.4-7-9.6A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.4C19 15.6 12 20 12 20Z"/>',
   general: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 };
-const NAMES = { robot: 'Robot', pet: 'Mascota', agents: 'Agentes', inbox: 'Buzón', recorded: 'Reuniones', notes: 'Notas', general: 'General' };
+const NAMES = { robot: 'Robot', pet: 'Mascota', agents: 'Agentes', inbox: 'Buzón', recorded: 'Reuniones', notes: 'Notas', memory: 'Memoria', general: 'General' };
 /** The pet's own sizes (firmware/native/pet.mm): 80 there is 60 points. */
 const SIZES = [[80, 'Mini'], [100, 'Pequeño'], [120, 'Medio'], [140, 'Normal'], [160, 'Grande'], [180, 'Extra']];
 const FAILED = {
@@ -45,6 +46,8 @@ const s = {
   whole: new Set(),
   /** Notes and reminders; null until the hub tells. `dropped`: the last one deleted. */
   notes: null, remind: false, dropped: null,
+  /** What Fredo remembers of the person; null until the hub tells. `fixing`: the one they are correcting. */
+  memory: null, fixing: null,
   /** The meetings that a robot recorded, the one in sight, its part, and whether they are about to delete it. */
   recorded: null, asks: false, meeting: null, side: 'sum', sure: false,
 };
@@ -127,6 +130,7 @@ const TABS = {
   },
   recorded: () => meeting(),
   notes: () => noting(),
+  memory: () => remembering(),
   general: () => [
     h('h2', {}, 'General'),
     h('div', { class: 'rows' },
@@ -385,6 +389,8 @@ const fields = {
   what: field('what', { maxlength: 500, placeholder: 'Escribí una nota', 'aria-label': 'Nota nueva' }),
   date: field('date', { type: 'date', 'aria-label': 'Día' }),
   hour: field('hour', { type: 'time', 'aria-label': 'Hora', value: '09:00' }),
+  fact: field('fact', { maxlength: 200, placeholder: 'Contale algo de vos', 'aria-label': 'Algo para recordar' }),
+  fix: field('fix', { maxlength: 200, 'aria-label': 'Corregir', onkeydown: e => { if (e.key === 'Escape') set({ fixing: null }); } }),
 };
 const inDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
 const localDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -445,6 +451,60 @@ async function addNote(e) {
 }
 // One added by voice, or deleted on the robot.
 setInterval(() => { if (s.tab === 'notes' && s.step === null && !document.hidden) void notes(); }, 2000);
+
+// ── What Fredo remembers ─────────────────────────────────────────────────────
+function remembering() {
+  const { on, facts, diary } = s.memory ?? { facts: [], diary: [] };
+  const days = [...new Set(diary.map(line => line.day))];
+  const drop = one => link(`drop ${one.id}`, 'Borrar', () => changeMemory('forget', { id: one.id }, { dropped: one, fixing: null }));
+  return [
+    h('h2', {}, 'Memoria'),
+    h('p', { class: 'sub' }, 'Lo que Fredo sabe de vos por lo que le decís. Se guarda en esta Mac y acompaña tus preguntas, sin importar quién te conteste.'),
+    s.memory && h('div', { class: 'rows' }, row('Aprender solo', 'Después de cada charla se queda con lo importante. Nunca guarda claves ni tarjetas.',
+      flip('learn', 'Aprender solo', on, () => changeMemory('learn', { on: !on })))),
+    h('form', { class: 'new', onsubmit: addFact }, fields.fact, h('button', { class: 'btn main', type: 'submit', 'data-key': 'addFact' }, 'Agregar')),
+    h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg || (!!s.dropped && ['Borrado. ', link('undo', 'Deshacer', () => changeMemory('restore', { id: s.dropped.id }))])),
+    facts.length > 0 && h('section', {}, h('h4', {}, 'Lo que sabe de vos'), h('div', { class: 'rows' }, facts.map(one => s.fixing === one.id
+      ? h('form', { class: 'row memo', onsubmit: fixFact }, h('div', {}, fields.fix), h('button', { class: 'btn main', type: 'submit', 'data-key': 'saveFix' }, 'Guardar'))
+      : h('div', { class: 'row memo' }, h('div', { class: 'said' }, one.text),
+        link(`fix ${one.id}`, 'Corregir', () => { fields.fix.value = one.text; set({ fixing: one.id, msg: '', bad: false }); fields.fix.focus(); }), drop(one))))),
+    days.map(day => h('section', {}, h('h4', {}, dayName(new Date(`${day}T12:00`))), h('div', { class: 'rows' },
+      diary.filter(line => line.day === day).map(line => h('div', { class: 'row memo' }, h('div', { class: 'said' }, line.text), drop(line)))))),
+    s.memory && (facts.length || diary.length ? h('div', { class: 'actions' }, s.sure
+      ? [btn('wipe', 'Borrar todo', () => changeMemory('clear', {}, { sure: false, fixing: null })), link('keep', 'Cancelar', () => set({ sure: false }))]
+      : link('sure', 'Borrar toda la memoria', () => set({ sure: true, dropped: null, msg: '', bad: false })))
+      : h('p', { class: 'msg' }, 'Todavía no sabe nada. Hablale como siempre.')),
+  ];
+}
+async function memory() {
+  const memory = await invoke('memory').catch(() => s.memory);
+  if (JSON.stringify(memory) !== JSON.stringify(s.memory)) set({ memory });
+}
+async function changeMemory(act, body, then = {}) {
+  try {
+    await invoke('change_memory', { act, body });
+    set({ msg: '', bad: false, dropped: null, ...then });
+    return true;
+  } catch (err) {
+    set({ msg: { http_422: 'Parece una clave o un número de tarjeta: eso no lo guardo.', http_409: 'Eso ya no está.' }[err] ?? explain(err), bad: true });
+  } finally {
+    await memory();
+  }
+}
+async function addFact(e) {
+  e.preventDefault();
+  const text = fields.fact.value.trim();
+  if (text && !await changeMemory('add', { text })) return;
+  if (text) fields.fact.value = '';
+  fields.fact.focus();
+}
+async function fixFact(e) {
+  e.preventDefault();
+  const text = fields.fix.value.trim();
+  if (text) await changeMemory('change', { id: s.fixing, text }, { fixing: null });
+}
+// He learns while the window is open.
+setInterval(() => { if (s.tab === 'memory' && s.step === null && !document.hidden) void memory(); }, 2000);
 
 // ── The meetings that a robot recorded ───────────────────────────────────────
 const search = field('search', { placeholder: 'Buscar', 'aria-label': 'Buscar en las reuniones', oninput: () => { clearTimeout(search.soon); search.soon = setTimeout(recorded, 150); } });
@@ -786,11 +846,12 @@ function set(changes) {
 }
 function open(tab) {
   attempt++;
-  set({ tab, pairing: false, adding: null, busy: false, code: '', msg: '', bad: false, sent: false, dropped: null, sure: false });
+  set({ tab, pairing: false, adding: null, busy: false, code: '', msg: '', bad: false, sent: false, dropped: null, sure: false, fixing: null });
   document.getElementById('view').scrollTop = 0;
   if (tab === 'general') void prefs();
   if (tab === 'robot') void away();
   if (tab === 'notes') void notes();
+  if (tab === 'memory') void memory();
   if (tab === 'recorded') void Promise.all([recorded(), who()]);
   else silence();
   if (tab === 'agents') void Promise.all([agents(), who(), voice(), meetings()]);

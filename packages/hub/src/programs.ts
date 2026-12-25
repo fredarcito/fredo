@@ -172,13 +172,21 @@ export class HasTools extends Error {}
 
 /**
  * One task outside of any conversation, for text that others said or wrote: it gets no tools,
- * so nothing in that text can become an action, and it leaves no session behind.
+ * so nothing in that text can become an action, and it leaves no session behind. `own`: it is
+ * only what the person said, and Hermes, which cannot go without tools, may have it too.
  */
-export async function alone({ agent, model, profile }: { agent: Agent; model?: string | undefined; profile?: string | undefined }, prompt: string, effort?: string): Promise<string> {
+export async function alone({ agent, model, profile }: { agent: Agent; model?: string | undefined; profile?: string | undefined }, prompt: string, effort?: string, own = false): Promise<string> {
   if (agent === 'codex') return codexRun(prompt, model, effort, undefined, ['-c', 'web_search="disabled"']);
-  if (agent === 'hermes') throw new HasTools('hermes');
-  const own = model ?? await ownModel();
-  const result = resultOf(await run('claude', ['-p', ...BARE, ...(own === 'default' ? [] : ['--model', own])], tmpdir(), prompt, ANSWER_MS));
+  if (agent === 'hermes') {
+    if (!own) throw new HasTools('hermes');
+    const [provider, ...name] = (model ?? '').split(':');
+    const said = resultOf(await run('hermes', [...inProfile(profile), 'chat', '--query-file', '-', '--format', 'stream-json', '--source', 'tool',
+      '--toolsets', 'web', ...(model ? ['--provider', provider!, '--model', name.join(':')] : [])], tmpdir(), prompt, HERMES_MS));
+    if (!said || said.exit_code || typeof said.text !== 'string') throw Error(`hermes: ${said?.error ?? 'no answer'}`);
+    return said.text;
+  }
+  const chosen = model ?? await ownModel();
+  const result = resultOf(await run('claude', ['-p', ...BARE, ...(chosen === 'default' ? [] : ['--model', chosen])], tmpdir(), prompt, ANSWER_MS));
   if (!result || result.is_error || typeof result.result !== 'string') throw Error(`claude: ${result?.result ?? 'no answer'}`);
   return result.result;
 }

@@ -20,6 +20,7 @@ import { buildView, LiveModules, pendingView, type BuildView } from './live.ts';
 import { Meetings, type MeetingsOptions, transcribe } from './meetings.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
 import { keyCheck, person } from './person.ts';
+import { Memory, type MemoryOptions } from './memory.ts';
 import { Notes, notesApp } from './notes.ts';
 import { Scribe, type ScribeOptions } from './scribe.ts';
 import { Relay, type RelayOptions } from './relay.ts';
@@ -64,6 +65,8 @@ export interface HubOptions {
   watch?: WatchOptions;
   /** Answers what the person says or types, with the agents of this computer (true). Only on 127.0.0.1. Default: off. */
   assistant?: boolean | ((changed: () => void) => Answers);
+  /** What Fredo remembers of the person (memory.ts). Default: nothing. */
+  memory?: MemoryOptions;
   /** Where notes and reminders are kept (notes.ts). Default: in memory. */
   notesFile?: string;
   /** Where the meetings that a board records go (EXPERIMENTAL). Default: it keeps them. */
@@ -130,6 +133,7 @@ export function createApp(
   away?: () => string | null | undefined,
   notes?: Notes,
   meetings?: Meetings,
+  memory?: Memory,
 ) {
   const app = new Hono();
   const live = liveBuild &&
@@ -163,6 +167,7 @@ export function createApp(
   const agent: Answers | undefined = newAssistant?.(() => void assistantsCommand(agent!).then(cmd => dispatcher.sync(cmd)));
   if (agent) app.route('/assistant', agent);
   if (agent && meetings) meetings.summarize = agent.task;
+  if (agent && memory) memory.think = prompt => agent.task(prompt, true);
   if (robotDir) {
     app.get('/robot', c => c.redirect('/robot/'));
     app.get('/robot/*', serveStatic({
@@ -485,6 +490,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const host = opts.host ?? DEFAULT_HOST;
   const liveBuild = opts.live === true ? buildView : opts.live || undefined;
   const notes = new Notes(inbox, { ...(opts.notesFile !== undefined && { file: opts.notesFile }) });
+  const memory = opts.memory && new Memory(opts.memory);
   const voice = opts.voice && new Voice(opts.voice);
   const scribe = opts.scribe && new Scribe(opts.scribe);
   const write = async (raw: string, audio: string) => {
@@ -496,12 +502,13 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const meetings = opts.meetings && new Meetings(inbox, { remind: memo => notes.apply(memo, 'es').did === 'saved', transcribe: write, ...opts.meetings });
   const watch = new Watch(inbox, { missed: () => notes.missed(), ...opts.watch, ...(voice && { voice }) });
   const phone: Phone = (text, lost) => watch.ring(text, () => void inbox.addCard({ source: 'Fredo', ...lost }));
-  const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed, undefined, notes, phone) : opts.assistant || undefined;
+  const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed, undefined, notes, phone, memory, opts.appKey ? keyCheck(opts.appKey) : undefined) : opts.assistant || undefined;
   let relay: Relay | undefined;
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
-    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings);
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings, memory);
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey)).route('/', notes.routes(opts.appKey));
+  if (memory && opts.appKey) app.route('/', memory.routes(opts.appKey));
   if (voice && opts.appKey) app.route('/', voice.routes(opts.appKey));
   if (meetings && opts.appKey) app.route('/', meetings.routes(opts.appKey));
   if (scribe && opts.appKey) app.route('/', scribe.routes(opts.appKey));
@@ -557,6 +564,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
           new Promise<void>(done => {
             watch.close();
             notes.close();
+            memory?.close();
             meetings?.close();
             scribe?.close();
             voice?.close();

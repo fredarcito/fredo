@@ -18,9 +18,10 @@ import { z } from 'zod';
 import { fredoHome } from './modules.ts';
 import { AGENTS, type Agent, ANSWER_MS, Hermes, type Models, PROFILE, type State, alone, codex, detect, models, names, profiles } from './programs.ts';
 import { forecast, geocode, notFound } from './weather.ts';
+import type { Learn, Memory } from './memory.ts';
 import { clock, day, hour, type Memo, type Note, type Notes, rows as rowsOf, when } from './notes.ts';
 import type { Speech } from './voice.ts';
-import { type Along, type Answer, ClaudeSession } from './warm.ts';
+import { type Along, type Answer, ClaudeSession, IDLE_MS } from './warm.ts';
 import type { Ringing } from './watch.ts';
 
 /** Someone who can answer: a program of this computer, and one of its models if the person chose it. */
@@ -146,6 +147,34 @@ function remember(notes: Notes, a: ReturnType<typeof decode>, asked: Local): Car
   return { ...shown, say: { text: say, lang: a.lang } };
 }
 
+/** Carries out what they asked Fredo to know or forget, and shows what was really done. */
+function recall(memory: Memory, orders: Learn[] | undefined, said: string, lang: string, asked: Local): Card {
+  const local: Local = (es, en, pt) => lang === 'en' ? en : lang === 'pt' ? pt : lang === 'es' ? es : asked(es, en, pt);
+  const lost = local('No pude recordarlo', 'I could not remember it', 'Não consegui lembrar');
+  const did: { heading: string; body: string }[] = [];
+  let ok = !!orders;
+  for (const order of orders ?? []) {
+    try {
+      const got = memory.apply(order);
+      if (got === 'secret') did.push({ heading: local('Eso no lo guardo', 'I do not keep that', 'Isso eu não guardo'), body: local('Parece una clave o un número de tarjeta.', 'It looks like a password or a card number.', 'Parece uma senha ou um número de cartão.') });
+      else if (!got) did.push({ heading: local('No lo encontré', 'I did not find it', 'Não encontrei'), body: local('Mirá en Memoria, en la app de la Mac.', 'Look in Memory, in the Mac app.', 'Veja em Memória, no app do Mac.') });
+      else {
+        did.push({ heading: order.do === 'forget' ? local('Ya lo olvidé', 'Forgotten', 'Já esqueci') : local('Lo voy a recordar', 'I will remember', 'Vou lembrar'), body: got.text });
+        continue;
+      }
+    } catch (err) {
+      console.error('memory:', (err as Error).message);
+      did.push({ heading: lost, body: 'text' in order ? order.text : '' });
+    }
+    ok = false;
+  }
+  if (!did.length) did.push({ heading: lost, body: local('Decímelo de nuevo, con otras palabras.', 'Tell me again, in other words.', 'Fale de novo, com outras palavras.') });
+  const say = ok && said ? said : did.map(d => `${d.heading}. ${d.body}`).join(' ');
+  const same = did.every(d => d.heading === did[0]!.heading);
+  const shown = card(title(same ? did[0]!.heading : 'Fredo'), text(did.map(d => (same ? d.body : `${d.heading}: ${d.body}`)).join('\n').slice(0, 1999), true));
+  return { ...shown, say: { text: say, lang } };
+}
+
 /** Makes the person's phone ring. `lost`: later, if it did not get there. */
 export type Phone = (text: string, lost: { title: string; subtitle: string }) => Ringing;
 
@@ -167,7 +196,7 @@ function ring(phone: Phone, lang: string, asked: Local): Card {
 const OFFER_MS = 10 * 60_000;
 
 /** `changed`: the list, the choice or a model did, for the robots. */
-export function assistant(home = fredoHome(), probe = detect, given?: Ask, changed: () => void = () => {}, ofProgram = models, notes?: Notes, phone?: Phone) {
+export function assistant(home = fredoHome(), probe = detect, given?: Ask, changed: () => void = () => {}, ofProgram = models, notes?: Notes, phone?: Phone, memory?: Memory, personal: (authorization: string | undefined) => boolean = () => false) {
   const app = new Hono();
   const file = join(home, 'agent.json');
   let busy = false;
@@ -182,6 +211,23 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
     const own = model ? undefined : await offer('codex').catch(() => undefined);
     return codex(question, model ?? own?.current, own?.effort, along);
   });
+
+  /** What each conversation already knows, so it goes along once and not with every question. */
+  const knows = new Map<string, { always: string; session: string | undefined; at: number }>();
+  async function knowing(to: Assistant, question: string, about: string, along?: Along): Promise<Answer> {
+    if (!memory) return ask(to, question, along);
+    // Claude Code has one conversation for all its models; Codex has none.
+    const key = to.agent === 'claude' ? 'claude' : `${to.agent} ${to.profile ?? ''} ${to.model ?? ''}`;
+    const before = knows.get(key);
+    const goesOn = to.agent !== 'codex' && !!before && Date.now() - before.at < IDLE_MS - 60_000;
+    const { always, today, about: more } = memory.along(about, notes?.list());
+    const parts = [question, ...(goesOn && before.always === always ? [] : [always]), ...(goesOn ? [] : [today]), more];
+    knows.delete(key);
+    const answer = await ask(to, parts.filter(Boolean).join('\n'), along);
+    // It started another conversation by itself, without all that: the next question brings it.
+    if (!goesOn || before.session === answer.session) knows.set(key, { always, session: answer.session, at: Date.now() });
+    return answer;
+  }
 
   const offers = new Map<string, { at: number; got: Models }>();
   const program = (agent: Agent, profile?: string) => `${agent} ${profile ?? ''}`;
@@ -289,11 +335,11 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
     const question: unknown = body?.question;
     if (typeof question !== 'string' || !question.trim() || question.length > 1000)
       return c.json({error:'invalid'},400);
-    const { say: _, ...shown } = await answer(question.trim());
+    const { say: _, ...shown } = await answer(question.trim(), false, undefined, personal(c.req.header('authorization')));
     return c.json(shown);
   });
-  /** The card with the answer. `spoken`: a program wrote down what they said to a robot. */
-  async function answer(question: string, spoken = false, along?: Along): Promise<Card> {
+  /** The card with the answer. `spoken`: a program wrote down what they said to a robot. `own`: it is the person for sure, so it may use what Fredo remembers. */
+  async function answer(question: string, spoken = false, along?: Along, own = spoken): Promise<Card> {
     const fallback = language(question);
     const local = (es: string, en: string, pt: string) => fallback === 'en' ? en : fallback === 'pt' ? pt : es;
     if (busy) return notice('Fredo', local('Hay una pregunta en curso.', 'One question is in progress.', 'Há uma pergunta em andamento.'));
@@ -305,11 +351,21 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
       if (!selected) return notice(local('¿Quién contesta?','Who answers?','Quem responde?'), local('Elegilo en mi Configuración o en la app de la computadora.','Choose in my Settings or in the app on your computer.','Escolha na minha Configuração ou no app do computador.'));
       name = selected.name;
       if (states[selected.agent] !== 'ready') return notice(name, local('Revisá tu sesión o elegí a otro.', 'Sign in or choose another.', 'Entre ou escolha outro.'));
-      const result = await ask(selected, spoken ? `${question}\n${SPOKEN}` : question, along);
+      const asked = spoken ? `${question}\n${SPOKEN}` : question;
+      const result = await (own ? knowing(selected, asked, question, along) : ask(selected, asked, along));
       const raw = result.text.trim();
       const match = /^CLIMA\|([^|\n]{1,60})\|([A-Z]{2})$/iu.exec(raw);
       if (!raw) throw Error('empty');
       const a = decode(raw, fallback);
+      const recalls = own && memory && (!a.learn || a.learn.length > 0);
+      try {
+        // Not what they want forgotten.
+        if (own && !a.learn?.some(order => order.do === 'forget')) memory?.hear(question);
+      } catch (err) {
+        console.error('memory:', (err as Error).message);
+      }
+      const recalled = recalls ? recall(memory, a.learn, a.text, a.lang, local) : undefined;
+      if (recalled && a.memo && !a.memo.length) return recalled;
       const rang = phone && a.call ? ring(phone, a.lang, local) : undefined;
       if (rang && a.memo && !a.memo.length) return rang;
       if (notes && (!a.memo || a.memo.length)) return remember(notes, a, local);
@@ -336,13 +392,13 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
       return notice(name, local('No respondió. Revisá tu sesión y su modelo.', 'No answer. Check your login and its model.', 'Não respondeu. Verifique a sessão e o modelo.'));
     } finally { busy = false; }
   }
-  /** A task for whoever answers, with no tools and outside of their conversation. Throws if they cannot. */
-  async function task(prompt: string): Promise<string> {
+  /** A task for whoever answers, with no tools and outside of their conversation. `own`: with only the person's words. Throws if they cannot. */
+  async function task(prompt: string, own = false): Promise<string> {
     const states = await look();
     const { selected } = await list(states);
     if (!selected || states[selected.agent] !== 'ready') throw Error('nobody is ready to answer');
-    const own = selected.agent === 'codex' && !selected.model ? await offer('codex').catch(() => undefined) : undefined;
-    return alone({ ...selected, model: selected.model ?? own?.current }, prompt, own?.effort);
+    const usual = selected.agent === 'codex' && !selected.model ? await offer('codex').catch(() => undefined) : undefined;
+    return alone({ ...selected, model: selected.model ?? usual?.current }, prompt, usual?.effort, own);
   }
   return Object.assign(app, { answer, who, shown, change, task });
 }

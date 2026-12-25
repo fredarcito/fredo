@@ -74,6 +74,8 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
     request.timeoutInterval = 330; // the hub allows an answer 5 min
     request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    // It is the person who types here: the answer may use what Fredo remembers of them.
+    if (hub::key()) [request setValue:@(hub::key()) forHTTPHeaderField:@"Authorization"];
     if (body) {
         request.HTTPMethod = @"POST";
         [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];

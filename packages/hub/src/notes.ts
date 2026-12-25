@@ -1,7 +1,7 @@
 // EXPERIMENTAL. What the person asks Fredo to remember: notes, and reminders for a
 // day and time. The agent only turns their words into an order (`Memo`); this keeps
-// them on this computer, and nothing goes back to the agent, so listing and deleting
-// happen here too. A reminder waits in the mailbox as a question, which turns the
+// them on this computer, and lists and deletes them too. Whoever answers the person gets
+// them along with the question (memory.ts), without the ones that look like a password. A reminder waits in the mailbox as a question, which turns the
 // robot's screen on, and stays saved until the person taps that they read it; "Posponer" brings it back in 10 minutes.
 
 import { randomUUID } from 'node:crypto';
