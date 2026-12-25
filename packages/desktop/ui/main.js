@@ -8,9 +8,10 @@ const ICON = {
   pet: '<rect x="6" y="3.5" width="12" height="11.5" rx="5"/><path d="M10 8.5V10M14 8.5V10M8.5 19.5h7"/>',
   agents: '<path d="M5 8l4 4-4 4M12 16h7"/>',
   inbox: '<path d="M4 13l2.5-7h11L20 13v5H4zM4 13h4.5l1.5 2.5h4l1.5-2.5H20"/>',
+  notes: '<path d="M12 20h8M16.5 4a2.1 2.1 0 0 1 3 3L8 18.5l-4 1 1-4Z"/>',
   general: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 };
-const NAMES = { robot: 'Robot', pet: 'Mascota', agents: 'Agentes', inbox: 'Buzón', general: 'General' };
+const NAMES = { robot: 'Robot', pet: 'Mascota', agents: 'Agentes', inbox: 'Buzón', notes: 'Notas', general: 'General' };
 /** The pet's own sizes (firmware/native/pet.mm): 80 there is 60 points. */
 const SIZES = [[80, 'Mini'], [100, 'Pequeño'], [120, 'Medio'], [140, 'Normal'], [160, 'Grande'], [180, 'Extra']];
 const FAILED = {
@@ -41,6 +42,8 @@ const s = {
   step: null, pick: { claude: true, codex: true, hermes: true, openclaw: true }, startAtLogin: true,
   /** Cards opened with "Ver más". */
   whole: new Set(),
+  /** Notes and reminders; null until the hub tells. `dropped`: the last one deleted. */
+  notes: null, remind: false, dropped: null,
 };
 
 function icon(name) {
@@ -119,6 +122,7 @@ const TABS = {
       !items.length && h('p', { class: 'empty' }, 'No hay nada esperando.'),
     ];
   },
+  notes: () => noting(),
   general: () => [
     h('h2', {}, 'General'),
     h('div', { class: 'rows' },
@@ -370,6 +374,74 @@ async function getVoices(on) {
 }
 setInterval(() => { if (s.voice?.state === 'downloading' && s.tab === 'agents') void voice(); }, 1000);
 
+// ── Notes and reminders ──────────────────────────────────────────────────────
+/** Kept between drawings, with what the person is writing in them. */
+const field = (key, props) => h('input', { class: 'text', 'data-key': key, ...props });
+const fields = {
+  what: field('what', { maxlength: 500, placeholder: 'Escribí una nota', 'aria-label': 'Nota nueva' }),
+  date: field('date', { type: 'date', 'aria-label': 'Día' }),
+  hour: field('hour', { type: 'time', 'aria-label': 'Hora', value: '09:00' }),
+};
+const inDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
+const localDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** "Hoy", "Mañana", "Ayer" or "lun, 28 dic". */
+function dayName(at) {
+  const known = [[0, 'Hoy'], [1, 'Mañana'], [-1, 'Ayer']].find(([n]) => localDay(inDays(n)) === localDay(at));
+  return known?.[1] ?? at.toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short', ...(at.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+}
+const hourOf = at => at.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+function noting() {
+  const rows = (title, some) => some.length > 0 && h('section', {}, h('h4', {}, title), h('div', { class: 'rows' }, some.map(n => {
+    const due = n.due && new Date(n.due);
+    return h('div', { class: 'row memo' },
+      due && h('time', { class: due <= Date.now() && 'late' }, `${dayName(due)}, ${hourOf(due)}`),
+      h('div', { class: 'said' }, n.text),
+      link(`forget ${n.id}`, 'Borrar', () => changeNotes('forget', { id: n.id }, { dropped: n })));
+  })));
+  return [
+    h('h2', {}, 'Notas y recordatorios'),
+    h('p', { class: 'sub' }, 'Las mismas que ves en Fredo. También podés pedírselas hablando.'),
+    h('form', { class: 'new', onsubmit: addNote }, fields.what,
+      h('div', { class: 'when' }, flip('remind', 'Recordarme', s.remind, () => {
+        if (!s.remind && !fields.date.value) fields.date.value = localDay(inDays(1));
+        set({ remind: !s.remind, msg: '', bad: false });
+      }), 'Recordarme'),
+      s.remind && [fields.date, fields.hour],
+      h('button', { class: 'btn main', type: 'submit', 'data-key': 'addNote' }, 'Agregar')),
+    h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg || (!!s.dropped && ['Borrada. ', link('undo', 'Deshacer', () => changeNotes('restore', { id: s.dropped.id }))])),
+    ...(!s.notes ? [] : s.notes.length ? [rows('Recordatorios', s.notes.filter(n => n.due)), rows('Notas', s.notes.filter(n => !n.due))]
+      : [h('p', { class: 'msg' }, 'Todavía no hay ninguna.')]),
+  ];
+}
+async function notes() {
+  const { notes } = await invoke('notes').catch(() => ({ notes: s.notes }));
+  if (JSON.stringify(notes) !== JSON.stringify(s.notes)) set({ notes });
+}
+async function changeNotes(act, body, then = {}) {
+  try {
+    await invoke('change_notes', { act, body });
+    set({ msg: '', bad: false, dropped: null, ...then });
+    return true;
+  } catch (err) {
+    set({ msg: act !== 'add' ? explain(err) : { http_409: 'Esa hora ya pasó.', http_413: 'Hay demasiadas notas. Borrá alguna.' }[err] ?? explain(err), bad: true });
+  } finally {
+    await notes();
+  }
+}
+async function addNote(e) {
+  e.preventDefault();
+  const text = fields.what.value.trim();
+  if (!text) return fields.what.focus();
+  if (s.remind && !(fields.date.value && fields.hour.value)) return set({ msg: 'Falta el día o la hora.', bad: true });
+  if (await changeNotes('add', { text, ...(s.remind && { when: `${fields.date.value}T${fields.hour.value.slice(0, 5)}` }) }, { remind: false })) {
+    fields.what.value = fields.date.value = '';
+    fields.what.focus();
+  }
+}
+// One added by voice, or deleted on the robot.
+setInterval(() => { if (s.tab === 'notes' && s.step === null && !document.hidden) void notes(); }, 2000);
+
 // ── The meetings ─────────────────────────────────────────────────────────────
 const big = bytes => `${(bytes / 1e9).toFixed(1).replace('.', ',')} GB`;
 function writing() {
@@ -546,10 +618,11 @@ function set(changes) {
 }
 function open(tab) {
   attempt++;
-  set({ tab, pairing: false, adding: null, busy: false, code: '', msg: '', bad: false, sent: false });
+  set({ tab, pairing: false, adding: null, busy: false, code: '', msg: '', bad: false, sent: false, dropped: null });
   document.getElementById('view').scrollTop = 0;
   if (tab === 'general') void prefs();
   if (tab === 'robot') void away();
+  if (tab === 'notes') void notes();
   if (tab === 'agents') void Promise.all([agents(), who(), voice(), meetings()]);
 }
 

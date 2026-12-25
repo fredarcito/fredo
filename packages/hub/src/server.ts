@@ -494,7 +494,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
     createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings);
   live?.start();
-  if (opts.appKey) app.route('/', person(inbox, opts.appKey));
+  if (opts.appKey) app.route('/', person(inbox, opts.appKey)).route('/', notes.routes(opts.appKey));
   if (voice && opts.appKey) app.route('/', voice.routes(opts.appKey));
   if (scribe && opts.appKey) app.route('/', scribe.routes(opts.appKey));
   app.route('/', watch.routes(opts.appKey));

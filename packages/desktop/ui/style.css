@@ -119,3 +119,13 @@ h4 { margin:0; font-size:var(--small); font-weight:500; color:var(--soft); }
 .foot span { margin-left:auto; color:var(--soft); font-size:var(--soft-size); }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 .rows + h2 { margin-top: 22px; }
+
+/* Notes and reminders */
+.new { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; padding:12px; border-radius:10px; background:#102636; }
+.new .text { margin:0; } .new .text[type=date] { width:150px; } .new .text[type=time] { width:138px; }
+.new .when { display:flex; align-items:center; gap:8px; color:var(--soft); font-size:var(--soft-size); }
+.new .btn { margin-left:auto; }
+.memo { min-height:44px; }
+.memo time { width:132px; flex:none; color:var(--aqua); font-size:var(--soft-size); }
+.memo time.late { color:var(--warn); }
+section .rows { margin-top:4px; }

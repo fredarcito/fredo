@@ -7,9 +7,11 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Module, RobotCommand } from '@fredo/protocol';
 import type { Inbox } from './inbox.ts';
+import { keyCheck } from './person.ts';
 
 const TICK_MS = 1000;
 const SNOOZE_MS = 10 * 60_000;
@@ -73,6 +75,7 @@ export interface NotesOptions {
 
 export class Notes {
   private notes: Note[] = [];
+  private dropped: Note | undefined;
   /** Reminders that wait in the mailbox now. */
   private readonly waiting = new Set<string>();
   private readonly inbox: Inbox;
@@ -153,7 +156,39 @@ export class Notes {
 
   /** Deleted in the notes app. */
   forget(id: string): void {
+    this.dropped = this.notes.find(note => note.id === id) ?? this.dropped;
     if (this.notes.some(note => note.id === id)) this.remove(id);
+  }
+
+  /** The last one deleted there, back as it was. False: it is another one, or it is here. */
+  restore(id: string): boolean {
+    const note = this.dropped;
+    if (note?.id !== id || this.notes.some(one => one.id === id)) return false;
+    this.save([...this.notes, note]);
+    this.dropped = undefined;
+    return true;
+  }
+
+  /** What the desktop app shows and changes. Only for who has the key: an agent must not read them. */
+  routes(key: string): Hono {
+    const app = new Hono(), allowed = keyCheck(key);
+    app.use('/notes/*', async (c, next) => (allowed(c.req.header('authorization')) ? next() : c.json({ error: 'forbidden' }, 403)));
+    app.get('/notes', c => c.json({ notes: this.list().map(({ id, text, due }) => ({ id, text, due })) }));
+    app.post('/notes/add', async c => {
+      const body = await c.req.json().catch(() => undefined) as { text?: unknown; when?: unknown } | undefined;
+      const memo = Memo.safeParse({ ...body, do: body?.when === undefined ? 'note' : 'remind' });
+      if (!memo.success) return c.json({ error: 'invalid' }, 400);
+      const { did } = this.apply(memo.data, 'es');
+      return did === 'saved' ? c.json({ ok: true }) : c.json({ error: did }, did === 'full' ? 413 : 409);
+    });
+    app.post('/notes/:act{forget|restore}', async c => {
+      const { id } = await c.req.json().catch(() => ({})) as { id?: unknown };
+      if (typeof id !== 'string') return c.json({ error: 'invalid' }, 400);
+      if (c.req.param('act') === 'forget') this.forget(id);
+      else if (!this.restore(id)) return c.json({ error: 'gone' }, 409);
+      return c.json({ ok: true });
+    });
+    return app;
   }
 
   /** In the mailbox or not, these still wait for the person. */

@@ -295,3 +295,31 @@ it('calls their phone when they ask, and shows what really happened', async () =
   await asked(phone, { call: 'sip:eve@example.org' });
   expect(phone).toHaveBeenCalledOnce();
 });
+
+it('lets the desktop app add, delete and bring back, and nobody without its key', async () => {
+  const hub = await startHub({ port: 0, notesFile: file, appKey: 'secret' });
+  const call = async (path: string, body?: object, key = 'secret') => {
+    const res = await fetch(`${hub.url}/notes${path}`, {
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, ...(body && { method: 'POST', body: JSON.stringify(body) }),
+    });
+    return { status: res.status, body: await res.json() as { notes: { id: string; text: string; due?: string }[] } };
+  };
+  try {
+    expect((await call('', undefined, 'other')).status).toBe(403);
+    expect((await call('/add', { text: 'no' }, 'other')).status).toBe(403);
+    expect((await call('/add', { text: 'Una nota' })).status).toBe(200);
+    expect((await call('/add', { text: 'Llamar', when: '2099-01-05T15:00' })).status).toBe(200);
+    expect((await call('/add', { text: 'Tarde', when: '2020-01-05T15:00' })).status).toBe(409);
+    expect((await call('/add', { text: ' ' })).status).toBe(400);
+    const { notes } = (await call('')).body;
+    expect(notes.map(n => [n.text, n.due])).toEqual([['Llamar', new Date('2099-01-05T15:00').toISOString()], ['Una nota', undefined]]);
+    const id = notes[0]!.id;
+    await call('/forget', { id });
+    expect((await call('')).body.notes).toHaveLength(1);
+    expect((await call('/restore', { id })).status).toBe(200);
+    expect((await call('/restore', { id })).status).toBe(409);
+    expect((await call('')).body.notes).toEqual(notes);
+  } finally {
+    await hub.close();
+  }
+});

@@ -80,6 +80,19 @@ fn set_voice(hub: HubState<'_>, change: Value) -> Result<(), String> {
     hub.person("voice/settings", change)
 }
 
+#[tauri::command(async)]
+fn notes(hub: HubState<'_>) -> Result<Value, String> {
+    hub.kept("notes")
+}
+
+#[tauri::command(async)]
+fn change_notes(hub: HubState<'_>, act: String, body: Value) -> Result<(), String> {
+    match act.as_str() {
+        "add" | "forget" | "restore" => hub.person(&format!("notes/{act}"), body),
+        _ => Err("invalid".into()),
+    }
+}
+
 /// What turns the meetings into text.
 #[tauri::command(async)]
 fn meetings(hub: HubState<'_>) -> Result<Value, String> {
@@ -253,7 +266,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND])))
         .invoke_handler(tauri::generate_handler![
-            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, get_voices, meetings, get_scribe, away, set_away, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
+            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, get_voices, notes, change_notes, meetings, get_scribe, away, set_away, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
             welcomed, menu_ready, open_window, close_menu, quit
         ])
         .setup(|app| {

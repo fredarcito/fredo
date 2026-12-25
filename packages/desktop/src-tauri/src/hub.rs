@@ -226,11 +226,16 @@ impl Hub {
 
     /// What the person chose, "call", "voice", "meetings" or "away", and what else the window shows of it.
     pub fn settings(&self, of: &str) -> Result<Value, String> {
+        self.kept(&format!("{of}/settings"))
+    }
+
+    /// Something of the person's that only the app may read.
+    pub fn kept(&self, path: &str) -> Result<Value, String> {
         if !self.ours() {
             return Err("no_hub".into());
         }
         let mut res = agent(QUICK)
-            .get(url(&format!("/{of}/settings")))
+            .get(url(&format!("/{path}")))
             .header("authorization", format!("Bearer {}", self.key))
             .call()
             .map_err(|_| "no_hub")?;
