@@ -6,8 +6,11 @@
 // Meetings, kept on the board's own disk until the computer has them. The disk (storage in
 // partitions.csv) is for anything: a recording only takes what it lasts.
 namespace recorder {
-// Opens the disk, in its own task.
+// Opens the disk; the rest goes in its own task, the only one that writes there.
 void start();
+// The apps of the menu, as text: keeps them soon, and reads them back when he starts.
+void keepApps(const std::string &text);
+std::string apps();
 fredo::Ui::Recorder state();
 // The person starts one, or ends it.
 void record(bool on);

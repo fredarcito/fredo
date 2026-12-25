@@ -276,5 +276,6 @@ SOFTWARE.
 - ESP-IDF 6.0.3 and Espressif's components (`esp_lvgl_adapter`, `esp_lcd_co5300`, `esp_lcd_touch`, `esp_codec_dev` and others): Apache-2.0 for most of them. https://github.com/espressif/esp-idf
 - `78/esp-wifi-connect` 4.0.0: MIT. https://github.com/78/esp-wifi-connect
 - `espressif/esp_websocket_client` 1.9.0 and `espressif/mdns` 1.16.1: Apache-2.0. https://github.com/espressif/esp-protocols
+- `joltwallet/littlefs` 1.23.4 (the disk): MIT, with littlefs itself, BSD-3-Clause. https://github.com/joltwallet/esp_littlefs
 - `espressif/cjson` 1.7.19~2: MIT. https://github.com/DaveGamble/cJSON
 - Waveshare BSP `esp32_s3_touch_amoled_1_75c` 3.0.1 and `qmi8658` 2.0.3 (the motion sensor): Apache-2.0. https://github.com/waveshareteam/Waveshare-ESP32-components

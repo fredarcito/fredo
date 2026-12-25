@@ -1,4 +1,5 @@
 #include "pet.hpp"
+#include "live.hpp"
 #include "robot.hpp"
 #include "hub.hpp"
 #include "raster.hpp"
@@ -775,6 +776,127 @@ template <class Snapshot> static void testPotato(Snapshot snapshot) {
     ui.action(Action::Back);
     run(600);
     ui.onSound = nullptr;
+    ui.device = false;
+}
+// The apps that live on the board: what they show without the computer, and what they ask for.
+template <class Snapshot> static void testApps(Snapshot snapshot) {
+    using namespace fredo;
+    static std::vector<std::string> asked;
+    static bool online;
+    online = true;
+    // The two that it brings by itself, from what the services answer.
+    const live::Get get = [](const std::string &url, std::string &body) {
+        asked.push_back(url);
+        if (!online) return false;
+        if (url.find("coinbase") != std::string::npos) body = "[[7200,1,2,3,49412.6,9],[3600,1,2,3,50000,9],[0,1,2,3,49000,9]]";
+        else if (url.find("ipwho") != std::string::npos) body = R"({"success":false})";
+        else if (url.find("geojs") != std::string::npos) body = R"({"city":"Cúcuta","latitude":"7.89","longitude":"-72.5"})";
+        else if (url.find("geocoding") != std::string::npos) body = R"({"generationtime_ms":1})";
+        else body = R"({"current":{"time":"2026-12-25T10:15","temperature_2m":33.3,"relative_humidity_2m":47,"weather_code":61,"is_day":1},"daily":{"temperature_2m_max":[34.4],"temperature_2m_min":[23.6]}})";
+        return true;
+    };
+    const std::string bitcoin = R"({"price":{"pair":"BTC-USD"}})", clima = R"({"weather":{}})", usage = R"({"usage":{}})";
+    check(live::alone(bitcoin) && live::alone(clima) && !live::alone(usage), "what the board can do alone");
+    const auto price = live::build(bitcoin, get, 0);
+    check(price == R"({"root":"root","elements":{"root":{"type":"center","props":{},"children":["n0","n1","n2","n3","n4"]},"n0":{"type":"label","props":{"text":"BTC · 24 horas"},"children":[]},"n1":{"type":"number","props":{"value":49412.6,"decimals":0,"prefix":"$"},"children":[]},"n2":{"type":"delta","props":{"value":0.8420408163},"children":[]},"n3":{"type":"sparkline","props":{"points":[49000,50000,49412.6]},"children":[]},"n4":{"type":"text","props":{"text":"Coinbase"},"children":[]}}})", "the price");
+    asked.clear();
+    const auto weather = live::build(clima, get, 0);
+    check(asked.size() == 3 && asked[2].find("latitude=7.89&longitude=-72.5&") != std::string::npos, "it finds where it is");
+    check(weather.find(R"("value":33.3,"unit":"°C","sky":"rain")") != std::string::npos && weather.find("Máx. 34° · Mín. 24° · 47 %") != std::string::npos &&
+          weather.find("Open-Meteo · 10:15") != std::string::npos, "the weather");
+    asked.clear();
+    check(live::build(R"({"weather":{"city":"São Tomé&x=1"}})", get, 0).find("No encontré") != std::string::npos && asked.size() == 1 &&
+          asked[0].find("name=S%C3%A3o%20Tom%C3%A9%26x%3D1&") != std::string::npos, "a city that is not there");
+    online = false;
+    check(live::build(bitcoin, get, 0).empty() && live::build(clima, get, 0).empty(), "no internet, no view");
+    check(live::ago(200) == "hace 3 min" && live::ago(3 * 3600 + 5) == "hace 3 h" && live::ago(90000) == "hace 1 día", "how long ago");
+
+    static std::vector<std::string> sent;
+    static std::string saved;
+    static std::vector<std::string> wanted;
+    sent.clear(), saved.clear(), wanted.clear();
+    wallNow = 1798211999; // 2026-12-25T15:19:59Z
+    ui.device = true;
+    std::optional<Robot> robot;
+    auto boot = [&] {
+        robot.reset();
+        robot.emplace(ui, [](const std::string &message) { sent.push_back(message); });
+        robot->wall = [] { return wallNow; };
+        robot->rememberApps(saved);
+        robot->keepApps = [](const std::string &text) { saved = text; };
+        robot->fetch = [](const std::string &id, const std::string &) { wanted.push_back(id); };
+    };
+    auto run = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot->update(ticks);
+            render(ticks + 17);
+        }
+    };
+    const auto module = [](const char *id, const std::string &source, const std::string &view) {
+        return std::string(R"({"id":")") + id + R"(","name":"App","updatedAt":"2026-12-25T15:19:00.741Z","source":)" + source + R"(,"view":)" + view + "}";
+    };
+    const std::string row = R"({"type":"row","props":{"rail":true,"press":true,"detail":"x","title":"x"},"children":[]})";
+    const auto list = [&](const std::string &ids, const std::string &rows) {
+        return R"({"id":"fredo-notas","name":"Notas","icon":"notebook-pen","updatedAt":"","view":{"root":"root","elements":{"root":{"type":"center","props":{},"children":["list"]},"list":{"type":"list","props":{"scrollable":true},"children":[)" + ids + "]}," + rows + "}}}";
+    };
+    const std::string both = list(R"("a","b")", "\"a\":" + row + ",\"b\":" + row), one = list(R"("a")", "\"a\":" + row);
+    const std::string cuota = R"({"root":"root","elements":{"root":{"type":"title","props":{"text":"Quedan 40 %"},"children":[]}}})";
+    const auto all = [&](const std::string &notes) {
+        return R"({"type":"modules","modules":[)" + notes + "," + module("bitcoin", bitcoin, price) + "," + module("cuota", usage, cuota) + "]}";
+    };
+    boot();
+    robot->handle(all(both), ticks);
+    check(saved.find(R"("made":1798211940)") != std::string::npos, "it keeps them, and when they were made");
+    // Turned off and on without the computer: they are all there.
+    boot();
+    check(robot->saved() == 3, "the apps are still there");
+    robot->openModule(1);
+    run(700);
+    check(wanted.empty(), "a minute old is new enough");
+    wallNow += 3 * 3600;
+    run(61000);
+    check(wanted == std::vector<std::string>{"bitcoin"}, "then it asks for the newest, once");
+    robot->fresh("bitcoin", "");
+    run(30100);
+    snapshot("apps-old");
+    check(wanted.size() == 2, "it tries again");
+    std::string now = price;
+    now.replace(now.find("49412.6"), 7, "61234.5");
+    robot->fresh("bitcoin", now);
+    run(700);
+    snapshot("apps-fresh");
+    check(saved.find("61234.5") != std::string::npos && saved.find(R"("made":)" + std::to_string(wallNow)) != std::string::npos, "and keeps it");
+    // The computer comes with an older one.
+    robot->handle(all(both), ticks);
+    check(saved.find("61234.5") != std::string::npos, "the newest stays");
+    robot->handle(R"({"type":"offline"})", ticks);
+    robot->openModule(2);
+    run(700);
+    snapshot("apps-computer");
+    check(robot->inModule(), "one that needs the computer says so");
+    // A note deleted without it: it leaves now, and the computer hears of it later.
+    robot->openModule(0);
+    run(700);
+    const auto tap = [&](int x, int y) {
+        ui.pointerDown(int(x * k), int(y * k));
+        ui.pointerUp(int(x * k), int(y * k));
+        run(700);
+    };
+    snapshot("apps-notes");
+    tap(230, 230);
+    snapshot("apps-note");
+    tap(268, 234);
+    check(saved.find(R"("forgotten":["b"])") != std::string::npos && saved.find(R"("children":["a"])") != std::string::npos, "it leaves the list");
+    boot();
+    sent.clear();
+    robot->handle(all(both), ticks);
+    check(sent == std::vector<std::string>{R"({"type":"forget","id":"b"})"} && saved.find(R"("children":["a"])") != std::string::npos, "told when it comes back");
+    robot->handle(all(one), ticks);
+    check(saved.find(R"("forgotten":[])") != std::string::npos && sent.size() == 1, "and that is all");
+    ui.action(Action::Back);
+    ui.action(Action::Back);
+    run(700);
+    robot.reset();
     ui.device = false;
 }
 // The meeting recorder: the host records, and this shows how it goes.
@@ -2152,6 +2274,7 @@ static void test(bool capture, bool review, bool motion) {
     testLongText(shot);
     testMaze(shot);
     testRecorder(shot);
+    testApps(shot);
     testPotato(shot);
     testOrbit(shot);
     testAlarm(shot);

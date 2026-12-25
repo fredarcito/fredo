@@ -13,6 +13,9 @@ CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 # The Wi-Fi's variables go there too, with the tables marked FREDO_LARGE.
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+# Messages and texts of more than 2 KB go there as well. The internal RAM once ran out while
+# he recorded and asked for a price at the same time.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048
 CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
 CONFIG_ESP32S3_DATA_CACHE_64KB=y
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y

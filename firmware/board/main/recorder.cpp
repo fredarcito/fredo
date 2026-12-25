@@ -27,7 +27,7 @@
 using fredo::Ui;
 using End = Ui::Recorder::End;
 static const char *TAG = "recorder";
-constexpr const char *disk = "/data", *folder = "/data/meetings";
+constexpr const char *disk = "/data", *folder = "/data/meetings", *appsFile = "/data/apps.json";
 // 16 kbps in packets of 60 ms, each with its length in two bytes, and what the disk adds.
 constexpr size_t bytesPerSecond = 2050;
 constexpr size_t spare = 256 * 1024; // for everything else that lives there
@@ -41,6 +41,7 @@ static Ui::Recorder now_;
 static bool wanted, over, broken; // the person's wish; the microphone finished; by itself
 static End why = End::Saved;
 static Ui::Battery charge;
+static std::string newApps; // not on the disk yet
 static struct { std::string name; size_t have = 0; bool kept = false, news = false; } answer;
 
 // Only the microphone's task.
@@ -92,6 +93,36 @@ static size_t left() {
     return total > used + spare ? total - used - spare : 0;
 }
 
+static void saveApps() {
+    std::string text;
+    {
+        std::lock_guard guard(lock);
+        text.swap(newApps);
+    }
+    if (text.empty()) return;
+    const std::string part = std::string(appsFile) + ".new";
+    FILE *file = fopen(part.c_str(), "wb");
+    bool good = file && fwrite(text.data(), 1, text.size(), file) == text.size();
+    if (file) good = !fclose(file) && good;
+    if (!good || rename(part.c_str(), appsFile)) ESP_LOGW(TAG, "apps not saved");
+}
+void recorder::keepApps(const std::string &text) {
+    {
+        std::lock_guard guard(lock);
+        newApps = text;
+    }
+    wake();
+}
+std::string recorder::apps() {
+    std::string text;
+    if (FILE *file = fopen(appsFile, "rb")) {
+        char piece[512];
+        while (const size_t got = fread(piece, 1, sizeof piece, file)) text.append(piece, got);
+        fclose(file);
+    }
+    return text;
+}
+
 // One recording, from the first packet to the last.
 static void keep() {
     const std::time_t began = std::time(nullptr);
@@ -141,6 +172,7 @@ static void keep() {
             }
             written += got;
         }
+        saveApps();
         const int64_t at = esp_timer_get_time();
         // What is synced survives a power cut.
         if (!failed && at - saved > 5 * second) {
@@ -196,6 +228,7 @@ static bool give(const std::string &name) {
     }
     auto listen = [&](size_t &have, bool &kept) {
         for (int i = 0; i < 100; ++i) {
+            saveApps();
             {
                 std::lock_guard guard(lock);
                 if (now_.on) return false;
@@ -272,17 +305,20 @@ void recorder::told(const std::string &message) {
     wake();
 }
 
-static void run(void *) {
+static bool open() {
     esp_vfs_littlefs_conf_t config = {};
     config.base_path = disk;
     config.partition_label = "storage";
     config.format_if_mount_failed = true; // the first time
     if (const auto err = esp_vfs_littlefs_register(&config); err != ESP_OK) {
         ESP_LOGE(TAG, "no disk: %s", esp_err_to_name(err));
-        vTaskDelete(nullptr);
-        return;
+        return false;
     }
     mkdir(folder, 0777);
+    return true;
+}
+
+static void run(void *) {
     {
         const size_t room = left();
         const int waiting = count();
@@ -292,6 +328,7 @@ static void run(void *) {
         now_.waiting = waiting;
     }
     for (int64_t next = 0;;) {
+        saveApps();
         bool go, waiting;
         {
             std::lock_guard guard(lock);
@@ -308,6 +345,7 @@ static void run(void *) {
 }
 
 void recorder::start() {
+    if (!open()) return;
     pieces = xMessageBufferCreateWithCaps(48 * 1024, MALLOC_CAP_SPIRAM);
     assert(pieces);
     const auto made = xTaskCreatePinnedToCore(run, "recorder", 6 * 1024, nullptr, 3, &task, 0);

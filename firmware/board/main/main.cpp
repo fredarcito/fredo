@@ -1,5 +1,6 @@
 // Fredo on the Waveshare ESP32-S3-Touch-AMOLED-1.75C: the BSP brings up the
 // touch and LVGL, screen.cpp paints; this file only hosts the shared UI.
+#include "apps.hpp"
 #include "bsp/esp-bsp.h"
 #include "bsp/touch.h"
 #include "buttons.hpp"
@@ -222,6 +223,7 @@ static void listen(uint32_t now) {
         robot->handle(message, now);
     }
     ui.setRecorder(recorder::state());
+    if (std::string id, view; apps::poll(id, view)) robot->fresh(id, view);
     static uint32_t asked;
     static Ui::Battery battery;
     if (asked && now - asked < 2000) return;
@@ -446,6 +448,7 @@ extern "C" void app_main() {
     startSpeaker();
     startMicrophone();
     recorder::start();
+    apps::start();
     ui.onRecord = recorder::record;
     // He would hear himself.
     ui.onSound = [](fredo::Sound sound) {
@@ -455,6 +458,9 @@ extern "C" void app_main() {
     ui.mount(nullptr, uint32_t(esp_timer_get_time() / 1000));
     robot = new fredo::Robot(ui, hub::send);
     loadReminders();
+    robot->rememberApps(recorder::apps());
+    robot->keepApps = recorder::keepApps;
+    robot->fetch = apps::ask;
     auto *glass = lv_screen_active();
     lv_obj_remove_flag(glass, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(glass, touch, LV_EVENT_ALL, nullptr);

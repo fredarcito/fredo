@@ -224,6 +224,21 @@ answers meanwhile is kept too, and told again until the hub's list agrees. He ne
 which comes from the internet once he is on: just turned on without Wi-Fi, he may not know it, and
 then only the hub makes him ring. Turned off with the small button, he does not ring.
 
+### The disk, the meetings and the apps
+
+The last 19.9 MB of the flash are one LittleFS disk (`storage` in `partitions.csv`), shared by
+everything. `recorder.cpp` mounts it and is the only one that writes there: meetings, and
+`apps.json` with the menu's apps. A meeting is Opus at 16 kbps, 60 ms per packet, each after
+its length in two bytes, synced every 5 seconds, so a power cut loses only the last ones. Next
+to it, `.txt` has a line every 5 minutes: seconds, battery percent and whether it was plugged in.
+
+`give()` offers each one to the hub (`recording` and `piece` in `packages/protocol`), goes on
+from the byte the hub says, and deletes it only after `kept`. Measured on the home network:
+63 KB in half a second.
+
+`apps.cpp` brings the public data that `fredo_ui/live.cpp` asks for, over HTTPS. Bitcoin takes
+2 s and the weather 6 to 13 s. Recording and asking at once leaves 29 KB of internal RAM.
+
 ### The gestures
 
 Swiping down on the face opens the panel: battery, sound, sleep, brightness and volume.

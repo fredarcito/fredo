@@ -2,43 +2,25 @@
 #include "raster.hpp"
 // Hub snapshots can contain every app. Keep their transient parser storage
 // separate from LVGL's fixed display heap and use small chunks for short events.
+#include "live.hpp"
+#include "jsons.hpp"
 #include <algorithm>
 #include <cstdlib>
-#define RAPIDJSON_NAMESPACE fredo_wire_json
-#define RAPIDJSON_MALLOC(size) std::malloc(size)
-#define RAPIDJSON_REALLOC(ptr, size) std::realloc(ptr, size)
-#define RAPIDJSON_FREE(ptr) std::free(ptr)
-#include <src/libs/thorvg/rapidjson/document.h>
-#include <src/libs/thorvg/rapidjson/writer.h>
-#include <src/libs/thorvg/rapidjson/stringbuffer.h>
+#include <cstring>
 #include <cstdio>
 
 namespace fredo {
 namespace {
-using S = std::string;
-using J = fredo_wire_json::Value;
+using jsons::S;
+using jsons::J;
+using jsons::none;
+using jsons::field;
+using jsons::str;
+using jsons::number;
+using jsons::json;
+using jsons::quote;
 using Action = Ui::Action;
 using Screen = Ui::Screen;
-const J none;
-const J &field(const J &v, const char *key) {
-    if (!v.IsObject()) return none;
-    auto it = v.FindMember(key);
-    return it == v.MemberEnd() ? none : it->value;
-}
-S str(const J &v, const char *key, S fallback = {}) {
-    auto &val = field(v, key);
-    return val.IsString() ? val.GetString() : fallback;
-}
-double number(const J &v, const char *key, double fallback = 0) {
-    auto &val = field(v, key);
-    return val.IsNumber() ? val.GetDouble() : fallback;
-}
-S json(const J &v) {
-    fredo_wire_json::StringBuffer b;
-    fredo_wire_json::Writer<fredo_wire_json::StringBuffer> writer(b);
-    v.Accept(writer);
-    return b.GetString();
-}
 template <class V, class F> size_t eraseIf(V &all, F gone) {
     const auto end = std::remove_if(all.begin(),all.end(),gone);
     const size_t n = size_t(all.end()-end);
@@ -53,7 +35,6 @@ template <class R> R reminderFrom(const J &v) {
         for (auto &o : options.GetArray()) if (o.IsString()) r.options.push_back(o.GetString());
     return r;
 }
-S quote(const S &s) { return json(J(fredo_wire_json::StringRef(s.c_str()))); }
 S emotion(const J &cmd) {
     if (field(cmd,"mood").IsString()) return str(cmd,"mood");
     auto &nodes = field(field(cmd,"view"),"elements");
@@ -301,8 +282,8 @@ void Ui::refreshLocal() {
         words.text("title","title",end==End::None ? "Grabar" : end==End::Failed ? "Se cortó" : "Guardada");
         words.add("room","text","\"lines\":2,\"text\":" + quote(
             recorder_.room < 0 ? S("No puedo guardar grabaciones.") :
-            !fits ? S("No queda lugar.") :
             end==End::Full ? S("Terminó porque se llenó la memoria.") :
+            !fits ? S("No queda lugar.") :
             end==End::Battery ? S("Terminó porque queda poca batería.") :
             end==End::Failed ? S("Guardé lo que alcancé a grabar.") :
             "Hay lugar para " + spell(recorder_.room)));
@@ -839,7 +820,16 @@ bool Robot::display(const S &spec, const S &emotion) {
     return true;
 }
 void Robot::openNote(const S &key) {
-    if (key == "!note1") send("{\"type\":\"forget\",\"id\":"+quote(note)+"}"); // the list comes back without it
+    if (key == "!note1") {
+        // It leaves right away, and the computer hears of it now or when it comes back.
+        send("{\"type\":\"forget\",\"id\":"+quote(note)+"}");
+        forgotten.push_back(note);
+        hideForgotten(modules,false);
+        eraseIf(reminders,[&](auto &r){ return r.id=="reminder-"+note; });
+        store();
+        dropOwn();
+        storeApps();
+    }
     if (key[0] == '!') { openModule(ui.selected_); return; }
     const S text = content.prop(key.c_str(),"detail"), when = content.prop(key.c_str(),"subtitle"), at = content.prop(key.c_str(),"time");
     if (text.empty()) return;
@@ -863,12 +853,141 @@ bool Robot::openModule(int index) {
     mode = "module";
     module = m.id;
     progress = -1;
+    if (ui.device && !linked && !m.source.empty() && !m.alone) {
+        Page p;
+        p.align = "center";
+        p.add("icon","icon",R"("name":"monitor")");
+        p.text("title","title","Conectate a la Mac");
+        p.add("hint","text",R"("lines":2,"text":"Esta app necesita tu Mac para tener los datos.")");
+        display(p.build());
+        return true;
+    }
     if (!display(m.view,m.mood)) {
         Page p;
         p.text("error","title","Vista incompatible");
         display(p.build());
+        return true;
     }
+    showAge();
+    askAt = ui.now_;
     return true;
+}
+Robot::Module Robot::moduleFrom(const S &text) {
+    fredo_wire_json::Document d;
+    d.Parse<fredo_wire_json::kParseIterativeFlag>(text.c_str());
+    Module m;
+    if (d.HasParseError() || !field(d,"view").IsObject()) return m;
+    m = {str(d,"id"),str(d,"icon"),str(d,"monogram",first(str(d,"name"),2)),json(field(d,"view")),emotion(d),str(d,"mood"),{}};
+    if (field(d,"source").IsObject()) m.source = json(field(d,"source")), m.alone = live::alone(m.source);
+    m.made = int64_t(number(d,"made"));
+    // The hub's: "2026-12-25T15:21:20.741Z".
+    int year, month, day, hour, minute, second;
+    if (std::sscanf(str(d,"updatedAt").c_str(),"%d-%d-%dT%d:%d:%d",&year,&month,&day,&hour,&minute,&second)==6) {
+        const int y = year-(month<=2), m0 = month+(month>2 ? -3 : 9);
+        const int64_t days = 365LL*y+y/4-y/100+y/400+(153*m0+2)/5+day-1-719468;
+        m.made = days*86400+hour*3600+minute*60+second;
+    }
+    return m;
+}
+void Robot::storeApps() {
+    S text = R"({"modules":[)";
+    for (auto &m : modules)
+        text += S(&m==&modules.front()?"":",")+"{\"id\":"+quote(m.id)+",\"icon\":"+quote(m.icon)+",\"monogram\":"+quote(m.initials)+
+                (m.fixed.empty()?"":",\"mood\":"+quote(m.fixed))+(m.source.empty()?"":",\"source\":"+m.source)+
+                ",\"made\":"+std::to_string(m.made)+",\"view\":"+m.view+"}";
+    text += R"(],"forgotten":[)";
+    for (auto &id : forgotten) text += S(&id==&forgotten.front()?"":",")+quote(id);
+    text += "]}";
+    const size_t mark = std::hash<S>{}(text);
+    if (mark == keptApps) return;
+    keptApps = mark;
+    if (keepApps) keepApps(text);
+}
+void Robot::rememberApps(const S &text) {
+    fredo_wire_json::Document d;
+    d.Parse<fredo_wire_json::kParseIterativeFlag>(text.c_str());
+    if (d.HasParseError()) return;
+    auto &all = field(d,"modules"), &gone = field(d,"forgotten");
+    if (!all.IsArray() || !gone.IsArray()) return;
+    for (auto &v : all.GetArray())
+        if (auto m = moduleFrom(json(v)); !m.id.empty()) modules.push_back(std::move(m));
+    for (auto &v : gone.GetArray()) if (v.IsString()) forgotten.push_back(v.GetString());
+    keptApps = std::hash<S>{}(text);
+    ui.selected_ = 0;
+    ui.settled_ = false;
+    ui.dirty_ = true;
+}
+// The notes app without what was deleted here. Synced: the list just came from the computer.
+void Robot::hideForgotten(std::vector<Module> &all, bool synced) {
+    auto app = std::find_if(all.begin(),all.end(),[](auto &m){ return m.id==notesApp; });
+    if (forgotten.empty()) return;
+    fredo_wire_json::Document d;
+    if (app!=all.end()) d.Parse<fredo_wire_json::kParseIterativeFlag>(app->view.c_str());
+    if (app==all.end() || d.HasParseError() || !d.IsObject()) { forgotten.clear(); return; }
+    auto &rows = const_cast<J &>(field(field(field(d,"elements"),"list"),"children"));
+    auto at = [&](const S &id) -> const J * {
+        if (rows.IsArray()) for (auto &v : rows.GetArray()) if (v.IsString() && id==v.GetString()) return &v;
+        return nullptr;
+    };
+    if (synced) eraseIf(forgotten,[&](auto &id){
+        // The first list after a while away does not know yet. Later, it is there because it could not go.
+        if (!at(id) || !resend) return true;
+        send("{\"type\":\"forget\",\"id\":"+quote(id)+"}");
+        return false;
+    });
+    bool any = false;
+    for (auto &id : forgotten)
+        if (auto *row = at(id)) rows.Erase(row), any = true;
+    if (!any) return;
+    app->view = rows.Empty() ? S(R"({"root":"root","elements":{"root":{"type":"center","props":{"align":"center"},"children":["icon","title","text"]},"icon":{"type":"icon","props":{"name":"pencil-line","tone":"warm"},"children":[]},"title":{"type":"title","props":{"text":"Sin notas"},"children":[]},"text":{"type":"text","props":{"text":"Decime «anotá que…» o «recordame mañana a las 9…»","lines":3},"children":[]}}})")
+                             : json(d);
+}
+void Robot::fresh(const S &id, const S &view) {
+    asking = false;
+    auto it = std::find_if(modules.begin(),modules.end(),[&](auto &m){ return m.id==id; });
+    const bool shown = it!=modules.end() && mode=="module" && module==id;
+    askAt = ui.now_ + (view.empty() ? 20000 : 60000);
+    if (view.empty() || it==modules.end()) return;
+    fredo_wire_json::Document d;
+    d.Parse<fredo_wire_json::kParseIterativeFlag>(("{\"view\":"+view+"}").c_str());
+    if (d.HasParseError()) return;
+    it->view = view;
+    it->made = time();
+    if (it->fixed.empty()) it->mood = emotion(d);
+    storeApps();
+    if (!shown || !content.load(view.c_str(),ui.now_)) return;
+    ui.settled_ = false;
+    ui.dirty_ = true;
+}
+// The one on the screen: the newest it can get, and how old it is if it cannot.
+void Robot::keepFresh(uint32_t now) {
+    if (mode!="module" || ui.view_!=&content) return;
+    auto it = std::find_if(modules.begin(),modules.end(),[&](auto &m){ return m.id==module; });
+    if (it==modules.end() || !it->alone) return;
+    if (now-agedAt >= 30000) showAge();
+    if (!fetch || asking || int32_t(now-askAt) < 0) return;
+    const auto clock = time();
+    if (clock && it->made && clock-it->made < 60) { askAt = now+uint32_t(60-(clock-it->made))*1000; return; }
+    asking = true;
+    fetch(it->id,it->source);
+}
+// "Coinbase · 09:51" becomes "Coinbase · hace 3 h": an old price must not pass for a new one.
+void Robot::showAge() {
+    agedAt = ui.now_;
+    auto it = std::find_if(modules.begin(),modules.end(),[&](auto &m){ return m.id==module; });
+    const auto clock = time();
+    if (it==modules.end() || !it->alone || !it->made || !clock || clock-it->made < stale) return;
+    fredo_wire_json::Document d;
+    d.Parse<fredo_wire_json::kParseIterativeFlag>(it->view.c_str());
+    if (d.HasParseError()) return;
+    auto &text = const_cast<J &>(field(field(field(field(d,"elements"),"n4"),"props"),"text"));
+    if (!text.IsString()) return;
+    const S made(text.GetString()), aged = made.substr(0,made.find(" · "))+" · "+live::ago(clock-it->made);
+    if (aged == content.prop("n4","text")) return;
+    text.SetString(aged.c_str(),d.GetAllocator());
+    content.load(json(d).c_str(),ui.now_);
+    ui.settled_ = false;
+    ui.dirty_ = true;
 }
 void Robot::showList() {
     Page p;
@@ -922,8 +1041,12 @@ bool Robot::handle(const S &raw, uint32_t now) {
         working = false;
         ui.setAssistants({},"");
         ui.settled_ = false;
+        linked = false;
+        resend = true;
+        if (ui.device && mode=="module" && ui.view_==&content) openModule(ui.selected_); // it may need the computer
         return true;
     }
+    if (type == "status" || type == "inbox") linked = true;
     if (type == "assistants") {
         auto &all = field(d,"assistants");
         if (!all.IsArray()) return false;
@@ -976,11 +1099,19 @@ bool Robot::handle(const S &raw, uint32_t now) {
         std::vector<Module> next;
         for (auto &m : all.GetArray()) {
             if (!field(m,"view").IsObject()) continue;
-            next.push_back({str(m,"id"),str(m,"icon"),str(m,"monogram",first(str(m,"name"),2)),
-                            json(field(m,"view")),emotion(m)});
+            next.push_back(moduleFrom(json(m)));
+            // What the board got by itself may be newer.
+            auto &one = next.back();
+            for (auto &old : modules)
+                if (one.alone && old.id==one.id && old.source==one.source && old.made>one.made)
+                    one.view = old.view, one.mood = old.mood, one.made = old.made;
         }
+        linked = true;
+        hideForgotten(next,true);
+        resend = false;
         const int delta = int(next.size()) - int(saved());
         modules.swap(next);
+        storeApps();
         if (ui.screen_ == Screen::Menu || (ui.screen_ == Screen::Face && delta) || (reading() && origin==Screen::Menu)) {
             ui.down_ = false;
             ui.offset_ = ui.target_ = 0;
@@ -1011,6 +1142,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
         for (auto &v : all.GetArray()) {
             Reminder r = reminderFrom<Reminder>(v);
             if (r.id.empty() || r.due <= 0) continue;
+            if (std::any_of(forgotten.begin(),forgotten.end(),[&](auto &id){ return r.id=="reminder-"+id; })) continue;
             // The same one, as it was: how many times it rang.
             if (auto *old = reminder(r.id); old && old->due==r.due) r.rings = old->rings, r.quiet = old->quiet;
             next.push_back(std::move(r));
@@ -1559,6 +1691,7 @@ void Robot::update(uint32_t now) {
         for (auto &message : late) handle(message,now);
     }
     alarms(now);
+    keepFresh(now);
     if (remindAt && !reading() && !inbox.empty() && int32_t(now-remindAt)>=0) {
         ui.attend();
         ++reminded;

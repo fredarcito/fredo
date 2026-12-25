@@ -39,6 +39,15 @@ class Robot {
     bool ringing() const { return !ring.empty(); }
     void postpone();
     bool openModule(int index);
+    // The apps live on the board too: keepApps() gets all of them as text each time they
+    // change, and rememberApps() takes them back when he starts, with or without the computer.
+    void (*keepApps)(const std::string &) = nullptr;
+    void rememberApps(const std::string &json);
+    // An app whose data is public (live.hpp) is on the screen and wants the newest. The host
+    // brings the view and hands it to fresh(), empty if it could not.
+    void (*fetch)(const std::string &id, const std::string &source) = nullptr;
+    void fresh(const std::string &id, const std::string &view);
+    static constexpr int stale = 1200; // seconds: then it says how old it is
     std::time_t (*wall)() = [] { return std::time(nullptr); };
     static constexpr uint32_t ringMs = 60000;
     static constexpr int snoozeSeconds = 600, mostRings = 3;
@@ -53,7 +62,18 @@ class Robot {
     using S = std::string;
     S note; // the one that is open in the notes app
     void openNote(const S &key);
-    struct Module { S id, icon, initials, view, mood; };
+    // `fixed`: the mood it was saved with, if any. `made`: when its view was, or 0.
+    struct Module { S id, icon, initials, view, mood, fixed, source; bool alone = false; int64_t made = 0; };
+    static Module moduleFrom(const S &json);
+    // Notes deleted here that the computer may still have.
+    std::vector<S> forgotten;
+    bool linked = false, resend = true, asking = false;
+    uint32_t askAt = 0, agedAt = 0;
+    size_t keptApps = 0; // a mark of the last text: the board has no room for another copy
+    void storeApps();
+    void hideForgotten(std::vector<Module> &all, bool synced);
+    void keepFresh(uint32_t now);
+    void showAge();
     struct Item { S id, source, title, detail, label; bool ask, priority; std::vector<S> options; bool own = false; };
     // `due` in seconds since 1970. Quiet: it rang enough, and only waits in the mailbox.
     struct Reminder { S id, source, title; std::vector<S> options; int64_t due = 0; int rings = 0; bool quiet = false; };
