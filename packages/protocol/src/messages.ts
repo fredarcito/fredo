@@ -336,8 +336,8 @@ export const RobotCommand = z.discriminatedUnion('type', [
     })
     .describe('EXPERIMENTAL. Who can answer what the person says, by the name they gave each one and the name of its model (if known yet), and who does now. Sent on connect and whenever it changes. Not a screen message.'),
   z
-    .object({ type: z.literal('working'), ...envelope, on: z.boolean(), heard: text.optional(), doing: text.optional() })
-    .describe('EXPERIMENTAL. While the answer to what the person said is on its way: what was heard, then what the agent is doing, if it tells. Only to the robot they talked to, until one with `on` false. Not a screen message.'),
+    .object({ type: z.literal('working'), ...envelope, on: z.boolean(), heard: text.optional(), doing: text.optional(), where: text.optional() })
+    .describe('EXPERIMENTAL. While the answer to what the person said is on its way: what was heard, then what the agent is doing, and in which project, if it tells. Only to the robot they talked to, until one with `on` false. Not a screen message.'),
   z
     .object({ type: z.literal('relay'), ...envelope, url: z.string().nullable() })
     .describe('EXPERIMENTAL. Where the board finds this computer when it is away from home (packages/relay), or null if the person does not want that. Not a screen message.'),

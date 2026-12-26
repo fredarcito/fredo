@@ -1220,6 +1220,10 @@
             "doing": {
               "type": "string",
               "minLength": 1
+            },
+            "where": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "required": [
@@ -1228,7 +1232,7 @@
             "on"
           ],
           "additionalProperties": false,
-          "description": "EXPERIMENTAL. While the answer to what the person said is on its way: what was heard, then what the agent is doing, if it tells. Only to the robot they talked to, until one with `on` false. Not a screen message."
+          "description": "EXPERIMENTAL. While the answer to what the person said is on its way: what was heard, then what the agent is doing, and in which project, if it tells. Only to the robot they talked to, until one with `on` false. Not a screen message."
         },
         {
           "type": "object",

@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mkdtemp, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { REPLY_KEY, assistant, claudeArgs } from '../src/assistant.ts';
 import { Hermes } from '../src/programs.ts';
 import { startHub } from '../src/server.ts';
 import { connectFakeRobot, waitFor } from '../src/testing.ts';
-import { ClaudeSession, IDLE_MS } from '../src/warm.ts';
+import { type Along, ClaudeSession, IDLE_MS, onlyReads } from '../src/warm.ts';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -42,7 +42,7 @@ it('waits for a choice, persists it and never silently sends to the other agent'
   await app.request('/agents', post({selected:'codex'}));
   const result = await assistant(home, ready, ask).request('/question', question);
   expect(await result.text()).toContain('Respuesta de prueba');
-  expect(ask).toHaveBeenCalledWith(expect.objectContaining({agent:'codex'}),'¿Qué hora es?', undefined);
+  expect(ask).toHaveBeenCalledWith(expect.objectContaining({agent:'codex'}),'¿Qué hora es?', expect.anything());
   await assistant(home, async a => a === 'codex' ? 'login' : 'ready', ask).request('/question', question);
   expect(ask).toHaveBeenCalledTimes(1);
 });
@@ -53,7 +53,7 @@ it('uses the sole logged-in agent and current weather observations', async () =>
     .mockResolvedValueOnce(Response.json({results:[{name:'Cúcuta', latitude:7.89, longitude:-72.5}]}))
     .mockResolvedValueOnce(Response.json({current:{temperature_2m:31.5,relative_humidity_2m:47,weather_code:1,time:'2026-12-15T09:15'}})));
   const result = await app.request('/question', post({question:'clima de Cúcuta'}));
-  expect(ask).toHaveBeenCalledWith(expect.objectContaining({agent:'claude'}),'clima de Cúcuta', undefined);
+  expect(ask).toHaveBeenCalledWith(expect.objectContaining({agent:'claude'}),'clima de Cúcuta', expect.anything());
   const response = await result.text();
   expect(response).toContain('31.5');
   expect(response).toContain('"sky":"sun"');
@@ -89,7 +89,7 @@ it('keeps the list the person made, and answers with the name they gave', async 
   const later = assistant(home, ready, ask);
   expect(await later.who()).toMatchObject({assistants:[opus, chat], selected:chat});
   const card = await (await later.request('/question', question)).text();
-  expect(ask).toHaveBeenLastCalledWith(chat, '¿Qué hora es?', undefined);
+  expect(ask).toHaveBeenLastCalledWith(chat, '¿Qué hora es?', expect.anything());
   expect(card).toContain('"text":"ChatGPT"');
   // The one that answered is gone from the list: nobody is chosen for them.
   await later.request('/agents', post({assistants:[opus, {...opus, id:'a3', name:'Claude Sonnet', model:'sonnet'}]}));
@@ -335,6 +335,8 @@ it('starts a new conversation after two hours without questions', async () => {
   expect((await two.ask('nueva')).session).toBe('s2');
   expect(starts[2]).toEqual(claudeArgs);
   two.stop();
+  // Two sessions on one file only happen here: the first has to be done with it.
+  await vi.waitFor(async () => expect(JSON.parse(await readFile(join(home, 'claude-session.json'), 'utf8')).session).toBe('s2'));
   clock += IDLE_MS;
   const three = new ClaudeSession(home, claudeArgs, {answerMs: 1000, idleMs: IDLE_MS, start: fake, now: () => clock});
   await three.ask('mañana');
@@ -414,4 +416,60 @@ it('renders a compact English component with a real reply label', async () => {
   const {view} = await (await app.request('/question',post({question:'Show me a timer'}))).json();
   expect(view.elements.main.props.restartLabel).toBe('Restart');
   expect(view.elements.reply.props.items[0].label).toBe('Reply');
+});
+
+it('answers besides while a task is under way, and cancels it if they ask', async () => {
+  const asked: { text: string; along: Along; done: (text: string) => void }[] = [];
+  const app = assistant(home, only('claude'), (_, text, along = {}) => new Promise((resolve, reject) => {
+    asked.push({ text, along, done: t => resolve({ text: t }) });
+    along.signal?.addEventListener('abort', () => reject(Error('cancelled')));
+  }));
+  const shown = (card: unknown) => JSON.stringify(card);
+  const task = app.answer('cambiá los botones');
+  await vi.waitFor(() => expect(asked).toHaveLength(1));
+  asked[0]!.along.note!('Run the\n tests');
+  const other = app.answer('¿qué estás haciendo?');
+  await vi.waitFor(() => expect(asked).toHaveLength(2));
+  for (const part of ['"cambiá los botones"', '- Run the tests', 'only read']) expect(asked[1]!.text).toContain(part);
+  expect(shown(await app.answer('¿y?'))).toContain('Todavía te estoy contestando');
+  asked[1]!.done('{"lang":"es","text":"Pruebo los botones."}');
+  expect(shown(await other)).toContain('Pruebo los botones.');
+  expect(asked[0]!.along.signal!.aborted).toBe(false);
+  const stop = app.answer('cancelá eso');
+  await vi.waitFor(() => expect(asked).toHaveLength(3));
+  asked[2]!.done('{"lang":"es","text":"Listo","stop":true}');
+  expect((await stop).say?.text).toContain('Frené');
+  expect(shown(await task)).toContain('Tarea cancelada');
+  // Nothing under way: the usual conversation again.
+  void app.answer('hola');
+  await vi.waitFor(() => expect(asked).toHaveLength(4));
+  expect(asked[3]!.text).not.toContain('Meanwhile');
+  asked[3]!.done('hola');
+});
+
+it('only looks in the other conversation, and waits for a task that goes on telling what it does', async () => {
+  const reads = ['Read', 'WebSearch', 'mcp__claude_ai_Google_Calendar__list_events', 'mcp__claude_ai_Linear__ListIssues', 'mcp__x__linear_search'];
+  const changes = ['Bash', 'Edit', 'Write', 'mcp__claude_ai_Gmail__send_message', 'mcp__claude_ai_Linear__CreateIssue', 'mcp__x__get_or_create_drive', 'mcp__x__unlabel_thread', 'mcp__fredo__fredo_ask'];
+  expect(reads.filter(tool => !onlyReads(tool))).toEqual([]);
+  expect(changes.filter(onlyReads)).toEqual([]);
+  const child = fakeChild(), sent: any[] = [];
+  child.stdin.on('data', (data: Buffer) => sent.push(...String(data).trim().split('\n').map(line => JSON.parse(line))));
+  const say = (line: object) => child.stdout.write(JSON.stringify(line) + '\n');
+  const session = new ClaudeSession(home, [], { answerMs: 200, may: onlyReads, start: () => child as never });
+  const steps: unknown[] = [], notes: string[] = [];
+  const answer = session.ask('hola', undefined, { step: (...s) => steps.push(s), note: n => notes.push(n) });
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  for (const [i, tool] of ['Write', 'Read'].entries()) say({ type: 'control_request', request_id: `r${i}`, request: { subtype: 'can_use_tool', tool_name: tool, input: { a: 1 } } });
+  await vi.waitFor(() => expect(sent).toHaveLength(3));
+  expect(sent.slice(1).map(m => [m.response.request_id, m.response.response.behavior])).toEqual([['r0', 'deny'], ['r1', 'allow']]);
+  for (let i = 0; i < 4; i++) {
+    await new Promise(r => setTimeout(r, 100));
+    say({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: `cd ${process.cwd()} && KEY=abc npm test`, description: 'Run the tests' } }] } });
+  }
+  say({ type: 'result', session_id: 's', result: '', origin: { kind: 'task-notification' } });
+  say({ type: 'result', session_id: 's', result: 'ok' });
+  expect((await answer).text).toBe('ok');
+  expect(steps[0]).toEqual(['Corriendo las pruebas', basename(resolve('../..'))]);
+  expect(notes[0]).toBe('Run the tests');
+  session.stop();
 });

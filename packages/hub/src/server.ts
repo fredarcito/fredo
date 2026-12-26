@@ -325,7 +325,7 @@ export function createApp(
       status: state => status.set(voice, state),
       working: now => link?.send({
         type: 'working', id: `${voice}-${++answerSeq}`, on: !!now,
-        ...(now?.heard && { heard: now.heard.slice(0, 120) }), ...(now?.doing && { doing: now.doing.slice(0, 60) }),
+        ...(now?.heard && { heard: now.heard.slice(0, 120) }), ...(now?.doing && { doing: now.doing.slice(0, 60) }), ...(now?.where && { where: now.where.slice(0, 60) }),
       }),
       say: async (speech, signal) => {
         const to = link, raw = socket;

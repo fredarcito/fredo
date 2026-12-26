@@ -1125,6 +1125,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
         const S close = quoted ? "…\"" : "…";
         auto cut = [&](const S &all, float most) { return fit(all,most,close); };
         doing = cut(text,width);
+        place = fit(str(d,"where"),130);
         upper = lower = "";
         if (textWidth(text) > width) {
             size_t end = 0;
@@ -1784,13 +1785,19 @@ void Robot::drawWorking(Raster &r) const {
     const float tail = 2*pi*float(ms%uint32_t(turnMs))/turnMs - pi/2;
     for (int i=0;i<pieces;i++) r.arc(202,202,192,tail+i*piece,tail+(i+1)*piece,3,mix(0,0x12e6d9,in*(i+1)/pieces));
     if (r.dry) {
-        r.box.add(int(80*k),int(322*k),int(324*k),int(376*k));
+        r.box.add(int(74*k),int(313*k),int(330*k),int(388*k));
         return;
     }
     const bool late = ms>=patienceMs, longer = ms>=longMs;
-    const S time = std::to_string(ms/1000)+" s";
-    const S line = longer ? "Sigo en eso · "+time : late||upper.empty() ? doing : upper;
-    const S under = longer ? "Tocá para cancelar" : late ? time : lower;
+    const S time = ms<60000 ? std::to_string(ms/1000)+" s" : std::to_string(ms/60000)+" min";
+    if (longer) {
+        ui.write(r,(doing.empty() ? S("Sigo en eso") : doing).c_str(),202,321,quoted?0x96c9e6:0xfff3dd);
+        ui.write(r,(place.empty() ? time : place+" · "+time).c_str(),202,341,0x96c9e6);
+        ui.write(r,"Tocá para cancelar",202,361,0x96c9e6);
+        return;
+    }
+    const S line = late||upper.empty() ? doing : upper;
+    const S under = late ? time : lower;
     if (!line.empty()) ui.write(r,line.c_str(),202,under.empty()?339:335,quoted&&!longer?0x96c9e6:0xfff3dd);
     if (!under.empty()) ui.write(r,under.c_str(),202,360,0x96c9e6);
 }

@@ -116,7 +116,7 @@ class Robot {
     bool working = false;
     uint32_t workingSince = 0;
     // One line of it; or all that fits in two, while there is no time to tell.
-    S doing, upper, lower;
+    S doing, upper, lower, place;
     bool quoted = false;
     static constexpr uint32_t patienceMs = 10000, longMs = 30000;
     void drawWorking(Raster &r) const;

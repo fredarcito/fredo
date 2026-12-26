@@ -425,6 +425,9 @@ template <class Snapshot> static void testTalk(Snapshot snapshot) {
     run(20000);
     check(!ui.asleep() && ui.screen() == Screen::Face, "he is still at it, whatever the other agents do");
     snapshot("working-long");
+    working(R"(true,"heard":"¿Podés hacerlo?","doing":"Corriendo las pruebas","where":"repvue-next")");
+    run(200000);
+    snapshot("working-task");
     ui.pointerDown(233, 233);
     ui.pointerUp(233, 233);
     check(replies.find(R"({"type":"talk","state":"stop"})") != std::string::npos, "a tap says that they do not want it any more");

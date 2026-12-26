@@ -88,7 +88,7 @@ const HEARD_MS = 2500;
 export const PATIENCE_MS = 10_000;
 const MEANWHILE: Record<string, string> = { es: 'Dame un momento, estoy en eso.', en: 'Give me a moment, I’m on it.', pt: 'Um momento, estou vendo isso.' };
 /** What a robot shows while the answer is on its way. */
-export interface Working { heard?: string; doing?: string }
+export interface Working { heard?: string; doing?: string; where?: string }
 
 export interface TalkOptions {
   /** The agent's answer. */
@@ -108,7 +108,7 @@ export class Talk {
   private listener: Listener | undefined;
   private packets = 0;
   /** One for each answer on its way. */
-  private readonly answering = new Set<AbortController>();
+  private readonly answering = new Map<AbortController, Working>();
   private saying: AbortController | undefined;
   private readonly opts: TalkOptions;
 
@@ -134,18 +134,19 @@ export class Talk {
     this.listener = undefined;
     if (!listener) return this.opts.show(NOTHING);
     const asking = new AbortController();
-    this.answering.add(asking);
+    this.answering.set(asking, {});
     this.tell();
-    this.opts.working?.({});
+    this.now(asking, {});
     let lang = 'es', meanwhile: Promise<void> | undefined;
     const patience = setTimeout(() => {
       if (!this.listener && !this.saying) meanwhile = this.say({ text: MEANWHILE[lang] ?? MEANWHILE.es!, lang });
     }, PATIENCE_MS);
     const stopped = new Promise<null>(resolve => asking.signal.addEventListener('abort', () => resolve(null), { once: true }));
-    const card = await Promise.race([this.reply(listener, asking.signal, said => { lang = language(said); }), stopped]);
+    const card = await Promise.race([this.reply(listener, asking, said => { lang = language(said); }), stopped]);
     clearTimeout(patience);
     this.answering.delete(asking);
-    if (!this.answering.size) this.opts.working?.(null);
+    // An earlier one may still be under way: back to it.
+    this.opts.working?.([...this.answering.values()].at(-1) ?? null);
     this.tell();
     if (meanwhile) this.hush();
     if (!card) return;
@@ -157,7 +158,14 @@ export class Talk {
 
   /** They do not want the answer any more. */
   stop(): void {
-    for (const asking of this.answering) asking.abort();
+    for (const asking of this.answering.keys()) asking.abort();
+  }
+
+  /** The robot shows the last thing they asked. */
+  private now(asking: AbortController, working: Working): void {
+    if (!this.answering.has(asking)) return;
+    this.answering.set(asking, working);
+    if ([...this.answering.keys()].at(-1) === asking) this.opts.working?.(working);
   }
 
   private async say(speech: Speech): Promise<void> {
@@ -181,9 +189,9 @@ export class Talk {
     this.tell();
   }
 
-  private async reply(listener: Listener, signal: AbortSignal, heard: (said: string) => void): Promise<Card> {
+  private async reply(listener: Listener, asking: AbortController, heard: (said: string) => void): Promise<Card> {
     const seconds = this.packets * TALK_PACKET_MS / 1000;
-    const began = Date.now();
+    const began = Date.now(), signal = asking.signal;
     try {
       const said = await listener.text();
       // Never what they said: this goes to a file.
@@ -191,14 +199,15 @@ export class Talk {
       if (!said) return NOTHING;
       signal.throwIfAborted();
       heard(said);
-      this.opts.working?.({ heard: said });
+      this.now(asking, { heard: said });
       const shown = Date.now();
-      let doing = '', next: NodeJS.Timeout | undefined;
-      const step = (now: string) => {
+      let doing = '', where: string | undefined, next: NodeJS.Timeout | undefined;
+      const step = (now: string, project?: string) => {
         doing = now;
+        where = project ?? where;
         next ??= setTimeout(() => {
           next = undefined;
-          if (!signal.aborted) this.opts.working?.({ heard: said, doing });
+          if (!signal.aborted) this.now(asking, { heard: said, doing, ...(where && { where }) });
         }, Math.max(0, shown + HEARD_MS - Date.now()));
       };
       try {

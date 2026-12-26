@@ -6,16 +6,24 @@
 // question starts a new conversation.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 export interface Answer { text: string; session?: string }
 /** Goes along with a question: what the agent is doing, if it tells, and whether they still want the answer. */
-export interface Along { step?: (doing: string) => void; signal?: AbortSignal }
+export interface Along {
+  /** In a few words, for the screen; `where`: the project, if it is known. */
+  step?: (doing: string, where?: string) => void;
+  /** More of it, in the agent's own words: only for itself, to tell the person if they ask meanwhile. */
+  note?: (what: string) => void;
+  signal?: AbortSignal;
+}
 type Spawn = (args: string[]) => ChildProcessWithoutNullStreams;
 /** How long without questions before Fredo starts a new conversation. */
 export const IDLE_MS = 2 * 60 * 60_000;
-interface Options { answerMs: number; idleMs?: number; start?: Spawn; now?: () => number }
+/** `answerMs`: the longest silence; one that goes on telling what it does may take longer. `may`: the only tools it gets leave for. */
+interface Options { answerMs: number; may?: (tool: string) => boolean; idleMs?: number; start?: Spawn; now?: () => number }
 
 /** The model the person chose in Claude Code. */
 export const ownModel = () => readFile(join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json'), 'utf8')
@@ -42,17 +50,45 @@ const STEPS: Record<string, string> = {
   Agent: 'Pidiendo ayuda', Task: 'Pidiendo ayuda', StructuredOutput: 'Preparando la respuesta',
 };
 /** One of Claude Code's tools, in words: "mcp__claude_ai_Google_Calendar__list_events" is "Consultando Google Calendar". */
-export function stepOf(tool: string): string | undefined {
+export function stepOf(tool: string, input: Record<string, unknown> = {}): string | undefined {
   const server = /^mcp__(.+?)__/.exec(tool)?.[1];
-  if (!server) return STEPS[tool];
+  if (!server) {
+    const command = tool === 'Bash' && typeof input.command === 'string' ? input.command : '';
+    // Never the command itself: it may carry a password.
+    if (/(^|[\s:;&|])(test|tests|vitest|jest|pytest|ctest)\b/.test(command)) return 'Corriendo las pruebas';
+    if (/(^|[\s:;&|])(build|make|cmake|tsc|xcodebuild)\b/.test(command)) return 'Compilando';
+    if (/^(Edit|Write)$/.test(tool) && typeof input.file_path === 'string') return `Editando ${basename(input.file_path)}`;
+    return STEPS[tool];
+  }
   const name = server.replace(/^claude_ai_/, '').replace(/^plugin_.+_(?=[^_]+$)/, '').replace(/_+/g, ' ').trim();
   return `Consultando ${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+}
+
+/** The project where a tool works: the repository of its file, or of the folder its command goes to. */
+export function projectOf(input: Record<string, unknown> = {}): string | undefined {
+  const path = typeof input.file_path === 'string' ? input.file_path
+    : typeof input.command === 'string' ? /^\s*cd\s+"?([^\s"';&|]+)/.exec(input.command)?.[1]?.replace(/^~(?=\/|$)/, homedir()) : undefined;
+  if (!path?.startsWith('/')) return undefined;
+  for (let dir = path; dir !== dirname(dir) && dir !== homedir(); dir = dirname(dir))
+    if (existsSync(join(dir, '.git'))) return basename(dir);
+  return undefined;
+}
+
+const READS = new Set(['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'StructuredOutput', 'ToolSearch']);
+/** Whether a tool only looks. Of a connector's, by the verb of its name: "list_events", "SearchEntities". */
+export function onlyReads(tool: string): boolean {
+  const own = /^mcp__.+?__(.+)$/.exec(tool)?.[1];
+  if (!own) return READS.has(tool);
+  const words = own.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  const reads = /^(list|get|search|read|find|query|retrieve|describe|count|lookup)$/;
+  const writes = /^(create|update|delete|remove|add|set|send|post|write|edit|save|move|merge|run|execute|invoke|mark|respond|reply|forward|archive|upload|share|cancel|start|stop|close|submit|approve|or)$/;
+  return words.slice(0, 2).some(word => reads.test(word)) && !words.some(word => writes.test(word));
 }
 
 export class ClaudeSession {
   private child: ChildProcessWithoutNullStreams | undefined;
   private buffer = '';
-  private waiting: { resolve: (a: Answer) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; step?: Along['step'] } | undefined;
+  private waiting: { resolve: (a: Answer) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; step?: Along['step']; note?: Along['note'] } | undefined;
   private session: string | undefined;
   /** When the conversation last answered. */
   private at = 0;
@@ -70,14 +106,16 @@ export class ClaudeSession {
   private readonly args: string[];
   private readonly answerMs: number;
   private readonly idleMs: number;
+  private readonly may: Options['may'];
   private readonly start: Spawn;
   private readonly now: () => number;
 
-  constructor(home: string, args: string[], { answerMs, idleMs = IDLE_MS, start = spawnClaude, now = Date.now }: Options) {
+  constructor(home: string, args: string[], { answerMs, may, idleMs = IDLE_MS, start = spawnClaude, now = Date.now }: Options) {
     this.file = join(home, 'claude-session.json');
     this.args = args;
     this.answerMs = answerMs;
     this.idleMs = idleMs;
+    this.may = may;
     this.start = start;
     this.now = now;
   }
@@ -113,7 +151,7 @@ export class ClaudeSession {
   }
 
   /** Sends a question to the conversation and resolves with its answer. */
-  async ask(question: string, model?: string, { step, signal }: Along = {}): Promise<Answer> {
+  async ask(question: string, model?: string, { step, note, signal }: Along = {}): Promise<Answer> {
     // With another model the conversation goes on, in a new process.
     if (!this.waiting && this.model !== model) {
       this.stop();
@@ -133,7 +171,7 @@ export class ClaudeSession {
         this.stop();
         reject(new Error(why));
       };
-      const waiting = { resolve, reject, step, timer: setTimeout(() => drop('timeout'), this.answerMs) };
+      const waiting = { resolve, reject, step, note, timer: setTimeout(() => drop('timeout'), this.answerMs) };
       this.waiting = waiting;
       signal?.addEventListener('abort', () => drop('cancelled'), { once: true });
       this.child!.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: question } })}\n`);
@@ -154,15 +192,28 @@ export class ClaudeSession {
     while ((end = this.buffer.indexOf('\n')) >= 0) {
       const line = this.buffer.slice(0, end);
       this.buffer = this.buffer.slice(end + 1);
-      let message: { type?: unknown; session_id?: unknown; result?: unknown; structured_output?: unknown; is_error?: unknown; message?: { content?: unknown } };
+      let message: { type?: unknown; session_id?: unknown; result?: unknown; structured_output?: unknown; is_error?: unknown; origin?: { kind?: unknown }; message?: { content?: unknown }; request_id?: unknown; request?: { subtype?: unknown; tool_name?: unknown; input?: unknown } };
       try { message = JSON.parse(line); } catch { continue; }
+      this.waiting?.timer.refresh();
+      if (message.type === 'control_request' && message.request?.subtype === 'can_use_tool') {
+        const { tool_name: tool, input } = message.request;
+        const response = this.may?.(String(tool)) ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'Here you can only read.' };
+        this.child?.stdin.write(`${JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response } })}\n`);
+        continue;
+      }
       if (message.type === 'assistant' && Array.isArray(message.message?.content)) {
-        for (const part of message.message.content as { type?: unknown; name?: unknown }[]) {
-          const doing = part?.type === 'tool_use' && typeof part.name === 'string' ? stepOf(part.name) : undefined;
-          if (doing) this.waiting?.step?.(doing);
+        for (const part of message.message.content as { type?: unknown; name?: unknown; text?: unknown; input?: Record<string, unknown> }[]) {
+          if (part?.type === 'text' && typeof part.text === 'string') this.waiting?.note?.(part.text);
+          if (part?.type !== 'tool_use' || typeof part.name !== 'string') continue;
+          const doing = stepOf(part.name, part.input);
+          if (doing) this.waiting?.step?.(doing, projectOf(part.input));
+          const what = typeof part.input?.description === 'string' ? part.input.description : doing;
+          if (what) this.waiting?.note?.(what);
         }
       }
       if (message.type !== 'result') continue;
+      // Of a command it left running, not of the question: resuming an interrupted task brings one, empty, first.
+      if (message.origin?.kind === 'task-notification') continue;
       const result = message.structured_output ? JSON.stringify(message.structured_output) : message.result;
       const ok = message.is_error !== true && typeof result === 'string';
       // Only a conversation that answered is saved: Claude Code writes it then.

@@ -174,8 +174,35 @@ describe('while the answer is on its way', () => {
     expect([t.cards, t.said]).toEqual([[], []]);
   });
 
+  it('goes back to the task under way after another question', async () => {
+    const seen: (Working | null)[] = [], cards: string[] = [], asked: Along[] = [], answers: ((body: string) => void)[] = [];
+    const talk = new Talk({
+      listen: () => ({ hear() {}, text: async () => `pregunta ${asked.length + 1}`, cancel() {} }),
+      answer: (_, a) => { asked.push(a); return new Promise(resolve => answers.push(body => resolve(notice('Fredo', body)))); },
+      show: c => cards.push(JSON.stringify(c.view)), status() {}, working: w => seen.push(w),
+    });
+    talk.hear(piece);
+    const task = talk.end();
+    await vi.advanceTimersByTimeAsync(3000);
+    asked[0]!.step!('Corriendo las pruebas', 'fredo');
+    await vi.advanceTimersByTimeAsync(10);
+    talk.hear(piece);
+    const other = talk.end();
+    await vi.advanceTimersByTimeAsync(3000);
+    asked[0]!.step!('Compilando');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(seen.at(-1)).toEqual({ heard: 'pregunta 2' });
+    answers[1]!('Estoy compilando.');
+    await other;
+    expect(seen.at(-1)).toEqual({ heard: 'pregunta 1', doing: 'Compilando', where: 'fredo' });
+    answers[0]!('Listo.');
+    await task;
+    expect(seen.at(-1)).toBeNull();
+    expect(cards.map(c => /Estoy compilando|Listo/.exec(c)?.[0])).toEqual(['Estoy compilando', 'Listo']);
+  });
+
   it('puts the tools in words', () => {
-    expect(['WebSearch', 'mcp__claude_ai_Google_Calendar__list_events', 'mcp__plugin_sentry_sentry__find', 'mcp__linear__get_issue', 'TodoWrite'].map(stepOf))
+    expect(['WebSearch', 'mcp__claude_ai_Google_Calendar__list_events', 'mcp__plugin_sentry_sentry__find', 'mcp__linear__get_issue', 'TodoWrite'].map(tool => stepOf(tool)))
       .toEqual(['Buscando en internet', 'Consultando Google Calendar', 'Consultando Sentry', 'Consultando Linear', undefined]);
   });
 });
@@ -259,10 +286,10 @@ it('tells the agent that a question was spoken, and leaves out the button to wri
   const ask = vi.fn(async () => ({ text: 'Respuesta' }));
   const app = assistant(dir, async a => (a === 'claude' ? 'ready' : 'missing'), ask);
   const spoken = JSON.stringify(await app.answer('aprobá el pulol rico este', true));
-  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ agent: 'claude' }), expect.stringMatching(/^aprobá el pulol rico este\n\[Spoken/), undefined);
+  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ agent: 'claude' }), expect.stringMatching(/^aprobá el pulol rico este\n\[Spoken/), expect.anything());
   expect(spoken).toContain('Respuesta');
   expect(spoken).not.toContain('Responder');
   const written = JSON.stringify(await app.answer('hola'));
-  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ agent: 'claude' }), 'hola', undefined);
+  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ agent: 'claude' }), 'hola', expect.anything());
   expect(written).toContain('Responder');
 });

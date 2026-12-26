@@ -38,6 +38,7 @@ export const answerSchema = JSON.stringify({
     learn:{type:'array',maxItems:20,description:'Only when they ask Fredo to remember, correct or forget something about them.',
       items:{type:'object',required:['do'],properties:{do:{type:'string',enum:['remember','change','forget']},id:string,text:string}}},
     call:{type:'boolean',description:'true only if they ask for their own phone to ring.'},
+    stop:{type:'boolean',description:'true only if they ask to cancel the other task you were told is under way.'},
     viewJson:{type:'string',description:'Required for visual answers. JSON string of a catalog view or one component. Example: {"type":"timer","props":{"seconds":1500,"running":false}}'},
   },
 });
@@ -85,7 +86,7 @@ export function decode(answer: string, fallback: string) {
   // One that cannot be understood spoils them all: better to say so than to save half.
   const memo = data.memo === undefined || (Array.isArray(data.memo) && !data.memo.length) ? [] : Memo.array().max(5).safeParse(data.memo).data;
   const learn = data.learn === undefined || (Array.isArray(data.learn) && !data.learn.length) ? [] : Learn.array().max(20).safeParse(data.learn).data;
-  return {data, lang, label, more, back, text, city, country, conditions, memo, learn, call: data.call === true};
+  return {data, lang, label, more, back, text, city, country, conditions, memo, learn, call: data.call === true, stop: data.stop === true};
 }
 
 function collection(data: Obj) {
