@@ -1115,6 +1115,8 @@ bool Robot::handle(const S &raw, uint32_t now) {
     if (type == "working") {
         const bool on = field(d,"on").IsTrue();
         if (on && !working) workingSince = now;
+        // It began before he connected.
+        if (auto &ms = field(d,"ms"); on && ms.IsNumber()) workingSince = now - uint32_t(std::clamp(ms.GetDouble(),0.,8.64e7));
         working = on;
         S text = str(d,"doing"), heard = str(d,"heard");
         quoted = text.empty() && !heard.empty();

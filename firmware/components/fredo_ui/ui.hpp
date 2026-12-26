@@ -69,6 +69,8 @@ class Ui {
     bool showingView(const View &v) const { return view_ == &v; }
     bool showingView() const { return view_ != nullptr; }
     void pointerDown(int x, int y);
+    // Whether what is shown there does something with a touch. In pixels, as pointerDown.
+    bool responds(int x, int y) const;
     void pointerMove(int x, int y);
     void pointerUp(int x, int y);
     void scroll(float pixels);

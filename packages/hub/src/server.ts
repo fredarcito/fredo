@@ -311,43 +311,53 @@ export function createApp(
   });
 
   /**
-   * One robot's conversation, here or on the local network (lan.ts). One that
-   * cannot answer shows everything, but what the person does or says on it is ignored.
+   * What the person says to a robot, and where the answer goes. A paired board keeps its own
+   * while it is away (no network, or turned off), so what they asked goes on and waits for it.
    */
-  const robotSocket = (answers = true): WSEvents => {
-    let link: RobotLink | null = null;
-    let socket: { send(data: Uint8Array<ArrayBuffer>): void } | undefined;
+  interface Mouth { talk: Talk; to?: RobotLink | undefined; raw?: { send(data: Uint8Array<ArrayBuffer>): void } | undefined; missed?: Card | undefined }
+  const mouths = new Map<string, Mouth>();
+  const newMouth = (agent: Answers): Mouth => {
     const voice = `talk:${++voices}`;
-    let carrier: Carrier | undefined;
-    const talk = agent && answers ? new Talk({
+    const mouth: Mouth = { talk: new Talk({
       answer: (said, along) => agent.answer(said.slice(0, 1000), true, along),
-      show: card => link?.send(answerCommand(card)),
+      show: card => { if (mouth.to) mouth.to.send(answerCommand(card)); else mouth.missed = card; },
       status: state => status.set(voice, state),
-      working: now => link?.send({
+      working: now => mouth.to?.send({
         type: 'working', id: `${voice}-${++answerSeq}`, on: !!now,
         ...(now?.heard && { heard: now.heard.slice(0, 120) }), ...(now?.doing && { doing: now.doing.slice(0, 60) }), ...(now?.where && { where: now.where.slice(0, 60) }),
+        ...(now?.ms !== undefined && { ms: now.ms }),
       }),
       say: async (speech, signal) => {
-        const to = link, raw = socket;
+        const { to, raw } = mouth;
         if (!speaker?.on || !to || !raw || robots.get(to)?.kind !== 'device') return;
-        const tell = (state: 'start' | 'end') => { if (link === to) to.send({ type: 'voice', id: `${voice}-${++answerSeq}`, state }); };
+        const tell = (state: 'start' | 'end') => { if (mouth.to === to) to.send({ type: 'voice', id: `${voice}-${++answerSeq}`, state }); };
         tell('start');
         try {
-          await speaker.speak(speech, packet => { if (link === to) raw.send(packet as Uint8Array<ArrayBuffer>); }, signal);
+          await speaker.speak(speech, packet => { if (mouth.to === to) raw.send(packet as Uint8Array<ArrayBuffer>); }, signal);
         } finally {
           tell('end');
         }
       },
       ...(listen && { listen }),
-    }) : undefined;
+    }) };
+    return mouth;
+  };
+
+  /**
+   * One robot's conversation, here or on the local network (lan.ts). One that
+   * cannot answer shows everything, but what the person does or says on it is ignored.
+   */
+  const robotSocket = (answers = true, who?: string): WSEvents => {
+    let link: RobotLink | null = null;
+    let mouth: Mouth | undefined;
+    let carrier: Carrier | undefined;
     return {
       onOpen(_event, ws) {
         sockets.add(ws);
-        socket = ws;
       },
       onMessage(event, ws) {
         if (typeof event.data !== 'string') {
-          if (link) talk?.hear(new Uint8Array(event.data as ArrayBuffer));
+          if (link) mouth?.talk.hear(new Uint8Array(event.data as ArrayBuffer));
           return;
         }
         let data: unknown;
@@ -369,6 +379,12 @@ export function createApp(
             connectedAt: new Date().toISOString(),
           });
           dispatcher.addRobot(self);
+          if (agent && answers) {
+            mouth = (who !== undefined && mouths.get(who)) || newMouth(agent);
+            if (who !== undefined) mouths.set(who, mouth);
+            mouth.to = self;
+            mouth.raw = ws as unknown as Mouth['raw'];
+          }
           if (agent && notes && answers) own.add(self);
           void modulesCommand(self).then(cmd => {
             if (link === self) self.send(cmd);
@@ -386,6 +402,9 @@ export function createApp(
           self.send(inboxCommand(inbox.list()));
           const url = msg.robot.kind === 'device' ? away?.() : undefined;
           if (url !== undefined) self.send(relayCommand(url));
+          mouth?.talk.again();
+          if (mouth?.missed) self.send(answerCommand(mouth.missed));
+          if (mouth) mouth.missed = undefined;
         } else if (link && msg.type === 'seen') {
           status.seen();
         } else if (link && !answers) {
@@ -430,19 +449,24 @@ export function createApp(
         } else if (link && msg.type === 'priority') {
           inbox.setPriority(msg.source, msg.on);
         } else if (link && msg.type === 'talk') {
-          if (msg.state === 'end') void talk?.end();
-          else if (msg.state === 'hush') talk?.hush();
-          else if (msg.state === 'stop') talk?.stop();
-          else talk?.cancel();
+          if (msg.state === 'end') void mouth?.talk.end();
+          else if (msg.state === 'hush') mouth?.talk.hush();
+          else if (msg.state === 'stop') mouth?.talk.stop();
+          else mouth?.talk.cancel();
         } else if (link && msg.type === 'assistant') {
           void agent?.change({ selected: msg.id });
         }
       },
       onClose(_event, ws) {
         sockets.delete(ws);
-        talk?.cancel();
-        talk?.stop();
-        talk?.hush();
+        // Not if it is already back, on another connection.
+        if (mouth && mouth.to === link) {
+          mouth.to = mouth.raw = undefined;
+          mouth.talk.cancel();
+          mouth.talk.hush();
+          if (who === undefined) mouth.talk.stop();
+          else if (!mouth.talk.busy && !mouth.missed) mouths.delete(who);
+        }
         if (!link) return;
         dispatcher.removeRobot(link);
         robots.delete(link);
@@ -462,6 +486,7 @@ export function createApp(
   const closeSockets = () => {
     for (const ws of sockets) ws.close(1001, 'hub shutting down');
     sockets.clear();
+    for (const { talk } of mouths.values()) talk.stop();
   };
 
   return { app, injectWebSocket, closeSockets, live, robotSocket };
@@ -543,7 +568,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   if (meetings && opts.appKey) app.route('/', meetings.routes(opts.appKey));
   if (scribe && opts.appKey) app.route('/', scribe.routes(opts.appKey));
   app.route('/', watch.routes(opts.appKey));
-  const lan = opts.lan && new Lan(() => robotSocket(), { ...opts.lan, changed: () => relay?.refresh() });
+  const lan = opts.lan && new Lan(who => robotSocket(true, who), { ...opts.lan, changed: () => relay?.refresh() });
   if (lan && opts.relay && opts.appKey) {
     relay = new Relay({ keys: () => lan.keys(), port: () => lan.port }, opts.relay, () => dispatcher.sync(relayCommand(relay!.url)));
     app.route('/', relay.routes(opts.appKey));

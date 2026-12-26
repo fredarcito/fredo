@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { assistant } from '../src/assistant.ts';
 import { announcement } from '../src/lan.ts';
 import { startHub, type Hub } from '../src/server.ts';
 import { waitFor } from '../src/testing.ts';
@@ -75,6 +76,53 @@ describe('paired boards on the local network', () => {
     await waitFor(() => board.messages.some(m => m.type === 'inbox' && (m.items as unknown[]).length === 1));
     board.ws.send(JSON.stringify({ type: 'answer', id: 'q', approved: true }));
     expect(await (await asked).json()).toMatchObject({ approved: true });
+  });
+
+  it('goes on with what they asked while the board is away, and gives it when it is back', async () => {
+    await hub.close();
+    const asked: { signal: AbortSignal; answer: (text: string) => void }[] = [];
+    hub = await startHub({
+      port: 0, lan: { file, port: 0, announce: false, pairTimeoutMs: 400 }, listen: () => ({ hear() {}, text: async () => 'hacelo', cancel() {} }),
+      assistant: changed => assistant(dir, async a => (a === 'claude' ? 'ready' : 'missing'),
+        (_to, _text, along) => new Promise(resolve => asked.push({ signal: along!.signal!, answer: text => resolve({ text }) })), changed, async () => ({ models: [] })),
+    });
+    const { key, board } = await pairBoard();
+    const talk = (to: typeof board) => { to.ws.send(new Uint8Array(180).fill(7)); to.ws.send(JSON.stringify({ type: 'talk', state: 'end' })); };
+    const leave = async (from: typeof board) => { from.ws.close(); await waitFor(() => hub.dispatcher.robotCount === 0); };
+    const back = async () => {
+      const again = dial('fredo-1', key);
+      await again.opened;
+      again.ws.send(JSON.stringify({ type: 'hello', protocol: 1, robot: { kind: 'device', name: 'Fredo' } }));
+      await waitFor(() => hub.dispatcher.robotCount === 1 && again.messages.some(m => m.type === 'inbox'));
+      return again;
+    };
+    const says = (to: typeof board, text: string) => to.messages.some(m => m.type === 'view' && JSON.stringify(m).includes(text));
+    talk(board);
+    await waitFor(() => asked.length === 1);
+    await leave(board);
+    const second = await back();
+    await waitFor(() => second.messages.some(m => m.type === 'working'));
+    expect(second.messages.find(m => m.type === 'working')).toMatchObject({ on: true, heard: 'hacelo', ms: expect.any(Number) });
+    asked[0]!.answer('Primera lista');
+    await waitFor(() => says(second, 'Primera lista'));
+    // Over while it is away: it waits, and comes once.
+    talk(second);
+    await waitFor(() => asked.length === 2);
+    await leave(second);
+    expect(asked[1]!.signal.aborted).toBe(false);
+    asked[1]!.answer('Segunda lista');
+    await new Promise(r => setTimeout(r, 50));
+    const third = await back();
+    await waitFor(() => says(third, 'Segunda lista'));
+    await leave(third);
+    const fourth = await back();
+    await new Promise(r => setTimeout(r, 50));
+    expect(says(fourth, 'lista')).toBe(false);
+    // A tap still cancels.
+    talk(fourth);
+    await waitFor(() => asked.length === 3);
+    fourth.ws.send(JSON.stringify({ type: 'talk', state: 'stop' }));
+    await waitFor(() => asked[2]!.signal.aborted);
   });
 
   it('rejects a wrong code, a wrong key, a spent code and plain connections', async () => {

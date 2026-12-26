@@ -88,7 +88,7 @@ const HEARD_MS = 2500;
 export const PATIENCE_MS = 10_000;
 const MEANWHILE: Record<string, string> = { es: 'Dame un momento, estoy en eso.', en: 'Give me a moment, I’m on it.', pt: 'Um momento, estou vendo isso.' };
 /** What a robot shows while the answer is on its way. */
-export interface Working { heard?: string; doing?: string; where?: string }
+export interface Working { heard?: string; doing?: string; where?: string; ms?: number }
 
 export interface TalkOptions {
   /** The agent's answer. */
@@ -109,6 +109,7 @@ export class Talk {
   private packets = 0;
   /** One for each answer on its way. */
   private readonly answering = new Map<AbortController, Working>();
+  private readonly since = new WeakMap<AbortController, number>();
   private saying: AbortController | undefined;
   private readonly opts: TalkOptions;
 
@@ -135,6 +136,7 @@ export class Talk {
     if (!listener) return this.opts.show(NOTHING);
     const asking = new AbortController();
     this.answering.set(asking, {});
+    this.since.set(asking, Date.now());
     this.tell();
     this.now(asking, {});
     let lang = 'es', meanwhile: Promise<void> | undefined;
@@ -159,6 +161,17 @@ export class Talk {
   /** They do not want the answer any more. */
   stop(): void {
     for (const asking of this.answering.keys()) asking.abort();
+  }
+
+  /** Whether something they asked has no answer yet. */
+  get busy(): boolean {
+    return this.answering.size > 0;
+  }
+
+  /** The robot was away and is back: what it missed of the answer on its way. */
+  again(): void {
+    const last = [...this.answering].at(-1);
+    if (last) this.opts.working?.({ ...last[1], ms: Date.now() - (this.since.get(last[0]) ?? Date.now()) });
   }
 
   /** The robot shows the last thing they asked. */

@@ -327,8 +327,9 @@ static void touch(lv_event_t *event) {
     // Mirrored, the first column and row come as 466: one past the glass, and the UI ignores it.
     p.x = std::clamp<int32_t>(p.x, 0, Ui::size - 1);
     p.y = std::clamp<int32_t>(p.y, 0, Ui::size - 1);
-    // A touch only silences him: what it was over stays as it is.
-    if (lv_event_get_code(event) == LV_EVENT_PRESSED && hush()) {
+    // While he reads aloud they may open "Ver más" and follow the text. Anywhere else a
+    // touch only silences him: what it was over stays as it is.
+    if (lv_event_get_code(event) == LV_EVENT_PRESSED && !ui.responds(p.x, p.y) && hush()) {
         woken = true;
         return;
     }

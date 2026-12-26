@@ -2416,8 +2416,10 @@ static void test(bool capture, bool review, bool motion) {
     ui.pointerUp(230, 194);
     step(500);
     check(live.value("l") == 67, "scroll clamps to last row");
+    check(ui.responds(230, 315) && !ui.responds(4, 230), "a touch there does something, and one on nothing does not");
     press(230, 315);
     check(live.expanded(), "row opens full detail");
+    check(ui.responds(4, 230), "the whole panel takes the finger");
     press(230, 160);
     check(!live.expanded() && live.value("l") == 67, "return at same offset");
     ui.scroll(-240);

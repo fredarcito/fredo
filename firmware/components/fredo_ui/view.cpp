@@ -1415,6 +1415,50 @@ void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
     }
 }
 
+// The control under a finger, or -1.
+int View::find(float x, float y) const {
+    const auto &v = *impl;
+    for (int i = v.used - 1; i >= 0; --i) {
+        const auto &n = v.nodes[i];
+        if (n.box.w <= 0 || !n.box.contains(x, y))
+            continue;
+        switch (n.type) {
+        case Buttons:
+        case Counter:
+        case Slider:
+        case Timer:
+        case Toggle:
+        case Wave:
+        case Checklist:
+        case Calendar:
+        case Carousel:
+        case Character:
+            return i;
+        case List:
+            if (n.n <= 3) continue;
+            return i;
+        case Label:
+        case Text:
+        case Title:
+        case Row:
+            if (!n.cut && !(n.type == Row && *str(*n.props, "detail")) && !flag(*n.props, "press") && !*str(*n.props, "more"))
+                continue;
+            return i;
+        default:
+            continue;
+        }
+    }
+    // A finger that lands beside a slider still means the slider.
+    for (int i = v.used - 1; i >= 0; --i) {
+        const auto &n = v.nodes[i];
+        if (n.type == Slider && n.box.w > 0 && std::abs(x - n.box.x) < n.box.w / 2 + 30 && std::abs(y - n.box.y) < n.box.h / 2 + 16)
+            return i;
+    }
+    return -1;
+}
+bool View::responds(float x, float y) const {
+    return impl && (open_ || (impl->list && impl->list->box.contains(x, y)) || find(x, y) >= 0);
+}
 bool View::touch(Touch event, float x, float y, uint32_t now) {
     if (!impl)
         return false;
@@ -1455,49 +1499,8 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
         }
         v.pressX = x;
         v.pressY = y;
-        v.held = -1;
-        for (int i = v.used - 1; i >= 0; --i) {
-            auto &n = v.nodes[i];
-            if (n.box.w <= 0 || !n.box.contains(x, y))
-                continue;
-            switch (n.type) {
-            case Buttons:
-            case Counter:
-            case Slider:
-            case Timer:
-            case Toggle:
-            case Wave:
-            case Checklist:
-            case Calendar:
-            case Carousel:
-            case Character:
-                v.held = i;
-                break;
-            case List:
-                if (n.n <= 3) continue;
-                v.held = i;
-                break;
-            case Label:
-            case Text:
-            case Title:
-            case Row:
-                if (!n.cut && !(n.type == Row && *str(*n.props, "detail")) && !flag(*n.props, "press") && !*str(*n.props, "more"))
-                    continue;
-                v.held = i;
-                break;
-            default:
-                continue;
-            }
-            break;
-        }
+        v.held = find(x, y);
     }
-    if (event == Touch::Down && v.held < 0)
-        // A finger that lands beside a slider still means the slider.
-        for (int i = v.used - 1; i >= 0 && v.held < 0; --i) {
-            const auto &n = v.nodes[i];
-            if (n.type == Slider && n.box.w > 0 && std::abs(x - n.box.x) < n.box.w / 2 + 30 && std::abs(y - n.box.y) < n.box.h / 2 + 16)
-                v.held = i;
-        }
     if (v.tracking && event != Touch::Down) {
         v.dragging |= std::abs(y - v.pressY) > 7;
         if (event == Touch::Up) v.tracking = false;

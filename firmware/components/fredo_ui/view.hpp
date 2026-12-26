@@ -33,6 +33,8 @@ class View {
     bool redraw(uint32_t now) const;
     void draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity);
     bool touch(Touch event, float x, float y, uint32_t now);
+    // Whether a finger there does something: a control, a list, "Ver más" or its panel.
+    bool responds(float x, float y) const;
     double value(const char *key) const;
     // "Ver más": a panel over the view with the full text, scrolled by dragging and
     // closed by a tap (face.json components.*.expand).
@@ -64,6 +66,7 @@ class View {
     // In the panel's units; after a flick it runs on to `goal_`.
     float scroll_ = 0, goal_ = 0, maxScroll_ = 0, dragY_ = 0, flick_ = 0;
     uint32_t dragAt_ = 0;
+    int find(float x, float y) const;
     void drawPanel(Raster &r, lv_obj_t *canvas, float opacity);
 };
 } // namespace fredo

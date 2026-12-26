@@ -679,6 +679,7 @@ FREDO_HOT void Ui::drawCard(Raster &r) const {
         r.arc(p.x, p.y, 202 * p.scale, -pi / 2, pi * 1.5f, 1.2f, mix(0, surfaceEdge, shown));
 }
 #endif
+bool Ui::responds(int x, int y) const { return view_ && view_->responds(x / k, y / k); }
 void Ui::pointerDown(int x, int y) {
     if (x < 0 || y < 0 || x >= size || y >= size)
         return;

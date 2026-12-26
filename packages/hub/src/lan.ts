@@ -56,11 +56,11 @@ export class Lan {
   private server: Server | undefined;
   private opening: Promise<void> | undefined;
   private stopAnnouncing: (() => void) | undefined;
-  private readonly socket: () => WSEvents;
+  private readonly socket: (identity: string) => WSEvents;
   private readonly opts: LanOptions;
 
   /** `socket` gives each connection the hub's usual robot conversation. */
-  constructor(socket: () => WSEvents, opts: LanOptions = {}) {
+  constructor(socket: (identity: string) => WSEvents, opts: LanOptions = {}) {
     this.socket = socket;
     this.opts = opts;
     this.load();
@@ -206,7 +206,7 @@ export class Lan {
         },
       };
     }
-    const events = this.socket();
+    const events = this.socket(identity);
     return {
       ...events,
       onOpen: (event, ws) => {
