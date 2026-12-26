@@ -8,7 +8,7 @@
 // Always silent and exit 0: it never affects Claude Code.
 
 import { createFredo } from '@fredo/sdk';
-import { sendBusy } from './busy-send.ts';
+import { sendBusy, sendStep } from './busy-send.ts';
 import { listPending, removePending } from './pending.ts';
 import { askIdFor, sourceFor, type ToolCallInput } from './permission.ts';
 
@@ -34,6 +34,7 @@ async function main(): Promise<void> {
     const id = SESSION_EVENTS.has(event) ? undefined : input.tool_use_id;
     await sendBusy({ source: sourceFor(input, false), ...(id && { id }), on: false }).catch(() => undefined);
   }
+  if (TOOL_EVENTS.has(event)) await sendStep({ source: sourceFor(input, false) }).catch(() => undefined);
   const open = listPending(input.session_id);
   let ids: string[];
   if (TOOL_EVENTS.has(event)) {

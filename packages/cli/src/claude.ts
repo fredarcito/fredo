@@ -34,15 +34,18 @@ function command(root: string, file: string): string {
   return [process.env.FREDO_APP ? quote(node()) : node(), ...args, quote(path)].join(' ');
 }
 
+/** The tools worth telling on the screen while it works. Never every tool: a hook on AskUserQuestion can keep its dialog from showing. */
+const STEP_TOOLS = 'Bash|Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob|WebFetch|WebSearch|Agent|Task|mcp__.*';
+
 /** Fredo's hooks, as Claude Code settings, pointing at the files under root. */
 export function fredoHooks(root: string): Hooks {
   const withdraw: Hook = { type: 'command', command: command(root, 'withdraw'), async: true, timeout: 10 };
   const notify: Hook = { type: 'command', command: command(root, 'notify'), async: true, timeout: 10 };
   return {
     PermissionRequest: [{ matcher: '*', hooks: [{ type: 'command', command: command(root, 'permission-request'), timeout: 86400 }] }],
-    // Only these: a hook on every tool can keep its dialog from showing.
+    // Only these: a hook on every tool can keep a question's dialog from showing.
     PreToolUse: [{ matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: command(root, 'ask-user-question'), timeout: 86400 }] },
-      { matcher: 'Bash', hooks: [{ type: 'command', command: command(root, 'busy'), async: true, timeout: 10 }] }],
+      { matcher: STEP_TOOLS, hooks: [{ type: 'command', command: command(root, 'busy'), async: true, timeout: 10 }] }],
     PostToolUse: [{ matcher: '*', hooks: [withdraw] }],
     PostToolUseFailure: [{ matcher: '*', hooks: [withdraw] }],
     Stop: [{ hooks: [withdraw, notify] }],
@@ -76,6 +79,7 @@ export function codexHooks(root: string): Hooks {
   return {
     PermissionRequest: [{ hooks: [hook('permission-request', 70)] }],
     UserPromptSubmit: [{ hooks: [hook('notify', 5)] }],
+    PreToolUse: [{ hooks: [hook('busy', 5)] }],
     Stop: [{ hooks: [hook('notify', 5)] }],
   };
 }

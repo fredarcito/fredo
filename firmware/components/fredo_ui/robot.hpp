@@ -120,6 +120,14 @@ class Robot {
     bool quoted = false;
     static constexpr uint32_t patienceMs = 10000, longMs = 30000;
     void drawWorking(Raster &r) const;
+    // Another agent thinks, and says what about (status): who, what it does now, since when
+    // and since when there are no news. Short waits show only the gears.
+    S taskWho, taskDoing;
+    uint32_t taskSince = 0, taskNews = 0;
+    static constexpr uint32_t taskMs = 5000, taskTimeMs = 60000, taskQuietMs = 120000;
+    S taskLines[3], taskDrawn; // what is on the screen, worked out in the dry run
+    void drawTask(Raster &r, bool shown);
+    static S fit(const S &all, float most, const S &close = "…");
     bool waiting = false, screenCommand = false, hearing = false;
     void home();
     bool display(const S &json, const S &emotion = "");

@@ -435,6 +435,38 @@ template <class Snapshot> static void testTalk(Snapshot snapshot) {
     run(400);
     check(mood() == "neutral", "without the computer nobody is answering");
     robot.handle(R"({"type":"status","state":"idle"})", ticks);
+    // An agent works on the computer: who, what it does and for how long.
+    run(1200);
+    auto written = [] { // lit pixels where the text goes, under the head
+        int lit = 0;
+        for (int y = int(316 * fredo::k); y < int(386 * fredo::k); ++y)
+            for (int x = int(80 * fredo::k); x < int(324 * fredo::k); ++x)
+                lit += (fredo::unpack(panel[y * size + x]) >> 8 & 255) > 120;
+        return lit;
+    };
+    const int blank = written();
+    auto task = [&](const char *rest) { check(robot.handle(std::string(R"({"type":"status","state":"thinking","who":"Claude Code","where":"fredo",)") + rest + "}", ticks), "task"); };
+    task(R"("ms":0,"quiet":0,"doing":"Leyendo archivos")");
+    run(3000);
+    check(written() == blank, "a short wait shows only the gears");
+    run(3000);
+    check(written() > blank + 200, "a longer one says who works and what it does");
+    snapshot("task");
+    task(R"("ms":250000,"quiet":0,"more":2,"doing":"Editando un-archivo-con-nombre-larguisimo.cpp")");
+    run(500);
+    snapshot("task-minutes");
+    task(R"("ms":250000,"quiet":0)");
+    run(500);
+    snapshot("task-between");
+    task(R"("ms":840000,"quiet":150000,"doing":"Corriendo las pruebas")");
+    run(500);
+    snapshot("task-quiet");
+    ui.action(Action::Menu);
+    run(1500);
+    ui.action(Action::Back);
+    robot.handle(R"({"type":"status","state":"idle"})", ticks);
+    run(1500);
+    check(written() == blank, "and nothing is left of it");
     // An answer that does not fit the screen brings its text alone.
     std::string tall = R"({"root":"r","elements":{"r":{"type":"stack","props":{},"children":["n0")", rest;
     for (int i = 0; i < 16; ++i) {

@@ -33,7 +33,8 @@ describe('hooks in settings', () => {
     expect(s.env).toEqual({ FOO: '1' });
     expect(s.hooks.PreToolUse?.[0]).toEqual(theirs.hooks.PreToolUse[0]);
     expect(JSON.stringify(s.hooks.PreToolUse?.[1])).toContain('"matcher":"AskUserQuestion"');
-    expect(s.hooks.PreToolUse?.[2]).toMatchObject({ matcher: 'Bash', hooks: [{ async: true }] });
+    expect(s.hooks.PreToolUse?.[2]).toMatchObject({ matcher: expect.stringMatching(/^Bash\|/), hooks: [{ async: true }] });
+    expect(new RegExp(`^(${s.hooks.PreToolUse?.[2] && (s.hooks.PreToolUse[2] as { matcher: string }).matcher})$`).test('AskUserQuestion')).toBe(false);
     expect(s.hooks.Stop).toHaveLength(2);
     expect(Object.keys(s.hooks).sort()).toEqual(
       ['Notification', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'PreToolUse', 'Stop', 'UserPromptSubmit'],
@@ -146,6 +147,7 @@ it('registers Codex once and removes only Fredo hooks', async () => {
   expect(hooks.PermissionRequest).toHaveLength(1);
   expect(hooks.PermissionRequest[0].hooks[0].command).toContain('permission-request.ts" --codex');
   expect(hooks.UserPromptSubmit[0].hooks[0].command).toContain('notify.ts" --codex');
+  expect(hooks.PreToolUse.at(-1).hooks[0].command).toContain('busy.ts" --codex');
   expect(hooks.Notification).toBeUndefined();
   await configureCodex(ROOT, false, file);
   expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(theirs);

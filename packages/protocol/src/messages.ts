@@ -218,6 +218,14 @@ export const moduleIdFrom = (name: string): string =>
 export const STATUS_STATES = ['thinking', 'listening', 'answering', 'alert', 'idle'] as const;
 export type StatusState = (typeof STATUS_STATES)[number];
 
+const short = (what: string) => z.string().trim().min(1).max(60).optional().describe(what);
+/** Who thinks, and what about. */
+const task = {
+  who: short('Who is working, by name: "Claude Code". Without it, only the gears turn.'),
+  where: short('Where: the project, for example.'),
+  doing: short('What it does now, in a few words: "Running the tests". Never a command or anything secret.'),
+};
+
 export const StatusMessage = z
   .object({
     source,
@@ -226,10 +234,14 @@ export const StatusMessage = z
       .describe(
         'thinking: an arc turns on the rim of Fredo\'s head. listening: bars move on both sides. answering: happy closed eyes for a moment, then rest. alert: a dot that pulses until someone taps the head. idle: this source is done.',
       ),
+    ...task,
   })
   .describe(
-    'EXPERIMENTAL. What the agent is doing, drawn on Fredo\'s head without covering the screen. The hub combines every source (alert > listening > thinking); thinking and listening turn off by themselves after 10 minutes without news.',
+    'EXPERIMENTAL. What the agent is doing, drawn on Fredo\'s head without covering the screen. The hub combines every source (alert > listening > thinking) and, while they think, tells under the head about the one with the latest news; thinking and listening turn off by themselves after 10 minutes without news.',
   );
+
+/** For the agents' hooks: what a source that is already thinking does now; without `doing`, that ended. */
+export const StepMessage = z.object({ source: z.string().min(1).max(64), doing: task.doing });
 
 export const CancelMessage = z.object({
   source,
@@ -305,8 +317,11 @@ export const RobotCommand = z.discriminatedUnion('type', [
     fallback: ViewMessage.shape.view.optional().describe('Shown instead if the view does not fit the screen.'),
   }),
   z
-    .object({ type: z.literal('status'), ...envelope, state: z.enum(STATUS_STATES) })
-    .describe('EXPERIMENTAL. The combined status of every agent, sent on connect and whenever it changes. Not a screen message.'),
+    .object({
+      type: z.literal('status'), ...envelope, state: z.enum(STATUS_STATES), ...task,
+      ms: z.number().int().min(0).optional(), quiet: z.number().int().min(0).optional(), more: z.number().int().min(1).optional(),
+    })
+    .describe('EXPERIMENTAL. The combined status of every agent, sent on connect and whenever it changes. While one thinks: `who`, `where` and what it is `doing`, `ms` since it began, `quiet` since its last news and how many `more` think. Not a screen message.'),
   z
     .object({ type: z.literal('modules'), ...envelope, modules: z.array(Module) })
     .describe('EXPERIMENTAL. Every saved module, sent on connect and whenever they change. Not a screen message.'),

@@ -1091,6 +1091,20 @@ bool Robot::handle(const S &raw, uint32_t now) {
     }
     if (type == "status") {
         status = str(d,"state");
+        taskWho = str(d,"who");
+        if (!taskWho.empty()) {
+            auto ago = [&](const char *key) {
+                auto &ms = field(d,key);
+                return now - (ms.IsNumber() ? uint32_t(std::clamp(ms.GetDouble(),0.,8.64e7)) : 0);
+            };
+            const S where = str(d,"where");
+            auto &others = field(d,"more");
+            const S more = others.IsInt() && others.GetInt()>0 ? " +"+std::to_string(others.GetInt()) : "";
+            taskWho = fit(where.empty() ? taskWho : taskWho+" · "+where, 236-textWidth(more))+more;
+            taskDoing = fit(str(d,"doing"),220);
+            taskSince = ago("ms");
+            taskNews = ago("quiet");
+        }
         if (status == "answering") {
             ui.express("happy");
             status = "idle";
@@ -1109,14 +1123,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
         // It goes where the round screen gets narrower.
         constexpr float width = 220, below = 168;
         const S close = quoted ? "…\"" : "…";
-        auto cut = [&](const S &all, float most) {
-            if (textWidth(all) <= most) return all;
-            size_t n = 60;
-            while (n && textWidth(first(all,n)+close) > most) --n;
-            S kept = first(all,n);
-            while (!kept.empty() && kept.back()==' ') kept.pop_back();
-            return kept+close;
-        };
+        auto cut = [&](const S &all, float most) { return fit(all,most,close); };
         doing = cut(text,width);
         upper = lower = "";
         if (textWidth(text) > width) {
@@ -1787,6 +1794,39 @@ void Robot::drawWorking(Raster &r) const {
     if (!line.empty()) ui.write(r,line.c_str(),202,under.empty()?339:335,quoted&&!longer?0x96c9e6:0xfff3dd);
     if (!under.empty()) ui.write(r,under.c_str(),202,360,0x96c9e6);
 }
+// Text cut at a width, with something that says so.
+Robot::S Robot::fit(const S &all, float most, const S &close) {
+    if (textWidth(all) <= most) return all;
+    size_t n = 60;
+    while (n && textWidth(first(all,n)+close) > most) --n;
+    S kept = first(all,n);
+    while (!kept.empty() && kept.back()==' ') kept.pop_back();
+    return kept+close;
+}
+// Under the head, who works on the computer and what it does: gears alone, for minutes,
+// look like a hang. It is painted again only when it changes: a turn may last long.
+void Robot::drawTask(Raster &r, bool shown) {
+    if (r.dry) {
+        for (auto &line : taskLines) line.clear();
+        const uint32_t ms = ui.now_-taskSince, quiet = ui.now_-taskNews;
+        if (shown && status=="thinking" && !taskWho.empty() && ms>=taskMs) {
+            auto minutes = [](uint32_t ms) {
+                const uint32_t m = ms/60000;
+                return m<60 ? std::to_string(m)+" min" : std::to_string(m/60)+" h "+std::to_string(m%60)+" min";
+            };
+            taskLines[0] = taskWho;
+            taskLines[1] = quiet>=taskQuietMs ? "Sin novedades hace "+minutes(quiet) : taskDoing.empty() ? "Pensando la respuesta" : taskDoing;
+            if (ms>=taskTimeMs) taskLines[2] = minutes(ms);
+        }
+        const S all = taskLines[0]+'\n'+taskLines[1]+'\n'+taskLines[2];
+        if (all!=taskDrawn) r.box.add(int(74*k),int(313*k),int(330*k),int(388*k));
+        taskDrawn = all;
+        return;
+    }
+    constexpr float at[] = {326,350,374};
+    for (int i=0;i<3;i++)
+        if (!taskLines[i].empty()) ui.write(r,taskLines[i].c_str(),202,at[i],i==1?0xfff3dd:0x96c9e6);
+}
 void Robot::decorate(Raster &r) {
     const bool top=ui.screen_==Screen::App, left=ui.screen_==Screen::Menu;
     const float t=(ui.now_%60000)*.001f;
@@ -1797,6 +1837,7 @@ void Robot::decorate(Raster &r) {
         ui.drawGears(r);
         if (working && !hearing && !r.layout) drawWorking(r);
     }
+    if (!r.layout) drawTask(r,ui.screen_==Ui::Screen::Face && !ui.view_ && !working && !hearing);
     if (top && ui.view_==&content && progress>=0) {
         if (frame) {
             r.line(cx-25,cy+20,cx+25,cy+20,1.4f,0x21354a);

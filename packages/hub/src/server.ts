@@ -6,7 +6,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { serve, type ServerType } from '@hono/node-server';
 import { createNodeWebSocket } from '@hono/node-ws';
 import {
-  MESSAGES, ModuleInput, PROTOCOL_VERSION, RobotEvent, type ErrorResult, type InboxItem, type RobotCommand, type StatusState,
+  MESSAGES, ModuleInput, PROTOCOL_VERSION, RobotEvent, StepMessage, type ErrorResult, type InboxItem, type RobotCommand, type StatusState,
 } from '@fredo/protocol';
 import { Hono, type Context } from 'hono';
 import type { WSEvents } from 'hono/ws';
@@ -25,7 +25,7 @@ import { Memory, type MemoryOptions } from './memory.ts';
 import { Notes, notesApp } from './notes.ts';
 import { Scribe, type ScribeOptions } from './scribe.ts';
 import { Relay, type RelayOptions } from './relay.ts';
-import { StatusBoard } from './status.ts';
+import { StatusBoard, type Task } from './status.ts';
 import { Watch, type WatchOptions } from './watch.ts';
 
 export const DEFAULT_PORT = 7777;
@@ -286,9 +286,15 @@ export function createApp(
   app.post('/status', async c => {
     const parsed = MESSAGES.status.safeParse(await readJson(c));
     if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
-    const state = status.set(parsed.data.source ?? '', parsed.data.state);
+    const state = status.set(parsed.data.source ?? '', parsed.data.state, parsed.data);
     if (parsed.data.state === 'answering') live?.worked();
     return c.json({ state }, 202);
+  });
+  app.post('/step', async c => {
+    const parsed = StepMessage.safeParse(await readJson(c));
+    if (!parsed.success) return fail(c, 400, { error: 'invalid', issues: parsed.error.issues });
+    status.step(parsed.data.source, parsed.data.doing);
+    return c.json({ state: status.state }, 202);
   });
   app.get('/status', c => c.json({ state: status.state }));
 
@@ -370,7 +376,7 @@ export function createApp(
           if (agent && answers) void assistantsCommand(agent).then(cmd => {
             if (link === self) self.send(cmd);
           });
-          self.send(statusCommand(status.state));
+          self.send(statusCommand(status.state, status.task));
           // Before the mailbox: it says which of its questions are reminders.
           if (notes && answers && msg.robot.kind === 'device') {
             boards.add(self);
@@ -487,16 +493,17 @@ const remindersCommand = (notes: Notes): RobotCommand => ({
 });
 
 let statusSeq = 0;
-const statusCommand = (state: StatusState): RobotCommand => ({
+const statusCommand = (state: StatusState, task?: Task): RobotCommand => ({
   type: 'status',
   id: `status-${Date.now().toString(36)}-${++statusSeq}`,
   state,
+  ...task,
 });
 
 export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const dispatcher = new Dispatcher();
   const modules = opts.modules ?? new MemoryModuleStore();
-  const status = new StatusBoard(state => dispatcher.sync(statusCommand(state)), opts.statusTimeoutMs);
+  const status = new StatusBoard((state, task) => dispatcher.sync(statusCommand(state, task)), opts.statusTimeoutMs);
   const inbox = new Inbox(items => dispatcher.sync(inboxCommand(items)), {
     ...(opts.inboxFile !== undefined && { file: opts.inboxFile }),
   });

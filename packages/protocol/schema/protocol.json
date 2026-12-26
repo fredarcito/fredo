@@ -381,12 +381,30 @@
             "idle"
           ],
           "description": "thinking: an arc turns on the rim of Fredo's head. listening: bars move on both sides. answering: happy closed eyes for a moment, then rest. alert: a dot that pulses until someone taps the head. idle: this source is done."
+        },
+        "who": {
+          "description": "Who is working, by name: \"Claude Code\". Without it, only the gears turn.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "where": {
+          "description": "Where: the project, for example.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "doing": {
+          "description": "What it does now, in a few words: \"Running the tests\". Never a command or anything secret.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
         }
       },
       "required": [
         "state"
       ],
-      "description": "EXPERIMENTAL. What the agent is doing, drawn on Fredo's head without covering the screen. The hub combines every source (alert > listening > thinking); thinking and listening turn off by themselves after 10 minutes without news."
+      "description": "EXPERIMENTAL. What the agent is doing, drawn on Fredo's head without covering the screen. The hub combines every source (alert > listening > thinking) and, while they think, tells under the head about the one with the latest news; thinking and listening turn off by themselves after 10 minutes without news."
     },
     "RobotCommand": {
       "oneOf": [
@@ -801,6 +819,39 @@
                 "alert",
                 "idle"
               ]
+            },
+            "who": {
+              "description": "Who is working, by name: \"Claude Code\". Without it, only the gears turn.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "where": {
+              "description": "Where: the project, for example.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "doing": {
+              "description": "What it does now, in a few words: \"Running the tests\". Never a command or anything secret.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "quiet": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "more": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
             }
           },
           "required": [
@@ -809,7 +860,7 @@
             "state"
           ],
           "additionalProperties": false,
-          "description": "EXPERIMENTAL. The combined status of every agent, sent on connect and whenever it changes. Not a screen message."
+          "description": "EXPERIMENTAL. The combined status of every agent, sent on connect and whenever it changes. While one thinks: `who`, `where` and what it is `doing`, `ms` since it began, `quiet` since its last news and how many `more` think. Not a screen message."
         },
         {
           "type": "object",

@@ -11,6 +11,8 @@
 // Env: FREDO_URL (hub), FREDO_LANG (en|es; default: the locale, else the system language),
 //      FREDO_NOTIFY_MIN_MS (shortest turn that gets a card; default 30000).
 
+import { homedir } from 'node:os';
+import { basename } from 'node:path';
 import { createFredo } from '@fredo/sdk';
 import type { MessageInput } from '@fredo/protocol';
 import { MIN_TURN_MS, describeNotification, describeStop, statusFor, type NotifyInput } from './notify-text.ts';
@@ -57,7 +59,9 @@ async function main(): Promise<void> {
   const fredo = createFredo({ ...(process.env.FREDO_URL && { url: process.env.FREDO_URL }) });
   const source = sourceFor(input, codex);
   // The status first (it works with no robot), then the card; one failing does not stop the other.
-  if (status) await fredo.status({ state: status, source }).catch(() => undefined);
+  // The person's own folder is not a project.
+  const where = input.cwd && input.cwd !== homedir() ? basename(input.cwd).slice(0, 60).trim() : '';
+  if (status) await fredo.status({ state: status, source, ...(status === 'thinking' && where && { where }) }).catch(() => undefined);
   if (card) await fredo.show({ ...card, source });
 }
 
