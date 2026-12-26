@@ -198,8 +198,9 @@ it('tells whoever answers what it knows, once for each conversation', async () =
   expect(claude.sent(3)).toContain('Toma mate');
   const codex = answers(memory, {}, 'codex');
   await codex.app.answer('una', true);
+  expect(codex.sent(0)).toContain('Toma mate');
   await codex.app.answer('dos', true);
-  expect(codex.sent(1)).toMatch(/Toma mate[^]*una/);
+  expect(codex.sent(1)).not.toContain('Toma mate');
 });
 
 it('is only for the person: another program of this computer gets nothing and teaches nothing', async () => {

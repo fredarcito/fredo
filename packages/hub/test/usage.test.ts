@@ -66,6 +66,7 @@ describe('asking the programs', () => {
 
   it('does without a program that is not installed', async () => {
     vi.stubEnv('PATH', dir);
+    vi.stubEnv('FREDO_APPS_DIR', dir);
     expect(await Promise.all([askClaude(), askCodex()])).toEqual([null, null]);
   });
 });

@@ -3,11 +3,12 @@
 // from warm.ts instead: it stays open between questions.
 
 import { execFile, spawn } from 'node:child_process';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { accessSync, constants } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { answerRule } from './answers.ts';
-import { type Along, type Answer, IDLE_MS, cleanEnv, ownModel } from './warm.ts';
+import { type Along, type Answer, IDLE_MS, cleanEnv, ownModel, stepOf } from './warm.ts';
 
 export const AGENTS = ['claude', 'codex', 'hermes'] as const;
 export type Agent = (typeof AGENTS)[number];
@@ -19,26 +20,45 @@ export interface Model { id: string; name: string; group?: string }
 /** `current`: the one the person uses in that program, which answers unless they chose another here. `effort`: how much it thinks, if they set it there and it has to be told. */
 export interface Models { models: Model[]; current?: string; effort?: string }
 
+/** Codex also comes inside the ChatGPT app, which leaves no command in the PATH. */
+const INSIDE: Record<string, string> = { codex: 'ChatGPT.app/Contents/Resources/codex-cli/bin/codex' };
+
+/** Where a program is: its own name if it is in the PATH, or if it is nowhere. */
+export function where(program: string): string {
+  const inside = INSIDE[program];
+  if (!inside || process.platform !== 'darwin') return program;
+  const runs = (path: string) => { try { accessSync(path, constants.X_OK); return true; } catch { return false; } };
+  if ((process.env.PATH ?? '').split(delimiter).some(dir => dir && runs(join(dir, program)))) return program;
+  const apps = process.env.FREDO_APPS_DIR ? [process.env.FREDO_APPS_DIR] : ['/Applications', join(homedir(), 'Applications')];
+  return apps.map(dir => join(dir, inside)).find(runs) ?? program;
+}
+
 /** How long an answer may take: Claude may use tools and connectors. */
 export const ANSWER_MS = 5 * 60_000;
 /** Hermes only searches the web. With a model that is gone it would never finish. */
 const HERMES_MS = 2 * 60_000;
 
-function run(agent: Agent, args: string[], cwd: string, input?: string, timeout = input ? ANSWER_MS : 8000, signal?: AbortSignal) {
+function run(agent: Agent, args: string[], cwd: string, input?: string, timeout = input ? ANSWER_MS : 8000, signal?: AbortSignal, line?: (line: string) => void) {
   return new Promise<string>((resolve, reject) => {
-    const child = execFile(agent, args, { cwd, env: cleanEnv(), timeout, signal, maxBuffer: 4 * 1024 * 1024 },
+    const child = execFile(where(agent), args, { cwd, env: cleanEnv(), timeout, signal, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err) reject(err);
         else resolve((input ? stdout : stdout + stderr).trim());
       });
     child.stdin?.on('error', () => {}).end(input);
+    let text = '';
+    if (line) child.stdout?.on('data', (piece: string) => {
+      const lines = (text += piece).split('\n');
+      text = lines.pop()!;
+      lines.forEach(line);
+    });
   });
 }
 
 /** Runs one of the programs until `pick` takes one of the JSON lines it prints. Null: it is not installed. */
 export function query<T>(command: string, args: string[], input: string[], pick: (line: any) => T | undefined): Promise<T | null> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: homedir(), env: cleanEnv(), stdio: ['pipe', 'pipe', 'ignore'], timeout: 30_000 });
+    const child = spawn(where(command), args, { cwd: homedir(), env: cleanEnv(), stdio: ['pipe', 'pipe', 'ignore'], timeout: 30_000 });
     child.once('error', (err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? resolve(null) : reject(err)));
     child.once('close', () => reject(Error(`${command} did not answer`)));
     child.stdin.on('error', () => {});
@@ -91,7 +111,7 @@ export async function detect(agent: Agent): Promise<State> {
 
 /** Claude Code without the person's settings, connectors or tools, and without saving a session: only to ask about itself. */
 export const BARE = ['--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--setting-sources=', '--strict-mcp-config', '--tools='];
-const CLIENT = { name: 'fredo', title: 'Fredo', version: '0.1.0' };
+export const CLIENT = { name: 'fredo', title: 'Fredo', version: '0.1.0' };
 
 /** What Codex's app-server reads to answer each of these, with the ids 2, 3… */
 export const codexAsks = (...methods: string[]) => [
@@ -146,11 +166,7 @@ export const models = async (agent: Agent, profile?: string): Promise<Models> =>
 
 // ── Asking ────────────────────────────────────────────────────────────────────
 
-/** Without the person's settings, so also without their model and effort: they have to come along. */
-export const codex = async (question: string, model?: string, effort?: string, { signal }: Along = {}): Promise<Answer> => ({
-  text: await codexRun(answerRule + '\nNo tools are available. Do not claim access to private data. You do not remember earlier questions: if a reminder lacks its time, ask them to say all of it again.\nQuestion: ' + question, model, effort, signal),
-});
-
+/** Codex alone: no settings, tools nor conversation (codex.ts has those). Without settings, their model and effort have to come along. */
 async function codexRun(prompt: string, model?: string, effort?: string, signal?: AbortSignal, more: string[] = []): Promise<string> {
   const cwd = await mkdtemp(join(tmpdir(), 'fredo-chat-'));
   try {
@@ -199,18 +215,46 @@ export const profiles = (root = process.env.HERMES_HOME ?? join(homedir(), '.her
     .then(all => all.filter(d => d.isDirectory() && PROFILE.test(d.name)).map(d => d.name).sort(), () => []);
 export const PROFILE = /^[a-z0-9][\w-]{0,63}$/i;
 
-/** Hermes, with a conversation for each profile and model: one keeps the model and the tools it started with. */
+const HERMES_STEPS: Record<string, string> = { web_search: 'WebSearch', web_extract: 'WebFetch' };
+/** What Hermes is doing, from one of the lines it prints. */
+function hermesStep(line: string): string | undefined {
+  try {
+    const { type, name } = JSON.parse(line);
+    return type === 'tool_use' ? stepOf(HERMES_STEPS[name] ?? name) : undefined;
+  } catch { return undefined; } // not every line is JSON
+}
+
+/** Hermes, with a conversation for each profile and model: one keeps the model and the tools it started with. `home`: where they are kept, so they go on after the hub restarts. */
 export class Hermes {
   private talks = new Map<string, { session: string; at: number }>();
   private readonly run: typeof run;
   private readonly now: () => number;
+  private readonly file: string | undefined;
+  private loaded: Promise<void> | undefined;
 
-  constructor(start = run, now = Date.now) {
+  constructor(start = run, now = Date.now, home?: string) {
     this.run = start;
     this.now = now;
+    this.file = home && join(home, 'hermes-sessions.json');
+  }
+
+  private async load(): Promise<void> {
+    const saved: unknown = this.file && await readFile(this.file, 'utf8').then(text => JSON.parse(text)).catch(() => null);
+    for (const [key, talk] of Object.entries((saved ?? {}) as Record<string, { session?: unknown; at?: unknown } | null>))
+      if (typeof talk?.session === 'string' && typeof talk.at === 'number') this.talks.set(key, { session: talk.session, at: talk.at });
+  }
+
+  private async save(): Promise<void> {
+    if (!this.file) return;
+    for (const [key, { at }] of this.talks) if (this.now() - at >= IDLE_MS) this.talks.delete(key);
+    await mkdir(join(this.file, '..'), { recursive: true });
+    const tmp = `${this.file}.${process.pid}`;
+    await writeFile(tmp, JSON.stringify(Object.fromEntries(this.talks)), { mode: 0o600 });
+    await rename(tmp, this.file);
   }
 
   async ask(question: string, model?: string, profile?: string, along: Along = {}): Promise<Answer> {
+    await (this.loaded ??= this.load());
     const key = `${profile ?? ''} ${model ?? ''}`;
     const talk = this.talks.get(key);
     const session = talk && this.now() - talk.at < IDLE_MS ? talk.session : undefined;
@@ -220,9 +264,13 @@ export class Hermes {
       ...(session ? ['--resume', session] : ['--toolsets', 'web', ...(model ? ['--provider', provider!, '--model', name.join(':')] : [])])];
     const rule = session ? '[Fredo UI: only the JSON object, as before, in the language of this question.]' : answerRule;
     try {
-      const result = resultOf(await this.run('hermes', args, homedir(), `${rule}\nQuestion: ${question}`, HERMES_MS, along.signal));
+      const result = resultOf(await this.run('hermes', args, homedir(), `${rule}\nQuestion: ${question}`, HERMES_MS, along.signal, line => {
+        const doing = along.step && hermesStep(line);
+        if (doing) along.step!(doing);
+      }));
       if (!result || result.exit_code) throw Error(`hermes: ${result?.error ?? 'no answer'}`);
       this.talks.set(key, { session: result.session_id, at: this.now() });
+      await this.save().catch(err => console.error('hermes:', (err as Error).message));
       return { text: result.text, session: result.session_id };
     } catch (err) {
       if (along.signal?.aborted) throw err; // the conversation goes on

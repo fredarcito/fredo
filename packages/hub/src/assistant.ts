@@ -4,8 +4,8 @@
 // (warm.ts): every question, and every "Responder", continues that conversation,
 // also after the hub restarts, until two hours without questions end it. It is a real session,
 // so it also shows in `claude --resume`.
-// Codex still runs one-shot with only the submitted question; Hermes keeps its
-// conversation too, with nothing but the web (programs.ts).
+// Codex keeps its conversation the same way, with the person's settings and apps but
+// only to read (codex.ts). Hermes keeps it too, with nothing but the web (programs.ts).
 // The person makes the list of who can answer, each with the name they like, and
 // chooses one. The choice is theirs: Fredo never sends a question to another.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -16,7 +16,8 @@ export { REPLY_KEY };
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { fredoHome } from './modules.ts';
-import { AGENTS, type Agent, ANSWER_MS, Hermes, type Models, PROFILE, type State, alone, codex, detect, models, names, profiles } from './programs.ts';
+import { AGENTS, type Agent, ANSWER_MS, Hermes, type Models, PROFILE, type State, alone, detect, models, names, profiles } from './programs.ts';
+import { CodexSession } from './codex.ts';
 import { forecast, geocode, notFound } from './weather.ts';
 import type { Learn, Memory } from './memory.ts';
 import { clock, day, hour, type Memo, type Note, type Notes, rows as rowsOf, when } from './notes.ts';
@@ -202,24 +203,25 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
   let busy = false;
   // Without a given ask (tests), Claude is the one warm session of this hub.
   const session = given ? undefined : new ClaudeSession(home, claudeArgs, { answerMs: ANSWER_MS });
-  const hermes = new Hermes();
+  const codex = new CodexSession(home);
+  const hermes = new Hermes(undefined, undefined, home);
   const turn = '[Fredo UI: use StructuredOutput in the language of this question. For lists use rows and a short localized heading in title. Preserve the original source title verbatim in detail. For a timer, chart, calendar or other visual result ALWAYS set viewJson to a JSON string of one catalog component {"type":"...","props":{...}} or a full {root,elements} view.]';
   const ask: Ask = given ?? (async ({ agent, model, profile }, asked, along) => {
     const question = `${asked}\n${clock()}`;
     if (agent === 'claude') return session!.ask(question + '\n' + turn, model, along);
     if (agent === 'hermes') return hermes.ask(question, model, profile, along);
     const own = model ? undefined : await offer('codex').catch(() => undefined);
-    return codex(question, model ?? own?.current, own?.effort, along);
+    return codex.ask(question, { model: model ?? own?.current, effort: own?.effort }, along);
   });
 
   /** What each conversation already knows, so it goes along once and not with every question. */
   const knows = new Map<string, { always: string; session: string | undefined; at: number }>();
   async function knowing(to: Assistant, question: string, about: string, along?: Along): Promise<Answer> {
     if (!memory) return ask(to, question, along);
-    // Claude Code has one conversation for all its models; Codex has none.
-    const key = to.agent === 'claude' ? 'claude' : `${to.agent} ${to.profile ?? ''} ${to.model ?? ''}`;
+    // Claude Code and Codex have one conversation for all their models.
+    const key = to.agent !== 'hermes' ? to.agent : `${to.agent} ${to.profile ?? ''} ${to.model ?? ''}`;
     const before = knows.get(key);
-    const goesOn = to.agent !== 'codex' && !!before && Date.now() - before.at < IDLE_MS - 60_000;
+    const goesOn = !!before && Date.now() - before.at < IDLE_MS - 60_000;
     const { always, today, about: more } = memory.along(about, notes?.list());
     const parts = [question, ...(goesOn && before.always === always ? [] : [always]), ...(goesOn ? [] : [today]), more];
     knows.delete(key);
@@ -376,7 +378,7 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
         catch { return notice('Open-Meteo', local('Clima no disponible.', 'Weather unavailable.', 'Clima indisponível.')); }
       }
       // By voice there is nothing to tap to go on: they talk again.
-      const talks = selected.agent !== 'codex' && !spoken;
+      const talks = !spoken;
       const view = generated(a, talks);
       const full = (a.text || local('No pude mostrar la respuesta.', 'Could not display the answer.', 'Não consegui mostrar a resposta.'))
         .replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n');

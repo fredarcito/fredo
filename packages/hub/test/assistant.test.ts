@@ -181,22 +181,42 @@ it('goes on with the same Claude conversation when the model changes', async () 
 it('asks Codex with the model and the effort the person set there, or with the one they chose here', async () => {
   const bin = join(home, 'bin');
   await mkdir(bin);
-  await writeFile(join(bin, 'codex'), `#!/bin/sh
-if [ "$1" = app-server ]; then
-  echo '{"id":2,"result":{"data":[{"model":"gpt-6-sol","displayName":"GPT-6 Sol","isDefault":true},{"model":"own","displayName":"Own"}]}}'
-  echo '{"id":3,"result":{"config":{"model":"own","model_reasoning_effort":"medium"}}}'
-  cat >/dev/null
-else cat >/dev/null; echo "$@" >> '${home}/asked'; echo hola; fi
+  await writeFile(join(bin, 'codex'), `#!${process.execPath}
+const out = o => console.log(JSON.stringify(o));
+require('readline').createInterface({input: process.stdin}).on('line', line => {
+  const {id, method, params} = JSON.parse(line);
+  if (method === 'model/list') return out({id, result:{data:[{model:'gpt-6-sol',displayName:'GPT-6 Sol',isDefault:true},{model:'own',displayName:'Own'}]}});
+  if (method === 'config/read') return out({id, result:{config:{model:'own',model_reasoning_effort:'medium'}}});
+  if (id) out({id, result:{thread:{id:'t1'}}});
+  if (method !== 'turn/start') return;
+  require('fs').appendFileSync('${home}/asked', [params.model, params.effort].join(' ') + '\\n');
+  out({method:'item/completed', params:{threadId:'t1', item:{type:'agentMessage', text:'hola'}}});
+  out({method:'turn/completed', params:{threadId:'t1', turn:{status:'completed'}}});
+});
 `, {mode:0o755});
   vi.stubEnv('PATH', `${bin}:/usr/bin:/bin`);
   const app = assistant(home, only('codex'));
   expect(await (await app.request('/question', question)).text()).toContain('hola');
   await app.request('/agents', post({assistants:[{id:'x', name:'Sol', agent:'codex', model:'gpt-6-sol'}], selected:'x'}));
   await app.request('/question', question);
-  const [own, chosen] = (await readFile(join(home, 'asked'), 'utf8')).trim().split('\n');
-  expect(own).toMatch(/ --model own -c model_reasoning_effort=medium -$/);
-  expect(chosen).toMatch(/ --model gpt-6-sol -$/);
+  expect((await readFile(join(home, 'asked'), 'utf8')).trim().split('\n')).toEqual(['own medium', 'gpt-6-sol']);
   vi.unstubAllEnvs();
+});
+it('goes on with a Hermes conversation after a restart, and tells what it does', async () => {
+  const calls: string[][] = [];
+  const fake = async (...[, args, , , , , line]: Parameters<NonNullable<ConstructorParameters<typeof Hermes>[0]>>) => {
+    calls.push(args);
+    line?.(JSON.stringify({type:'tool_use', name:'web_search'}));
+    line?.('Session: x');
+    return JSON.stringify({type:'result', exit_code:0, text:'hola', session_id:'h1'});
+  };
+  const steps: string[] = [];
+  await new Hermes(fake, Date.now, home).ask('uno', undefined, undefined, {step: doing => steps.push(doing)});
+  expect(steps).toEqual(['Buscando en internet']);
+  await new Hermes(fake, Date.now, home).ask('dos');
+  expect(calls[1]!.slice(-2)).toEqual(['--resume','h1']);
+  await new Hermes(fake, () => Date.now() + IDLE_MS, home).ask('mañana');
+  expect(calls[2]).not.toContain('--resume');
 });
 it('keeps a Hermes conversation for each model, with only the web', async () => {
   let clock = 0, gone = false;

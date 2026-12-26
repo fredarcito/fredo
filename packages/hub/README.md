@@ -52,7 +52,7 @@ and when it changes, and choose with `{"type":"assistant","id":…}` (EXPERIMENT
 
 With the local hub and native simulators running, try
 `npm run demo:components -- --question "Mostrame mis PRs abiertos en GitHub"`.
-This uses who the person chose and broadcasts the resulting view via Fredo MCP to all connected robots. Private data requires an agent with access to the source. Codex runs isolated without shell tools.
+This uses who the person chose and broadcasts the resulting view via Fredo MCP to all connected robots. Private data requires an agent with access to the source. Codex (`src/codex.ts`) goes with the person's own settings, connectors and ChatGPT apps, but only to read: its sandbox is read-only and whatever it asks leave for is declined. Hermes gets nothing but the web. All three keep their conversation for two hours, also after the hub restarts. Codex is looked for in the PATH and then inside the ChatGPT app.
 
 The assistant requests localized text, a catalog view or a collection. Claude Code uses structured output. Lists support up to 24 rows within the 8192-byte view budget. Drag or use the wheel to scroll, tap a row for details and tap again to return. The desktop keeps a plain answer as a fallback if the layout does not fit.
 

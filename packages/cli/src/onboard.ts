@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
-import { detectAgent } from '@fredo/hub';
+import { detectAgent, where } from '@fredo/hub';
 import { configureCodex, setup } from './commands.ts';
 
 type Hook = { eventName: string; command?: string; enabled: boolean; trustStatus: string };
@@ -16,7 +16,7 @@ export function trusted(hooks: Hook[]): boolean {
 // Only inspect trust. Codex requires the user to grant it in /hooks.
 export function codexReady(): Promise<boolean> {
   return new Promise(resolve => {
-    const child = spawn('codex', ['app-server'], { cwd: homedir(), stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn(where('codex'), ['app-server'], { cwd: homedir(), stdio: ['pipe', 'pipe', 'ignore'] });
     const finish = (ready = false) => {
       clearTimeout(timer);
       child.kill();

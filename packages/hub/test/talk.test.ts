@@ -216,6 +216,7 @@ describe('a robot', () => {
   it('gets the answer to what it heard; the others only see that he listens and thinks', async () => {
     vi.stubEnv('FREDO_HOME', dir);
     vi.stubEnv('PATH', '/usr/bin:/bin'); // no agents here
+    vi.stubEnv('FREDO_APPS_DIR', dir);
     await program('cat >/dev/null; echo hola');
     hub = await startHub({ port: 0, assistant: true });
     const other = await connectFakeRobot(hub, 'other');
