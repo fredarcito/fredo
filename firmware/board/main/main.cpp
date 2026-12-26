@@ -27,6 +27,7 @@
 #include <cstring>
 #include <ctime>
 #include <cstdlib>
+#include <utility>
 #include "zone.hpp" // FREDO_TZ, written by CMake
 
 using fredo::Ui;
@@ -321,13 +322,16 @@ static void touch(lv_event_t *event) {
         ui.use();
         return;
     }
+    lv_point_t p;
+    lv_indev_get_point(lv_event_get_indev(event), &p);
+    // Mirrored, the first column and row come as 466: one past the glass, and the UI ignores it.
+    p.x = std::clamp<int32_t>(p.x, 0, Ui::size - 1);
+    p.y = std::clamp<int32_t>(p.y, 0, Ui::size - 1);
     // A touch only silences him: what it was over stays as it is.
     if (lv_event_get_code(event) == LV_EVENT_PRESSED && hush()) {
         woken = true;
         return;
     }
-    lv_point_t p;
-    lv_indev_get_point(lv_event_get_indev(event), &p);
     switch (lv_event_get_code(event)) {
     case LV_EVENT_PRESSED: ui.pointerDown(p.x, p.y); break;
     case LV_EVENT_PRESSING: ui.pointerMove(p.x, p.y); break;
@@ -393,6 +397,8 @@ static void bench(uint32_t now) {
 }
 #endif
 
+static int badTouches; // answers of the touch chip that could not be used
+
 static void frame(lv_timer_t *) {
     uint32_t now;
     if (napping) return nap();
@@ -421,8 +427,27 @@ static void frame(lv_timer_t *) {
     const auto heat = power::heat();
     ESP_LOGI(TAG, "processor %.0f C, power chip %.0f C, battery %d %%%s", heat.processor, heat.charger,
              ui.battery().level, ui.battery().charging ? ", charging" : "");
+    if (badTouches) ESP_LOGW(TAG, "touch: %d bad readings", std::exchange(badTouches, 0));
     since = now;
 #endif
+}
+
+// One bad answer of the touch chip counts as lifting the finger, and breaks a swipe in two.
+// Ask again, up to three times (16 ms each), before believing it.
+static esp_err_t readTouch(esp_lcd_touch_handle_t sensor, esp_lcd_touch_point_data_t *points, uint8_t *count,
+                           uint8_t most, void *) {
+    static int failed;
+    esp_err_t result = esp_lcd_touch_read_data(sensor);
+    if (result == ESP_OK) result = esp_lcd_touch_get_data(sensor, points, count, most);
+    if (result == ESP_OK) {
+        failed = 0;
+        return ESP_OK;
+    }
+    ++badTouches;
+    *count = 0;
+    if (++failed <= 3) return ESP_ERR_NOT_FINISHED; // the adapter keeps the finger and reads again
+    failed = 0;
+    return ESP_OK;
 }
 
 static void startDisplay() {
@@ -436,7 +461,8 @@ static void startDisplay() {
     orientation.touch_flags.mirror_x = orientation.touch_flags.mirror_y = 1;
     esp_lcd_touch_handle_t sensor;
     ESP_ERROR_CHECK(bsp_touch_new(&orientation, &sensor));
-    const esp_lv_adapter_touch_config_t input = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(display, sensor);
+    esp_lv_adapter_touch_config_t input = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(display, sensor);
+    input.callbacks.custom_touch_read = readTouch;
     assert(esp_lv_adapter_register_touch(&input));
     ESP_ERROR_CHECK(esp_lv_adapter_start());
 }

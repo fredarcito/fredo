@@ -360,6 +360,7 @@ class Ui {
     int menuFocus() const;
     void revealSelection();
     int lastFocus_ = -1;
+    bool released_ = false; // the menu was scrolled: no app is marked
     uint32_t focusChanged_ = 0;
     uint32_t accent_ = 0, previousAccent_ = 0, accentChanged_ = 0;
     bool settled_ = false;

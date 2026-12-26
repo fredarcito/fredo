@@ -1435,6 +1435,51 @@ template <class Snapshot> static void testLongText(Snapshot snapshot) {
     for (int i = 0; i < 4 && ui.screen() != Ui::Screen::Face; ++i) ui.action(Action::Back);
     run(600);
 }
+// The menu of the board, with more rows than fit.
+template <class Snapshot> static void testMenuScroll(Snapshot snapshot) {
+    ui.device = true;
+    auto run = [](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) render(ticks + 17);
+    };
+    auto disc = [](int x) { return panel[263 * size + x]; }; // under the icon, middle row
+    auto marked = [&] { return disc(247) != disc(136) || disc(247) != disc(358); };
+    // From one height to another, in some moves; the last one may come only with the release.
+    auto swipe = [&](int from, int to, int moves, uint32_t each) {
+        ui.pointerDown(247, from);
+        run(17);
+        for (int i = 1; i <= moves; ++i) {
+            ui.pointerMove(247, from + (to - from) * i / moves);
+            run(each);
+        }
+        ui.pointerUp(247, to);
+        run(1200);
+        check(ui.screen() == Ui::Screen::Menu, "a swipe opens no app");
+    };
+    for (int i = 0; i < 4 && ui.screen() != Ui::Screen::Face; ++i) ui.action(Action::Back);
+    run(600);
+    ui.action(Action::Menu);
+    run(1200);
+    ui.scroll(-1000);
+    run(1200);
+    const int top = ui.selected();
+    check(!marked(), "the wheel leaves no app marked");
+    swipe(300, 180, 6, 17);
+    check(ui.selected() == top + 3 && !marked(), "a swipe moves a row and marks no app");
+    snapshot("menu-scrolled");
+    ui.action(Action::Next);
+    run(400);
+    check(ui.selected() == top + 3 && marked(), "the first key shows where it is");
+    swipe(200, 235, 5, 60);
+    check(ui.selected() == top, "a short and slow swipe moves a row too");
+    swipe(300, 200, 0, 0);
+    check(ui.selected() == top + 3, "and one so quick that no move was seen");
+    swipe(200, 214, 3, 60);
+    check(ui.selected() == top + 3, "a trembling finger does not");
+    ui.scroll(-1000);
+    ui.action(Action::Back);
+    run(1200);
+    ui.device = false;
+}
 template <class Snapshot> static void testBattery(Snapshot snapshot) {
     fredo::Robot robot(ui, [](const std::string &) {});
     ui.device = true;
@@ -2368,6 +2413,7 @@ static void test(bool capture, bool review, bool motion) {
     testOrbit(shot);
     testAlarm(shot);
     testNotes(shot);
+    testMenuScroll(shot);
     testBattery(shot);
     std::printf("PASS %zu gallery pages and interactive controls\n", std::size(gallery));
     std::sort(draws.begin(), draws.end());

@@ -98,15 +98,16 @@ static float slotScale(float y, bool floating) {
 
 int Ui::menuFocus() const {
     const int total = menuCount(), selected = std::clamp(selected_, 0, total - 1);
-    if (!down_) return selected;
-    // Scrolling lets go of the selection. A press on the background, or a drag with
-    // nothing to scroll, keeps it: fading out and back in looks like a tap on it.
-    if (dragging_) return scrollLimit() > 0 ? -1 : selected;
+    // Scrolling lets go of the selection, until an app is opened or a key picks one.
+    // A press on the background, or a drag with nothing to scroll, keeps it: fading out and back in looks like a tap on it.
+    const int kept = released_ ? -1 : selected;
+    if (!down_) return kept;
+    if (dragging_) return scrollLimit() > 0 ? -1 : kept;
     for (int i = 0; i < total; ++i) {
         const auto p = slot(i, offset_, total, adaptive());
         if (std::hypot(downX_ - p.x, downY_ - p.y) < 39 * slotScale(p.y, adaptive())) return i;
     }
-    return selected;
+    return kept;
 }
 
 void Ui::revealSelection() {
@@ -384,6 +385,7 @@ void Ui::drawGears(Raster &r) const {
 }
 void Ui::open(int i, int dir) {
     oldApp_ = selected_;
+    released_ = false;
     selected_ = (i + menuCount()) % menuCount();
     view_ = nullptr;
     direction_ = oldApp_ < menuCount()-appCount() ? 0 : dir;
@@ -474,6 +476,11 @@ void Ui::action(Action a) {
         screen_ = Screen::Menu;
         aimX_ = .65f;
     } else if (screen_ == Screen::Menu) {
+        if (released_) { // the first key only shows where it is
+            released_ = false;
+            scrolled_ = now_;
+            return;
+        }
         if (a == Action::Select) {
             open(selected_);
             return;
@@ -833,9 +840,18 @@ void Ui::pointerUp(int x, int y) {
         else if (std::abs(dx) > 45 && (adaptive() ? builtin() != Settings : !inApp())) // apps change along the rim
             action(dx < 0 ? Action::Next : Action::Previous);
     } else if (dragging_) {
-        float v = now_ - moved_ > 90 ? 0 : std::clamp(speed_, -2.5f, 2.5f);
-        target_ = std::clamp(std::round((offset_ + v * 155) / step) * step, 0.f, scrollLimit());
-        if (scrollLimit() > 0) selected_ = int(target_ / step) * 3 + 4;
+        const float v = now_ - moved_ > 90 ? 0 : std::clamp(speed_, -2.5f, 2.5f);
+        offset_ = std::clamp(startOffset_ - dy, 0.f, scrollLimit()); // a quick one may end without a move
+        const float from = std::round(startOffset_ / step);
+        float row = std::round((offset_ + v * 155) / step);
+        // A short swipe still moves a row: going back to where it was looks like it was missed.
+        if (row == from && std::abs(dy) > 20) row -= std::copysign(1.f, dy);
+        target_ = std::clamp(row * step, 0.f, scrollLimit());
+        scrolled_ = now_;
+        if (scrollLimit() > 0) {
+            selected_ = int(target_ / step) * 3 + 4; // where the keys start from
+            released_ = true;
+        }
     } else if (!adaptive() && px < 58 && std::abs(py - 202) < 45)
         action(Action::Back);
     else
@@ -860,6 +876,7 @@ void Ui::scroll(float delta) {
     scrolled_ = now_;
     aimY_ = delta > 0 ? .6f : -.6f;
     selected_ = int(std::round(target_ / step)) * 3 + 4;
+    released_ = true;
 }
 bool Ui::resting(uint32_t now) const {
     if (napNow_) return true;
@@ -976,6 +993,9 @@ bool Ui::update(uint32_t now) {
             const auto p = slot(focus, offset_, menuCount(), adaptive());
             aimX_ = adaptive() ? (p.x - 202) / 110 : .8f;
             aimY_ = adaptive() ? .65f : std::clamp((p.y - 202) / 135, -.8f, .8f);
+        } else if (!down_ && now - scrolled_ > 480) { // back to looking at the whole grid
+            aimX_ = adaptive() ? 0 : .8f;
+            aimY_ = adaptive() ? .65f : 0;
         }
     } else if (screen_ == Screen::App) {
         const float wave = std::sin(sat((now - paged_) / 440.f) * pi);
