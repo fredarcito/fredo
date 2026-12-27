@@ -28,6 +28,7 @@ export const appArt = [
   ['bitcoin', '#ffab3d', '#f0820a', '#ffffff', lucide('bitcoin', 42, 3.2)],
   ['gauge', '#2fcf90', '#0d9462', '#ffffff', `<g fill="none" stroke="${m}" stroke-width="7.5" stroke-linecap="round"><path d="${arc(18, -90, 269)}" opacity=".4"/><path d="${arc(18, -90, 170)}"/></g>`],
   ['notebook-pen pencil-line', '#ffd040', '#efa800', '#6b4700', `<rect x="16" y="14" width="30" height="36" rx="8" fill="${m}"/><path d="M24 25H38M24 33H32" stroke="${hole}" stroke-width="4" stroke-linecap="round"/><path d="M32 51L34 43L46 31A4.2 4.2 0 0 1 52 37L40 49Z" fill="${t}" stroke="${hole}" stroke-width="3" paint-order="stroke" stroke-linejoin="round"/>`],
+  ['refresh-cw rotate-ccw repeat', '#58d36c', '#1f9e44', '#ffffff', `<g fill="none" stroke="${m}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M16.03 26.19A17 17 0 0 1 47.41 24.82M47.97 37.81A17 17 0 0 1 16.59 39.18"/><path d="M48.5 16V25.5H39M15.5 48V38.5H25"/></g>`],
 ];
 // The other apps', by their name.
 export const otherDiscs = [['#ff7d95', '#e8375f'], ['#b27bff', '#7a3fe0'], ['#4fa3ff', '#1c6ff2'], ['#22cfc6', '#089a98'], ['#ffb340', '#fb8a00'], ['#58d36c', '#1f9e44']];

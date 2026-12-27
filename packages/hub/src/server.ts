@@ -27,6 +27,7 @@ import { keepNotes } from './battery.ts';
 import { Backup, type Carrier } from './backup.ts';
 import { Memory, type MemoryOptions } from './memory.ts';
 import { Notes, notesApp } from './notes.ts';
+import { Routines } from './routines.ts';
 import { Scribe, type ScribeOptions } from './scribe.ts';
 import { Relay, type RelayOptions } from './relay.ts';
 import { type Board, Updates, type UpdatesOptions, zone } from './updates.ts';
@@ -78,6 +79,8 @@ export interface HubOptions {
   backupFile?: string;
   /** Where notes and reminders are kept (notes.ts). Default: in memory. */
   notesFile?: string;
+  /** Where the routines and follow-ups are kept (routines.ts). Default: in memory. */
+  routinesFile?: string;
   /** Where the person's yes to what Codex does on this Mac is kept (leave.ts). Default: in memory. */
   leaveFile?: string;
   /** A mark for the agents' hooks while something waits for them (tells.ts). Default: none. */
@@ -156,6 +159,7 @@ export function createApp(
   updates?: Updates,
   tells?: Tells,
   batteryFile?: string,
+  routines?: Routines,
 ) {
   const app = new Hono();
   const live = liveBuild &&
@@ -170,6 +174,7 @@ export function createApp(
     for (const board of boards) board.send(remindersCommand(notes));
     void sendModules(own);
   };
+  if (routines) routines.changed = () => void sendModules(own);
   const sockets = new Set<{ close(code?: number, reason?: string): void }>();
 
   // JSON only: forces a CORS preflight, so other websites cannot post to the hub.
@@ -270,7 +275,7 @@ export function createApp(
   const modulesCommand = async (to: RobotLink): Promise<RobotCommand> => ({
     type: 'modules',
     id: `modules-${Date.now().toString(36)}-${++modulesSeq}`,
-    modules: [...(notes && own.has(to) ? [notesApp(notes.list())] : []), ...await modules.list()],
+    modules: [...(notes && own.has(to) ? [notesApp(notes.list())] : []), ...(routines && own.has(to) ? [routines.app()] : []), ...await modules.list()],
   });
   const sendModules = async (to: Iterable<RobotLink> = robots.keys()): Promise<void> => {
     for (const link of [...to]) {
@@ -505,6 +510,14 @@ export function createApp(
             console.error('notes:', (err as Error).message);
             void sendModules([link]); // it is still there
           }
+        } else if (link && own.has(link) && msg.type === 'routine') {
+          let done = false;
+          try {
+            done = !!routines?.act(msg.act, msg.id);
+          } catch (err) {
+            console.error('routines:', (err as Error).message);
+          }
+          if (!done) void sendModules([link]); // it is as it was
         } else if (link && msg.type === 'dismiss') {
           inbox.dismiss(msg.id);
         } else if (link && msg.type === 'priority') {
@@ -602,6 +615,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const liveBuild = opts.live === true ? buildView : opts.live || undefined;
   const notes = new Notes(inbox, { ...(opts.notesFile !== undefined && { file: opts.notesFile }) });
   const memory = opts.memory && new Memory(opts.memory);
+  const routines = new Routines(inbox, { notes, ...(opts.routinesFile !== undefined && { file: opts.routinesFile }) });
   const voice = opts.voice && new Voice(opts.voice);
   const scribe = opts.scribe && new Scribe(opts.scribe);
   const write = async (raw: string, audio: string) => {
@@ -623,8 +637,9 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
     working: () => status.working(),
     tell: (source, who, text) => { tells.add(source, who, text); return true; },
     over: source => tells.over(source),
+    asking: source => inbox.list().some(item => item.kind === 'ask' && item.source === source),
   };
-  const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed, undefined, notes, phone, memory, opts.appKey ? keyCheck(opts.appKey) : undefined, leaves.allow, others) : opts.assistant || undefined;
+  const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed, undefined, notes, phone, memory, opts.appKey ? keyCheck(opts.appKey) : undefined, leaves.allow, others, undefined, undefined, undefined, routines) : opts.assistant || undefined;
   const backup = memory && new Backup(memory, notes, {
     ...(opts.backupFile !== undefined && { file: opts.backupFile }),
     restored: () => void inbox.addCard({ source: 'Fredo', title: 'Recuperé tu memoria', subtitle: 'Traje lo que sabía de ti y tus notas.' }),
@@ -636,7 +651,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   }
   let relay: Relay | undefined;
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
-    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings, memory, backup, updates, tells, opts.batteryFile);
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings, memory, backup, updates, tells, opts.batteryFile, routines);
   if (memory && backup) {
     const before = notes.changed;
     notes.changed = () => { before(); backup.touch(); };
@@ -644,7 +659,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
     memory.copied = () => backup.at;
   }
   live?.start();
-  if (opts.appKey) app.route('/', person(inbox, opts.appKey)).route('/', notes.routes(opts.appKey)).route('/', leaves.routes(opts.appKey));
+  if (opts.appKey) app.route('/', person(inbox, opts.appKey)).route('/', notes.routes(opts.appKey)).route('/', leaves.routes(opts.appKey)).route('/', routines.routes(opts.appKey));
   if (memory && opts.appKey) app.route('/', memory.routes(opts.appKey));
   if (voice && opts.appKey) app.route('/', voice.routes(opts.appKey));
   if (meetings && opts.appKey) app.route('/', meetings.routes(opts.appKey));
@@ -702,6 +717,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
         close: () =>
           new Promise<void>(done => {
             watch.close();
+            routines.close();
             notes.close();
             memory?.close();
             backup?.close();

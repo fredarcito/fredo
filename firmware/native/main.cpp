@@ -1423,6 +1423,85 @@ template <class Snapshot> static void testApps(Snapshot snapshot) {
     check(sent == std::vector<std::string>{R"({"type":"forget","id":"b"})"} && saved.find(R"("children":["a"])") != std::string::npos, "told when it comes back");
     robot->handle(all(one), ticks);
     check(saved.find(R"("forgotten":[])") != std::string::npos && sent.size() == 1, "and that is all");
+    // Routines: the same, with more to do to each. The longest texts, to measure it at its worst.
+    const auto turns = [&](const std::vector<std::string> &keys) {
+        std::string ids, rows;
+        for (auto &key : keys) {
+            const bool repeat = key.size() > 2;
+            ids += (ids.empty() ? "\"" : ",\"") + key + "\"";
+            rows += ",\"" + key + R"(":{"type":"row","props":{"rail":true,"press":true,"title":"Cancelar la línea del teléfono","detail":")" +
+                    (repeat ? "Tienes dos reuniones: a las 10:00 y a las 15:30." : "Piden una foto del documento para confirmar que eres el titular de la línea, y que digas a las 15:30 si quieres guardar el número o perderlo.") +
+                    R"(","subtitle":")" + (key[0] == 'p' ? "En pausa" : "De lunes a viernes") + (repeat ? R"(","time":"08:00")" : R"(","icon":"rotate-ccw")") + R"(},"children":[]})";
+        }
+        return R"({"type":"modules","modules":[{"id":"fredo-rutinas","name":"Rutinas","icon":"refresh-cw","updatedAt":"","view":{"root":"root","elements":{"root":{"type":"center","props":{},"children":["list"]},"list":{"type":"list","props":{"scrollable":true},"children":[)" + ids + "]}" + rows + "}}}]}";
+    };
+    const std::string twenty = turns({"g1", "r2.n", "e3", "p4", "g5", "g6", "g7", "g8", "g9", "ga", "gb", "gc", "gd", "ge", "gf", "gh", "gi", "gj", "gk", "gl"});
+    const auto told = [&](const char *act, const char *id) { return std::string(R"({"type":"routine","act":")") + act + R"(","id":")" + id + "\"}"; };
+    const auto kept = [&](const char *text) { return saved.find(text) != std::string::npos; };
+    sent.clear();
+    robot->handle(twenty, ticks);
+    robot->openModule(0);
+    run(700);
+    snapshot("routines");
+    if (getenv("FREDO_TIMES")) {
+        // Opening one reads the whole list again: twenty, as long as they come.
+        double worst = 0;
+        for (int i = 0; i < 20; ++i) {
+            robot->openModule(0);
+            run(700);
+            ui.pointerDown(int(230 * k), int(145 * k));
+            const auto begin = std::chrono::steady_clock::now();
+            ui.pointerUp(int(230 * k), int(145 * k));
+            run(17);
+            worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+        }
+        std::printf("TIMES a routine opens, of twenty     %.2f ms\n", worst);
+        robot->openModule(0);
+        run(700);
+    }
+    tap(230, 145);
+    snapshot("routine");
+    tap(268, 288);
+    check(sent == std::vector<std::string>{told("now", "1")} && kept(R"("b1")") && kept(R"("orders":[])"), "looks at it now, and that is not kept for later");
+    robot->handle(twenty, ticks);
+    run(700);
+    snapshot("routine-again");
+    sent.clear();
+    tap(136, 288);
+    check(sent == std::vector<std::string>{told("pause", "1")} && kept(R"("p1")") && kept(R"({"act":"pause","id":"1"})"), "paused, and still open with what is new");
+    snapshot("routine-paused");
+    ui.action(Action::Back);
+    run(700);
+    check(robot->inModule(), "back goes to the list first");
+    snapshot("routines-back");
+    robot->handle(R"({"type":"offline"})", ticks);
+    run(700);
+    sent.clear();
+    tap(230, 145);
+    snapshot("routine-away");
+    tap(268, 288);
+    check(kept(R"({"act":"resume","id":"1"})") && kept(R"("g1")") && !kept(R"("act":"pause")"), "only the last thing they did counts");
+    ui.action(Action::Back);
+    run(700);
+    tap(230, 217);
+    snapshot("routine-reminder");
+    tap(202, 288);
+    check(kept(R"({"act":"pause","id":"2"})") && kept(R"("p2.n")"), "one that only reminds");
+    tap(136, 288);
+    check(kept(R"({"act":"forget","id":"2"})") && !kept(R"("p2.n")"), "deleted without the computer");
+    boot();
+    check(kept(R"({"act":"forget","id":"2"})"), "kept while turned off");
+    sent.clear();
+    robot->handle(twenty, ticks);
+    check(sent == std::vector<std::string>{told("resume", "1"), told("forget", "2")} && !kept(R"("r2.n")"), "told when it comes back");
+    robot->handle(turns({"g1"}), ticks);
+    check(kept(R"("orders":[])") && sent.size() == 2, "and that is all");
+    robot->openModule(0);
+    run(700);
+    tap(230, 230);
+    robot->handle(turns({"g5"}), ticks);
+    run(700);
+    check(robot->inModule(), "the open one is gone: the list");
     ui.action(Action::Back);
     ui.action(Action::Back);
     run(700);

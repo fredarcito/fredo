@@ -1,4 +1,4 @@
-// The window: Robot, Mascota, Agentes, Buzón, Reuniones, Notas, Memoria and General, and the
+// The window: Robot, Mascota, Agentes, Buzón, Rutinas, Reuniones, Notas, Memoria and General, and the
 // first run, from design/fredo-app.html and design/reuniones-propuestas.html.
 
 import { EVERY_MS, btn, current, guard, h, invoke, item, now, redraw } from './shared.js';
@@ -8,12 +8,13 @@ const ICON = {
   pet: '<rect x="6" y="3.5" width="12" height="11.5" rx="5"/><path d="M10 8.5V10M14 8.5V10M8.5 19.5h7"/>',
   agents: '<path d="M5 8l4 4-4 4M12 16h7"/>',
   inbox: '<path d="M4 13l2.5-7h11L20 13v5H4zM4 13h4.5l1.5 2.5h4l1.5-2.5H20"/>',
+  routines: '<path d="M5 11a7 7 0 0 1 12.2-3.7L19 9M19 5v4h-4M19 13a7 7 0 0 1-12.2 3.7L5 15M5 19v-4h4"/>',
   recorded: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   notes: '<path d="M12 20h8M16.5 4a2.1 2.1 0 0 1 3 3L8 18.5l-4 1 1-4Z"/>',
   memory: '<path d="M12 20s-7-4.4-7-9.6A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.4C19 15.6 12 20 12 20Z"/>',
   general: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 };
-const NAMES = { robot: 'Robot', pet: 'Mascota', agents: 'Agentes', inbox: 'Buzón', recorded: 'Reuniones', notes: 'Notas', memory: 'Memoria', general: 'General' };
+const NAMES = { robot: 'Robot', pet: 'Mascota', agents: 'Agentes', inbox: 'Buzón', routines: 'Rutinas', recorded: 'Reuniones', notes: 'Notas', memory: 'Memoria', general: 'General' };
 /** The pet's own sizes (firmware/native/pet.mm): 80 there is 60 points. */
 const SIZES = [[80, 'Mini'], [100, 'Pequeño'], [120, 'Medio'], [140, 'Normal'], [160, 'Grande'], [180, 'Extra']];
 const FAILED = {
@@ -49,6 +50,8 @@ const s = {
   whole: new Set(),
   /** Notes and reminders; null until the hub tells. `dropped`: the last one deleted. */
   notes: null, remind: false, dropped: null,
+  /** What Fredo does by himself; null until the hub tells. `opened`: the one whose diary is in sight. */
+  routines: null, opened: null,
   /** What Fredo remembers of the person; null until the hub tells. `fixing`: the one they are correcting. */
   memory: null, fixing: null,
   /** The meetings that a robot recorded, the one in sight, its part, and whether they are about to delete it. */
@@ -133,6 +136,7 @@ const TABS = {
     ];
   },
   recorded: () => meeting(),
+  routines: () => repeating(),
   notes: () => noting(),
   memory: () => remembering(),
   general: () => [
@@ -495,6 +499,47 @@ async function addNote(e) {
 }
 // One added by voice, or deleted on the robot.
 setInterval(() => { if (s.tab === 'notes' && s.step === null && !document.hidden) void notes(); }, 2000);
+
+// ── What Fredo does by himself ───────────────────────────────────────────────
+function repeating() {
+  const when = one => one.busy ? 'Ahora mismo' : one.kind === 'repeat' ? `${one.when}, ${one.hour}` : `${dayName(new Date(one.next))}, ${hourOf(new Date(one.next))}`;
+  const act = (one, act, text, then) => link(`${act} ${one.id}`, text, () => changeRoutines(act, { id: one.id }, then));
+  const rows = (title, some) => some.length > 0 && h('section', {}, h('h4', {}, title), h('div', { class: 'rows' }, some.map(one => {
+    const open = s.opened === one.id, last = one.log[0];
+    return h('div', { class: 'row memo turn' },
+      h('time', { class: one.needs && !one.ended && !one.paused && 'late' }, one.ended ? dayName(new Date(one.ended)) : one.paused === 'quiet' ? 'Sin novedades' : one.paused ? 'En pausa' : when(one)),
+      h('div', { class: 'said' }, h('h3', {}, one.name), !open && h('p', {}, one.needs && !one.ended ? `Te necesita: ${last?.text ?? ''}` : last && !one.remind ? last.text : one.text),
+        open && [h('p', {}, `Lo que pediste: ${one.text}`), ...(one.remind ? [] : one.log.length ? one.log.map(line => h('p', {}, h('b', {}, `${dayName(new Date(line.at))}, ${hourOf(new Date(line.at))}`), ` ${line.theirs ? `Dijiste: ${line.text}` : line.text}`)) : [h('p', {}, 'Todavía no hizo nada.')]),
+          h('div', { class: 'actions' }, !one.ended && !one.paused && !one.remind && !one.busy && act(one, 'now', one.kind === 'repeat' ? 'Hacerlo ahora' : 'Revisar ahora'),
+            one.ended ? act(one, 'resume', 'Seguir con esto') : one.paused ? act(one, 'resume', 'Reanudar') : act(one, 'pause', 'Pausar'), act(one, 'forget', 'Borrar', { dropped: one, opened: null }))]),
+      link(`open ${one.id}`, open ? 'Cerrar' : 'Ver', () => set({ opened: open ? null : one.id })));
+  })));
+  const all = s.routines ?? [], on = all.filter(one => !one.ended && !one.paused);
+  return [
+    h('h2', {}, 'Rutinas y seguimientos'),
+    h('p', { class: 'sub' }, 'Lo que Fredo hace solo por ti. Se lo pides hablando: «todos los días a las 8 dime mis reuniones» o «hazle seguimiento a mi reembolso». Funciona con la Mac despierta y gasta algo de la cuota de tu agente.'),
+    h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg || (!!s.dropped && ['Borrado. ', link('undo', 'Deshacer', () => changeRoutines('restore', { id: s.dropped.id }))])),
+    ...(!s.routines ? [] : all.length ? [rows('Seguimientos', on.filter(one => one.kind === 'follow')), rows('Rutinas', on.filter(one => one.kind === 'repeat')),
+      rows('En pausa', all.filter(one => one.paused && !one.ended)), rows('Terminados', all.filter(one => one.ended))]
+      : [h('p', { class: 'msg' }, 'Todavía no hay ninguna.')]),
+  ];
+}
+async function routines() {
+  const { routines } = await invoke('routines').catch(() => ({ routines: s.routines }));
+  if (JSON.stringify(routines) !== JSON.stringify(s.routines)) set({ routines });
+}
+async function changeRoutines(act, body, then = {}) {
+  try {
+    await invoke('change_routines', { act, body });
+    set({ msg: '', bad: false, dropped: null, ...then });
+  } catch (err) {
+    set({ msg: err === 'http_409' ? 'Eso ya cambió. Míralo de nuevo.' : explain(err), bad: true });
+  } finally {
+    await routines();
+  }
+}
+// He works while the window is open.
+setInterval(() => { if (s.tab === 'routines' && s.step === null && !document.hidden) void routines(); }, 2000);
 
 // ── What Fredo remembers ─────────────────────────────────────────────────────
 function remembering() {
@@ -892,11 +937,12 @@ function set(changes) {
 }
 function open(tab) {
   attempt++;
-  set({ tab, pairing: false, adding: null, busy: false, code: '', msg: '', bad: false, sent: false, dropped: null, sure: false, fixing: null });
+  set({ tab, pairing: false, adding: null, busy: false, code: '', msg: '', bad: false, sent: false, dropped: null, sure: false, fixing: null, opened: null });
   document.getElementById('view').scrollTop = 0;
   if (tab === 'general') void Promise.all([prefs(), lookForNewer()]);
   if (tab === 'robot') void away();
   if (tab === 'notes') void notes();
+  if (tab === 'routines') void routines();
   if (tab === 'memory') void memory();
   if (tab === 'recorded') void Promise.all([recorded(), who()]);
   else silence();

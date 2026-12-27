@@ -23,6 +23,7 @@ import { Lost, type MapOf, draw, mapOf } from './map.ts';
 import { forecast, geocode, notFound } from './weather.ts';
 import type { Learn, Memory } from './memory.ts';
 import { clock, day, hour, type Memo, type Note, type Notes, rows as rowsOf, when } from './notes.ts';
+import { type Routine, type Routines, daysOf, wordsIn } from './routines.ts';
 import type { Speech } from './voice.ts';
 import type { Work } from './status.ts';
 import { lately } from './transcript.ts';
@@ -81,6 +82,8 @@ export interface Others {
   tell(source: string, who: string, text: string): true;
   /** Its turn ended. */
   over(source: string): void;
+  /** It waits for the person to answer something. */
+  asking?(source: string): boolean;
 }
 interface Target { n: number; who: string; line: string; tell?: ((text: string) => boolean | Promise<boolean>) | undefined; task?: Task }
 
@@ -301,6 +304,67 @@ function recall(memory: Memory, orders: Learn[] | undefined, said: string, lang:
   return { ...shown, say: { text: say, lang } };
 }
 
+/** Carries out what they asked Fredo to do by himself, and shows what was really done. */
+function arrange(routines: Routines, a: ReturnType<typeof decode>, all: Routine[], who: string, asked: Local): Card {
+  const local: Local = (es, en, pt) => ['es', 'en', 'pt'].includes(a.lang) ? wordsIn(a.lang)(es, en, pt) : asked(es, en, pt);
+  const lost = local('No pude guardarlo', 'I could not save it', 'Não consegui salvar');
+  const did: { heading: string; body: string }[] = [];
+  let ok = !!a.routine, shows: Card | undefined;
+  const again = ({ next }: Routine) => Date.parse(next) <= Date.now() + 60_000 ? local('Lo reviso ahora.', 'I look at it now.', 'Vejo isso agora.')
+    : `${local('Lo vuelvo a revisar', 'I look at it again', 'Olho de novo')}: ${day(next, a.lang)}, ${hour(next)}.`;
+  for (const order of a.routine ?? []) {
+    try {
+      const got = routines.apply(order, a.lang, all, who);
+      if (got.did === 'list') {
+        if (!got.routines.length) { did.push({ heading: local('Tus rutinas', 'Your routines', 'Suas rotinas'), body: local('Todavía no hay ninguna.', 'There are none yet.', 'Ainda não há nenhuma.') }); continue; }
+        const rows = got.routines.slice(0, 20).map((one, i) => ['r' + i, { type: 'row', children: [], props: {
+          rail: true, title: one.name, ...(one.kind === 'repeat' ? { time: one.hour } : { icon: one.ended ? 'circle-check' : one.state === 'needs' ? 'bell' : 'rotate-ccw' }),
+          subtitle: one.ended ? local('Terminó', 'Done', 'Terminou') : one.paused ? local('En pausa', 'Paused', 'Em pausa') : one.kind === 'repeat' ? daysOf(one.days, a.lang) : one.state === 'needs' ? local('Te necesita', 'Needs you', 'Precisa de você') : local('Seguimiento', 'Follow-up', 'Acompanhamento'),
+          detail: (one.log.at(-1)?.text ?? one.text).slice(0, 300), ...(a.lang !== 'es' && { backLabel: a.back }),
+        } }] as const);
+        const heading = local('Tus rutinas', 'Your routines', 'Suas rotinas');
+        const view = MESSAGES.view.parse({ source: 'Fredo', view: { root: 'root', elements: {
+          root: { type: 'center', props: {}, children: ['title', 'list'] }, title: { type: 'title', props: { text: heading }, children: [] },
+          list: { type: 'list', props: { scrollable: true }, children: rows.map(([key]) => key) }, ...Object.fromEntries(rows),
+        } } }).view;
+        shows = { type: 'view', view, fallback: card(title(heading), text(got.routines.map(one => one.name).join('\n').slice(0, 1999), true)) };
+        continue;
+      }
+      if (!('routine' in got)) {
+        ok = false;
+        did.push(got.did === 'secret' ? { heading: local('Eso no lo guardo', 'I do not keep that', 'Isso eu não guardo'), body: local('Parece una clave o un número de tarjeta.', 'It looks like a password or a card number.', 'Parece uma senha ou um número de cartão.') }
+          : got.did === 'full' ? { heading: lost, body: local('Ya hay demasiadas. Borra alguna.', 'There are too many already. Delete some.', 'Já há demais. Apague alguma.') }
+          : { heading: local('No la encontré', 'I did not find it', 'Não encontrei'), body: local('Dime cuál, con su nombre.', 'Tell me which one, by its name.', 'Diga qual, pelo nome.') });
+        continue;
+      }
+      const { routine: one } = got;
+      if (got.did === 'repeat') {
+        if (a.routine!.length === 1) {
+          shows = card({ type: 'label', props: { text: daysOf(one.days, a.lang) } }, { type: 'clock', props: { time: one.hour } },
+            { type: 'title', props: { text: one.name, lines: one.name.length <= 20 ? 1 : 2 } }, { type: 'icon', props: { name: one.remind ? 'bell' : 'rotate-ccw', size: 'sm' } });
+          shows.view.elements.root!.props = { align: 'center' };
+          shows.fallback = card(title(one.name), text(`${daysOf(one.days, a.lang)}, ${one.hour}`));
+        }
+        did.push({ heading: one.name, body: `${daysOf(one.days, a.lang)}, ${one.hour}.` });
+      } else if (got.did === 'follow') did.push({ heading: one.name, body: [a.routine!.length === 1 && a.text, again(one)].filter(Boolean).join('\n') });
+      else did.push({ heading: {
+        tell: local('Lo tengo en cuenta', 'I will bear it in mind', 'Vou levar em conta'), pause: local('En pausa', 'Paused', 'Em pausa'),
+        resume: local('Sigo con eso', 'I go on with it', 'Continuo com isso'), stop: local('Ya no lo hago más', 'I will not do it any more', 'Não faço mais'),
+      }[got.did], body: `${one.name}${(got.did === 'tell' && one.kind === 'follow') || got.did === 'resume' ? `\n${one.kind === 'follow' ? again(one) : `${daysOf(one.days, a.lang)}, ${one.hour}.`}` : ''}` });
+    } catch (err) {
+      console.error('routines:', (err as Error).message);
+      ok = false;
+      did.push({ heading: lost, body: 'text' in order ? order.text : '' });
+    }
+  }
+  if (!did.length && !shows) did.push({ heading: lost, body: local('Dímelo de nuevo, con otras palabras.', 'Tell me again, in other words.', 'Fale de novo, com outras palavras.') });
+  const plain = did.map(d => `${d.heading}. ${d.body}`).join(' '), say = { text: ok && a.text ? a.text : plain, lang: a.lang };
+  if (shows) return { ...shows, ...(say.text && { say }) };
+  const body = text((did.length === 1 ? did[0]!.body : did.map(d => `${d.heading}: ${d.body}`).join('\n')).slice(0, 1999), true);
+  if (a.lang !== 'es') Object.assign(body.props, { moreLabel: a.more, backLabel: a.back });
+  return { ...card(title(did.length === 1 ? did[0]!.heading : 'Fredo'), body), say };
+}
+
 /** Makes the person's phone ring. `lost`: later, if it did not get there. */
 export type Phone = (text: string, lost: { title: string; subtitle: string }) => Ringing;
 
@@ -339,15 +403,16 @@ async function show(opens: OpenPage, { url, name }: { url: string | undefined; n
 const OFFER_MS = 10 * 60_000;
 
 /** `changed`: the list, the choice or a model did, for the robots. */
-export function assistant(home = fredoHome(), probe = detect, given?: Ask, changed: () => void = () => {}, ofProgram = models, notes?: Notes, phone?: Phone, memory?: Memory, personal: (authorization: string | undefined) => boolean = () => false, allow?: Allow, others?: Others, transcript = lately, maps = draw, opens = openPage) {
+export function assistant(home = fredoHome(), probe = detect, given?: Ask, changed: () => void = () => {}, ofProgram = models, notes?: Notes, phone?: Phone, memory?: Memory, personal: (authorization: string | undefined) => boolean = () => false, allow?: Allow, others?: Others, transcript = lately, maps = draw, opens = openPage, routines?: Routines) {
   const app = new Hono();
   const file = join(home, 'agent.json');
   const tasks = new Map<string, Task>();
   /** What was answered in other conversations: the usual one hears of it with the next question. */
   let elsewhere: string[] = [];
   let asideBusy = false, count = 0;
+  const asks = (session: string) => !!others?.asking?.(`claude-code:${session}`);
   // Without a given ask (tests), Claude is the one warm session of this hub.
-  const session = given ? undefined : new ClaudeSession(home, claudeArgs, { answerMs: SILENT_MS });
+  const session = given ? undefined : new ClaudeSession(home, claudeArgs, { answerMs: SILENT_MS, asks });
   const codex = new CodexSession(home, { allow });
   const hermes = new Hermes(undefined, undefined, home);
   const besides = join(home, 'aside');
@@ -370,11 +435,13 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
   function free(): Slot | undefined {
     const one = slots.find(slot => !slot.busy);
     if (one || slots.length >= MOST_TASKS) return one;
-    const dir = join(home, 'more', String(slots.length));
-    const own = given ? undefined : { claude: new ClaudeSession(dir, claudeArgs, { answerMs: SILENT_MS, idleMs: ASIDE_IDLE_MS }), codex: new CodexSession(dir, { allow, idleMs: ASIDE_IDLE_MS }), hermes: new Hermes(undefined, undefined, dir) };
-    const slot: Slot = { ask: given ?? askIn(own!.claude, own!.codex, own!.hermes), ...own, busy: false };
+    const slot = another(join(home, 'more', String(slots.length)));
     slots.push(slot);
     return slot;
+  }
+  function another(dir: string): Slot {
+    const own = given ? undefined : { claude: new ClaudeSession(dir, claudeArgs, { answerMs: SILENT_MS, idleMs: ASIDE_IDLE_MS, asks }), codex: new CodexSession(dir, { allow, idleMs: ASIDE_IDLE_MS }), hermes: new Hermes(undefined, undefined, dir) };
+    return { ask: given ?? askIn(own!.claude, own!.codex, own!.hermes), ...own, busy: false };
   }
   const askAside = given ?? askIn(aside.claude, aside.codex, aside.hermes);
 
@@ -537,6 +604,7 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
       tell: text => others!.working().some(one => one.source === source) && others!.tell(source, who, text),
     });
     const agents = own ? (others?.working() ?? []).filter(work => !work.own) : [];
+    const kept = own && routines ? routines.list() : [];
     const open = along?.about;
     let all: Target[], slot: Slot | undefined;
     if (open) {
@@ -593,7 +661,7 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
         if (agent === 'codex' && codex) mine.tell = text => codex.tell(text);
         const usual = slot === slots[0], news = usual && own && elsewhere.length ? `[Since the last question here, you also answered these in other conversations:\n${elsewhere.join('\n')}]` : '';
         if (news) elsewhere = [];
-        const words = [asked, working(all), news].filter(Boolean).join('\n');
+        const words = [asked, working(all), own && routines?.about(kept), news].filter(Boolean).join('\n');
         if (usual) {
           result = await (own ? knowing(selected, words, question, going) : slot.ask(selected, words, going));
         } else {
@@ -635,6 +703,11 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
         console.error('memory:', (err as Error).message);
       }
       const recalled = recalls ? recall(memory, a.learn, a.text, a.lang, local) : undefined;
+      if (!a.routine || a.routine.length) {
+        if (!own || !slot || !routines) return notice(name, local('Eso solo lo hago si me lo pides tú.', 'I only do that when you ask me.', 'Só faço isso quando você me pede.'));
+        if (notes && a.memo?.length) remember(notes, a, local);
+        return arrange(routines, a, kept, selected.id, local);
+      }
       if (recalled && a.memo && !a.memo.length) return recalled;
       const rang = phone && a.call ? ring(phone, a.lang, local) : undefined;
       if (rang && a.memo && !a.memo.length) return rang;
@@ -692,6 +765,30 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
     const usual = selected.agent === 'codex' && !selected.model ? await offer('codex').catch(() => undefined) : undefined;
     return alone({ ...selected, model: selected.model ?? usual?.current }, prompt, usual?.effort, own);
   }
+  /** The conversations of what Fredo does by himself. Each time, it begins again with what routines.ts knows. */
+  const alones: Slot[] = [];
+  async function carry(one: Routine, prompt: string, signal: AbortSignal): Promise<{ text: string; report?: unknown }> {
+    const states = await look();
+    const { assistants, selected: usual } = await list(states);
+    const selected = assistants.find(({ id }) => id === one.who) ?? usual;
+    if (!selected || states[selected.agent] !== 'ready') throw Error(`${selected?.name ?? 'nobody'} is not ready to answer`);
+    let slot = alones.find(({ busy }) => !busy);
+    if (!slot) alones.push(slot = another(join(home, 'alone', String(alones.length))));
+    slot.busy = true;
+    const { claude, codex, hermes } = slot, renew = () => Promise.all([claude?.renew(), codex?.renew(), hermes?.renew()]);
+    try {
+      await renew();
+      const { always, today, about: more } = memory?.along(one.text, notes?.list()) ?? {};
+      const { text } = await slot.ask(selected, [prompt, always, today, more].filter(Boolean).join('\n'), { signal });
+      const a = decode(text, one.lang);
+      return { text: a.text, report: a.data.follow };
+    } finally {
+      if (claude?.running) others?.over(`claude-code:${claude.running}`);
+      await renew().catch(() => {});
+      slot.busy = false;
+    }
+  }
+  if (routines) routines.work = carry;
   return Object.assign(app, { answer, who, shown, change, task: errand });
 }
 /** The routes under /assistant, and what the hub asks of it for the robots. */

@@ -71,10 +71,20 @@ class Robot {
   private:
     friend class Ui;
     using S = std::string;
-    S note; // the one that is open in the notes app
-    void openNote(const S &key);
     // `fixed`: the mood it was saved with, if any. `made`: when its view was, or 0.
     struct Module { S id, icon, initials, view, mood, fixed, source; bool alone = false; int64_t made = 0; S name = {}; };
+    S note; // the one that is open in the notes app
+    void openNote(const S &key);
+    // The routines app: the open one, and what was done to them here that the computer may not know.
+    S routine;
+    struct Order { S act, id; };
+    std::vector<Order> orders;
+    bool showRoutine();
+    void tapRoutine(const S &key, int index);
+    static bool alter(Module &app, const Order &order);
+    Module *routines(std::vector<Module> &all);
+    void syncOrders(std::vector<Module> &all);
+    void reopenModule();
     static Module moduleFrom(const S &json);
     // Notes deleted here that the computer may still have.
     std::vector<S> forgotten;

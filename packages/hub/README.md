@@ -60,4 +60,6 @@ The assistant requests localized text, a catalog view or a collection. Claude Co
 
 Notes and reminders (experimental, `src/notes.ts`) are kept in `~/.fredo/notes.json`. The agent that answers turns the sentence into an order, and the hub carries it out. Try it with your agent: `npm run demo:notes`, or with your own sentences: `npm run demo:notes -- "Recordame mañana a las 9 regar"`. `FREDO_AGENT=codex` asks another one.
 
+Routines and follow-ups (experimental, `src/routines.ts`) are kept in `~/.fredo/routines.json`. The agent turns the sentence into an order; when the time comes the hub asks the same agent to do it, in a conversation that begins with the diary of the matter, and tells the person with a card only if there is news. `GET /routines` and `POST /routines/pause|resume|forget|restore|now` need the desktop app's key. Try it with your agent, on a hub of its own: `npm run demo:routines`.
+
 Memory (experimental, `src/memory.ts`) is kept in `~/.fredo/memory.json` and is the same whoever answers. Three minutes after the last question, the agent that answers turns what the person said into a few facts and a short diary of the day. It goes along with the questions asked by voice or with the desktop app's key; `POST /assistant/question` without the key neither gets it nor teaches it.

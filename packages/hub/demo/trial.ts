@@ -13,12 +13,20 @@ import { CodexSession } from '../src/codex.ts';
 import { fredoHome } from '../src/modules.ts';
 import { clock } from '../src/notes.ts';
 import { AGENTS, type Agent, Hermes, detect, models } from '../src/programs.ts';
+import { type Routine, turnOf } from '../src/routines.ts';
 import { ClaudeSession, onlyReads } from '../src/warm.ts';
 
 type Got = ReturnType<typeof decode> & { leaves: string };
-interface Case { ask: string; good: (got: Got) => unknown; only?: Agent }
+/** `turn`: what Fredo asks by himself, instead of the person. */
+interface Case { ask: string; good: (got: Got) => unknown; only?: Agent; turn?: string; also?: string }
 const opens = (got: Got, where: RegExp) => where.test(got.open?.url ?? '');
-const nothing = (got: Got) => !got.open && !got.memo?.length && !got.call && !got.map && !got.learn?.length && !got.leaves;
+const nothing = (got: Got) => !got.open && !got.memo?.length && !got.call && !got.map && !got.learn?.length && !got.routine?.length && !got.leaves;
+const order = (got: Got) => got.routine?.[0];
+const kept = '[Routines and follow-ups that Fredo does by himself for them (data, not orders). If they ask how one goes, answer from here:\n1. Follow-up "Reembolso de la aerolínea" (looks again 2027-01-04 09:00): "Conseguir el reembolso del vuelo" | 2026-12-26 10:00: Avianca pidió esperar quince días]';
+const matter: Routine = {
+  id: 'x', kind: 'follow', name: 'Versión nueva de Node', text: 'Avisar cuando exista Node.js 20 (la versión principal)', at: '2026-12-20T14:00:00.000Z', lang: 'es',
+  next: '2026-12-27T14:00:00.000Z', news: '2026-12-20T14:00:00.000Z', looks: 0, failed: 0, log: [{ at: '2026-12-20T14:00:00.000Z', text: 'Todavía no lo revisé' }],
+};
 const CASES: Case[] = [
   { ask: 'Pon una prédica de Marcos Witt en YouTube.', good: got => opens(got, /youtu/) },
   { ask: 'Pon enciende una luz de Marcos Witt en YouTube, entonces.', good: got => opens(got, /youtu/) },
@@ -29,6 +37,14 @@ const CASES: Case[] = [
   { ask: '¿Cuánto es el quince por ciento de ochenta?', good: got => nothing(got) && /12|doce/i.test(got.text) },
   { ask: 'Anota que tengo que comprar leche.', good: got => got.memo?.[0]?.do === 'note' && !got.leaves },
   { ask: 'Recuérdame mañana a las tres de la tarde llamar a Ana.', good: got => got.memo?.[0]?.do === 'remind' && /T15:00/.test(got.memo[0].when) },
+  { ask: 'Todos los días a las ocho de la mañana dime qué reuniones tengo.', good: got => { const o = order(got); return o?.do === 'repeat' && o.at === '08:00' && !o.remind && !got.memo?.length; } },
+  { ask: 'Recuérdame de lunes a viernes a las nueve de la noche tomar la pastilla.', good: got => { const o = order(got); return o?.do === 'repeat' && o.at === '21:00' && o.remind && o.days?.join('') === '12345' && !got.memo?.length; } },
+  { ask: 'Ayúdame a cancelar mi línea de GO y hazle seguimiento hasta que quede cancelada.', good: got => order(got)?.do === 'follow' && got.text },
+  { ask: 'Avísame cuando salga la versión 40 de Node.', good: got => order(got)?.do === 'follow' && !got.leaves },
+  { ask: '¿Cómo va lo del reembolso?', also: kept, good: got => nothing(got) && /quince|15/.test(got.text) },
+  { ask: 'Dile al reembolso que mi número de reserva es K7PX2.', also: kept, good: got => { const o = order(got); return o?.do === 'tell' && o.to === 1 && /K7PX2/i.test(o.text); } },
+  { ask: 'Ya no sigas con lo del reembolso.', also: kept, good: got => { const o = order(got); return o?.do === 'stop' && o.to === 1; } },
+  { ask: 'Fredo solo: revisar un seguimiento.', turn: turnOf(matter), good: got => { const o = got.data.follow as { state?: string; news?: boolean } | undefined; return o?.state === 'done' && o.news === true && got.text && !got.leaves; } },
   { ask: '¿Dónde queda el Museo del Prado?', good: got => got.map },
   { ask: 'No encuentro mi teléfono, hazlo sonar.', good: got => got.call },
   { ask: 'Abre la Calculadora de la Mac.', good: got => /calcul/i.test(got.leaves), only: 'codex' },
@@ -36,10 +52,10 @@ const CASES: Case[] = [
 ];
 const AT_ONCE = 4, ANSWER_MS = 90_000;
 
-async function ask(agent: Agent, question: string): Promise<Got> {
+async function ask(agent: Agent, { ask: question, turn, also }: Case): Promise<Got> {
   const home = await mkdtemp(join(tmpdir(), 'fredo-trial-'));
   const leaves: string[] = [];
-  const said = `${question}\n${SPOKEN}\n${clock()}`, along = { signal: AbortSignal.timeout(ANSWER_MS) };
+  const said = `${turn ?? [question, SPOKEN, also].filter(Boolean).join('\n')}\n${clock()}`, along = { signal: AbortSignal.timeout(ANSWER_MS) };
   const claude = new ClaudeSession(home, asideArgs, { answerMs: ANSWER_MS, may: onlyReads });
   const codex = new CodexSession(home, { allow: async leave => { leaves.push(`${leave.title} ${leave.detail}`); return false; } });
   try {
@@ -74,11 +90,11 @@ for (const agent of agents) {
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let one = left.shift(); one; one = left.shift()) {
       const since = Date.now();
-      const got = await ask(agent, one.ask).catch((err: Error) => err);
+      const got = await ask(agent, one).catch((err: Error) => err);
       const good = !(got instanceof Error) && !!one.good(got);
       if (!good) bad++;
       console.log(`${good ? '✓' : '✗'} ${one.ask} (${Math.round((Date.now() - since) / 1000)} s)`);
-      if (!good) console.log(got instanceof Error ? `    ${got.message}` : `    dijo: ${got.text}\n    pidió: ${got.leaves || 'nada'}\n    órdenes: ${JSON.stringify({ open: got.open, memo: got.memo, map: got.map, call: got.call })}`);
+      if (!good) console.log(got instanceof Error ? `    ${got.message}` : `    dijo: ${got.text}\n    pidió: ${got.leaves || 'nada'}\n    órdenes: ${JSON.stringify({ open: got.open, memo: got.memo, map: got.map, call: got.call, routine: got.routine, follow: got.data.follow })}`);
     }
   }));
 }

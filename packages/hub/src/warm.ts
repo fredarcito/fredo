@@ -35,8 +35,8 @@ type Spawn = (args: string[]) => ChildProcessWithoutNullStreams;
 export const IDLE_MS = 24 * 60 * 60_000;
 /** How long without questions before its program closes. The conversation goes on. */
 export const OPEN_MS = 2 * 60 * 60_000;
-/** `answerMs`: the longest silence; one that goes on telling what it does may take longer. `may`: the only tools it gets leave for. */
-interface Options { answerMs: number; may?: (tool: string) => boolean; idleMs?: number; start?: Spawn; now?: () => number }
+/** `answerMs`: the longest silence; one that goes on telling what it does may take longer. `may`: the only tools it gets leave for. `asks`: whether that conversation waits for the person to answer something. */
+interface Options { answerMs: number; may?: (tool: string) => boolean; asks?: ((session: string) => boolean) | undefined; idleMs?: number; start?: Spawn; now?: () => number }
 
 interface OwnSettings { model?: unknown; effortLevel?: unknown; modelSettings?: Record<string, { effortLevel?: unknown }> }
 /** What the person chose in Claude Code. */
@@ -102,10 +102,12 @@ export function onlyReads(tool: string): boolean {
   return words.slice(0, 2).some(word => reads.test(word)) && !words.some(word => writes.test(word));
 }
 
+interface Waiting { resolve: (a: Answer) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; step?: Along['step']; note?: Along['note'] }
+
 export class ClaudeSession {
   private child: ChildProcessWithoutNullStreams | undefined;
   private buffer = '';
-  private waiting: { resolve: (a: Answer) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; step?: Along['step']; note?: Along['note'] } | undefined;
+  private waiting: Waiting | undefined;
   private session: string | undefined;
   /** The conversation of this process, also before its first answer: the name its hooks give. */
   running: string | undefined;
@@ -127,15 +129,17 @@ export class ClaudeSession {
   private readonly answerMs: number;
   private readonly idleMs: number;
   private readonly may: Options['may'];
+  private readonly asks: Options['asks'];
   private readonly start: Spawn;
   private readonly now: () => number;
 
-  constructor(home: string, args: string[], { answerMs, may, idleMs = IDLE_MS, start = spawnClaude, now = Date.now }: Options) {
+  constructor(home: string, args: string[], { answerMs, may, asks, idleMs = IDLE_MS, start = spawnClaude, now = Date.now }: Options) {
     this.file = join(home, 'claude-session.json');
     this.args = args;
     this.answerMs = answerMs;
     this.idleMs = idleMs;
     this.may = may;
+    this.asks = asks;
     this.start = start;
     this.now = now;
   }
@@ -192,7 +196,10 @@ export class ClaudeSession {
         this.stop();
         reject(new Error(why));
       };
-      const waiting = { resolve, reject, step, note, timer: setTimeout(() => drop('timeout'), this.answerMs) };
+      const waiting: Waiting = { resolve, reject, step, note, timer: setTimeout(() => {
+        if (this.running && this.asks?.(this.running)) waiting.timer.refresh(); // the person takes the time they need
+        else drop('timeout');
+      }, this.answerMs) };
       this.waiting = waiting;
       signal?.addEventListener('abort', () => drop('cancelled'), { once: true });
       this.child!.stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: question } })}\n`);

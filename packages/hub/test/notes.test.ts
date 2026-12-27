@@ -239,7 +239,7 @@ it('gives the app, and lets delete, only to the robots of the person', async () 
   const hub = await startHub({ port: 0, appKey: 'k', notesFile: file, assistant: changed => assistant(dir, async () => 'missing', undefined, changed, async () => ({ models: [] })) });
   try {
     const mine = await connectFakeRobot(hub, 'mine', 'k'), stranger = await connectFakeRobot(hub, 'stranger');
-    expect(mine.modules[0]?.map(m => m.id)).toEqual(['fredo-notas']);
+    expect(mine.modules[0]?.map(m => m.id)).toEqual(['fredo-notas', 'fredo-rutinas']);
     stranger.forget('a');
     await new Promise(r => setTimeout(r, 50));
     expect(JSON.parse(await readFile(file, 'utf8'))).toHaveLength(1);
@@ -247,7 +247,7 @@ it('gives the app, and lets delete, only to the robots of the person', async () 
     await waitFor(() => mine.modules.length === 2);
     expect(JSON.stringify(mine.modules[1])).toContain('Sin notas');
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual([]);
-    expect(JSON.stringify(stranger.modules)).not.toMatch(/Secreto|fredo-notas/);
+    expect(JSON.stringify(stranger.modules)).not.toMatch(/Secreto|fredo-(notas|rutinas)/);
     expect(await (await fetch(`${hub.url}/modules`)).text()).not.toContain('fredo-notas');
   } finally {
     await hub.close();

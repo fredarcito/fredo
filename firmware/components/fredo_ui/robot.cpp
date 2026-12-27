@@ -878,7 +878,7 @@ bool Robot::onboarding(View &view, const S &claude, const S &codex, bool result)
 }
 
 // The hub's own app (packages/hub/src/notes.ts): a row opens its note, to read or delete it.
-constexpr const char *notesApp = "fredo-notas";
+constexpr const char *notesApp = "fredo-notas", *routinesApp = "fredo-rutinas";
 
 Robot::Robot(Ui &owner, Sender fn) : ui(owner), send(fn) {
     ui.robot_ = this;
@@ -900,6 +900,8 @@ Robot::Robot(Ui &owner, Sender fn) : ui(owner), send(fn) {
             robot->content.expand(text);
         else if (robot->mode=="module" && robot->module==notesApp)
             robot->openNote(key[0]=='!' ? S(key)+std::to_string(index) : S(key));
+        else if (robot->mode=="module" && robot->module==routinesApp)
+            robot->tapRoutine(key,index);
         else if (robot->mode=="view" && robot->onViewTap)
             robot->onViewTap(key, index, robot->tapContext);
     };
@@ -980,7 +982,124 @@ void Robot::openNote(const S &key) {
     p.add("!note","buttons",R"("items":[{"label":"Volver","tone":"neutral"},{"label":"Borrar","tone":"bad"}])");
     display(p.build());
 }
+// ── Routines ─────────────────────────────────────────────────────────────────
+// The first letter of a row's key is how it is: Going, Busy, Paused, Ended or only a Reminder,
+// whose note goes after the dot (routines.ts).
+Robot::Module *Robot::routines(std::vector<Module> &all) {
+    auto it = std::find_if(all.begin(),all.end(),[](auto &m){ return m.id==routinesApp; });
+    return it==all.end() ? nullptr : &*it;
+}
+static S bare(const S &key) { return key.empty() ? S() : key.substr(1,key.find('.')-1); }
+static S keyOf(const J &list, const S &id) {
+    if (list.IsArray()) for (auto &v : list.GetArray()) if (v.IsString() && bare(v.GetString())==id) return v.GetString();
+    return {};
+}
+bool Robot::showRoutine() {
+    auto *app = routines(modules);
+    fredo_wire_json::Document d;
+    if (app) d.Parse<fredo_wire_json::kParseIterativeFlag>(app->view.c_str());
+    if (!app || d.HasParseError()) return false;
+    auto &all = field(d,"elements");
+    const S key = keyOf(field(field(all,"list"),"children"),routine);
+    if (key.empty()) return false;
+    auto &row = field(field(all,key.c_str()),"props");
+    const S at = str(row,"time"), when = str(row,"subtitle"), text = str(row,"detail");
+    const char how = key[0];
+    const bool away = ui.device && !linked;
+    Page p;
+    p.align = "center";
+    p.gap = "lg";
+    p.text("when","label",at.empty() ? when : when+" · "+at);
+    p.add("title","title","\"text\":"+quote(str(row,"title"))+",\"lines\":1,\"expand\":true");
+    if (!text.empty()) p.add("text","text","\"text\":"+quote(text)+",\"lines\":3,\"expand\":true");
+    const S pause = R"({"label":"Pausar","tone":"neutral"})";
+    p.add("!routine","buttons",R"("items":[)"+(
+        how=='p' || how=='e' ? S(R"({"label":"Borrar","tone":"bad"},{"label":")")+(how=='p' ? "Reanudar" : "Seguir")+R"(","tone":"info","solid":true})" :
+        how!='g' || away ? pause :  // it is at it, there is nothing to do, or nobody to do it
+        pause+R"(,{"label":")"+(at.empty() ? "Revisar" : "Hacer ahora")+R"(","tone":"info","solid":true})")+"]");
+    return display(p.build());
+}
+void Robot::tapRoutine(const S &key, int index) {
+    if (key[0]!='!') {
+        if (routine.empty()) routine = bare(key), showRoutine();
+        return;
+    }
+    auto *app = routines(modules);
+    fredo_wire_json::Document d;
+    if (app) d.Parse<fredo_wire_json::kParseIterativeFlag>(app->view.c_str());
+    if (!app || d.HasParseError()) return;
+    const S now = keyOf(field(field(field(d,"elements"),"list"),"children"),routine);
+    if (now.empty()) return;
+    const bool still = now[0]=='p' || now[0]=='e';
+    const Order order{still ? index ? "resume" : "forget" : index ? "now" : "pause",routine};
+    // It shows right away, and the computer hears of it now or when it comes back.
+    send("{\"type\":\"routine\",\"act\":"+quote(order.act)+",\"id\":"+quote(order.id)+"}");
+    alter(*app,order);
+    if (order.act!="now") {
+        eraseIf(orders,[&](auto &o){ return o.id==order.id; });
+        orders.push_back(order);
+    }
+    if (const auto dot = now.find('.'); dot!=S::npos && order.act!="resume") {
+        const S note = "reminder-"+now.substr(dot+1);
+        eraseIf(reminders,[&](auto &r){ return !r.id.rfind(note,0); });
+        store();
+        dropOwn();
+    }
+    storeApps();
+    reopenModule();
+}
+// The list as it is after one of those.
+bool Robot::alter(Module &app, const Order &order) {
+    fredo_wire_json::Document d;
+    d.Parse<fredo_wire_json::kParseIterativeFlag>(app.view.c_str());
+    if (d.HasParseError() || !d.IsObject()) return false;
+    auto &all = const_cast<J &>(field(d,"elements"));
+    auto &list = const_cast<J &>(field(field(all,"list"),"children"));
+    const S key = keyOf(list,order.id);
+    if (key.empty()) return false;
+    if (order.act=="forget") {
+        for (auto &v : list.GetArray()) if (key==v.GetString()) { list.Erase(&v); break; }
+        all.RemoveMember(key.c_str());
+        app.view = list.Empty() ? S(R"({"root":"root","elements":{"root":{"type":"center","props":{"align":"center"},"children":["icon","title","text"]},"icon":{"type":"icon","props":{"name":"rotate-ccw"},"children":[]},"title":{"type":"title","props":{"text":"Sin rutinas"},"children":[]},"text":{"type":"text","props":{"text":"Dime «todos los días a las 8 dime mis reuniones»","lines":3},"children":[]}}})")
+                                : json(d);
+        return true;
+    }
+    const bool pause = order.act=="pause", now = order.act=="now";
+    S next = key;
+    next[0] = pause ? 'p' : now ? 'b' : key.find('.')!=S::npos ? 'r' : 'g';
+    auto &props = const_cast<J &>(field(field(all,key.c_str()),"props"));
+    const auto put = [&](const char *name, const char *value) {
+        auto &old = const_cast<J &>(field(props,name));
+        if (old.IsString()) old.SetString(value,d.GetAllocator());
+    };
+    put("subtitle",pause ? "En pausa" : now ? "Ahora mismo" : "Sigue con la Mac");
+    put("icon",pause ? "pause" : "rotate-ccw");
+    put("tone","info");
+    for (auto &v : list.GetArray()) if (key==v.GetString()) v.SetString(next.c_str(),d.GetAllocator());
+    for (auto &m : all.GetObject()) if (key==m.name.GetString()) { m.name.SetString(next.c_str(),d.GetAllocator()); break; }
+    app.view = json(d);
+    return true;
+}
+// The list just came from the computer. The first one after a while away does not know yet.
+void Robot::syncOrders(std::vector<Module> &all) {
+    auto *app = routines(all);
+    if (!app || !resend) { orders.clear(); return; }
+    eraseIf(orders,[&](auto &o){
+        if (!alter(*app,o)) return true;
+        send("{\"type\":\"routine\",\"act\":"+quote(o.act)+",\"id\":"+quote(o.id)+"}");
+        return false;
+    });
+}
+// The same app with what is new, and the same routine open.
+void Robot::reopenModule() {
+    const S open = module==routinesApp ? routine : S();
+    openModule(ui.selected_);
+    if (open.empty() || module!=routinesApp) return;
+    routine = open;
+    if (!showRoutine()) routine.clear();
+}
 bool Robot::openModule(int index) {
+    routine.clear();
     if (index < 0 || index >= int(saved())) {
         mode.clear();
         module.clear();
@@ -1035,6 +1154,8 @@ void Robot::storeApps() {
                 ",\"made\":"+std::to_string(m.made)+",\"view\":"+m.view+"}";
     text += R"(],"forgotten":[)";
     for (auto &id : forgotten) text += S(&id==&forgotten.front()?"":",")+quote(id);
+    text += R"(],"orders":[)";
+    for (auto &o : orders) text += S(&o==&orders.front()?"":",")+"{\"act\":"+quote(o.act)+",\"id\":"+quote(o.id)+"}";
     text += "]}";
     const size_t mark = std::hash<S>{}(text);
     if (mark == keptApps) return;
@@ -1050,6 +1171,7 @@ void Robot::rememberApps(const S &text) {
     for (auto &v : all.GetArray())
         if (auto m = moduleFrom(json(v)); !m.id.empty()) modules.push_back(std::move(m));
     for (auto &v : gone.GetArray()) if (v.IsString()) forgotten.push_back(v.GetString());
+    if (auto &some = field(d,"orders"); some.IsArray()) for (auto &v : some.GetArray()) orders.push_back({str(v,"act"),str(v,"id")});
     keptApps = std::hash<S>{}(text);
     ui.selected_ = 0;
     ui.settled_ = false;
@@ -1189,7 +1311,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
         ui.settled_ = false;
         linked = false;
         resend = true;
-        if (ui.device && mode=="module" && ui.view_==&content) openModule(ui.selected_); // it may need the computer
+        if (ui.device && mode=="module" && ui.view_==&content) reopenModule(); // it may need the computer
         return true;
     }
     if (type == "status" || type == "inbox") linked = true;
@@ -1292,6 +1414,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
         }
         linked = true;
         hideForgotten(next,true);
+        syncOrders(next);
         resend = false;
         const int delta = int(next.size()) - int(saved());
         modules.swap(next);
@@ -1309,7 +1432,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
             auto it = std::find_if(modules.begin(),modules.end(),[&](auto &m){return m.id==module;});
             if (it != modules.end()) {
                 ui.selected_ = int(it-modules.begin());
-                openModule(ui.selected_);
+                reopenModule();
             } else {
                 if (reading()) closeMail();
                 ui.action(Action::Back);
@@ -1898,6 +2021,7 @@ bool Robot::action(Action a) {
                 return true;
             }
             if (mode!="module") { home(); return true; }
+            if (!routine.empty()) { openModule(ui.selected_); return true; } // back to the list
             mode.clear();
             module.clear();
             return false;

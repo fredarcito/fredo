@@ -427,6 +427,9 @@ export const ReminderEvent = z.object({ type: z.literal('reminder'), id: text, d
 /** EXPERIMENTAL. The person deleted a note, or a reminder, in the notes app. */
 export const ForgetEvent = z.object({ type: z.literal('forget'), id: text });
 
+/** EXPERIMENTAL. What the person did to a routine or a follow-up in the robot's app, perhaps a while ago, without the computer. `now`: do it, or look at it, once more. */
+export const RoutineEvent = z.object({ type: z.literal('routine'), act: z.enum(['pause', 'resume', 'forget', 'now']), id: text });
+
 /** EXPERIMENTAL. The board has a meeting that it recorded: when it began (seconds since 1970, 0 without a clock), what it measures and how the battery went ("seconds percent cable" in each line). It offers it each time it connects, until the computer has it. */
 export const RecordingEvent = z.object({
   type: z.literal('recording'), name: recordingName,
@@ -460,7 +463,7 @@ export const UpdateEvent = z.object({
   why: z.enum(['battery', 'recording', 'playing', 'signature', 'room', 'failed']).optional(),
 });
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent, RecordingEvent, PieceEvent, RestartedEvent, BatteryEvent, BackupEvent, UpdateEvent]);
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent, RoutineEvent, RecordingEvent, PieceEvent, RestartedEvent, BatteryEvent, BackupEvent, UpdateEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────

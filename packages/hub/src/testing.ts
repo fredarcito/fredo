@@ -25,6 +25,8 @@ export interface FakeRobot {
   priority(source: string, on: boolean): void;
   /** Choose who answers what the person says. */
   assistant(id: string): void;
+  /** What the person does to a routine in the robot's app. */
+  routine(act: 'pause' | 'resume' | 'forget' | 'now', id: string): void;
   /** Delete a note in the notes app. */
   forget(id: string): void;
   /** Tap the head while it shows an alert. */
@@ -93,6 +95,9 @@ export async function connectFakeRobot(hub: Hub, name = 'test', key?: string): P
     },
     assistant(id) {
       send({ type: 'assistant', id });
+    },
+    routine(act, id) {
+      send({ type: 'routine', act, id });
     },
     forget(id) {
       send({ type: 'forget', id });

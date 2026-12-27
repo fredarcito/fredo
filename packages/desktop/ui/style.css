@@ -128,6 +128,8 @@ h4 { margin:0; font-size:var(--small); font-weight:500; color:var(--soft); }
 .memo { min-height:44px; }
 .memo time { width:132px; flex:none; color:var(--aqua); font-size:var(--soft-size); }
 .memo time.late { color:var(--warn); }
+.turn { align-items:flex-start; padding:10px 0; } .turn .link { min-height:0; } .turn .actions { margin-top:10px; gap:14px; }
+.turn p + p { margin-top:6px; }
 section .rows { margin-top:4px; }
 
 /* Meetings: the list beside the one in sight */

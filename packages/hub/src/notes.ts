@@ -273,8 +273,8 @@ export class Notes {
 }
 
 /** What a robot takes in one view, with room for the rest of it. */
-const VIEW_BYTES = 7000;
-const short = (s: string, max: number) => ([...s].length > max ? `${[...s].slice(0, max - 1).join('')}…` : s);
+export const VIEW_BYTES = 7000;
+export const short = (s: string, max: number) => ([...s].length > max ? `${[...s].slice(0, max - 1).join('')}…` : s);
 
 /** The rows of a list of notes, as a timeline: the reminders at their hour, then the notes. `press`: a tap opens it in the notes app. */
 export function rows(all: Note[], lang: string, press: boolean) {

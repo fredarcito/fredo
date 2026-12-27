@@ -611,6 +611,20 @@ it('only looks in the other conversation, and waits for a task that goes on tell
   session.stop();
 });
 
+it('gives them the time they need to answer what Claude asks', async () => {
+  const child = fakeChild(), say = (line: object) => child.stdout.write(JSON.stringify(line) + '\n');
+  let waits = true;
+  const session = new ClaudeSession(home, [], { answerMs: 40, asks: id => id === 's' && waits, start: () => child as never });
+  const answer = session.ask('hola');
+  answer.catch(() => {});
+  await vi.waitFor(() => { say({ type: 'system', session_id: 's' }); expect(session.running).toBe('s'); });
+  await new Promise(r => setTimeout(r, 200));
+  say({ type: 'result', session_id: 's', result: 'ok' });
+  expect((await answer).text).toBe('ok');
+  waits = false;
+  await expect(session.ask('otra')).rejects.toThrow('timeout');
+});
+
 it('passes on what they say to an agent that is working, and only what they say', async () => {
   const asked: { text: string; done: (answer: object) => void }[] = [], told: string[][] = [];
   let working: Work[] = [{ source: 'claude-code:a', who: 'Claude Code', where: 'fredo', doing: 'Compilando', ms: 180_000, quiet: 0 }, { source: 'codex:b', who: 'Codex', ms: 1000, quiet: 0 }];
