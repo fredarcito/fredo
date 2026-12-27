@@ -5,7 +5,9 @@
 #include "bsp/touch.h"
 #include "buttons.hpp"
 #include "care.hpp"
+#include "channels.hpp"
 #include "cJSON.h"
+#include "diary.hpp"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_sleep.h"
@@ -337,6 +339,7 @@ static void listen(uint32_t now) {
     if (!power::read(battery)) return;
     ui.setBattery(battery);
     recorder::battery(battery);
+    diary::note(battery, !napping);
 }
 
 static bool touched() {
@@ -373,7 +376,6 @@ static bool fallAsleep(uint32_t now) {
     hush(); // paused, and left there
     napping = true;
     napSince = lastCharged = clockNow();
-    hub::hurry(false);
     power::awake(false);
     return true;
 }
@@ -394,10 +396,11 @@ static void nap() {
     robot->update(now);
     if (buttons::big() || buttons::small()) ui.use();
     if (!ui.plugged()) lv_indev_enable(nullptr, false);
+    hub::search(ui.plugged() ? hub::Search::Less : hub::Search::Least);
     if (!ui.resting(now)) {
         power::awake(true);
         esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
-        hub::hurry(true);
+        hub::search(hub::Search::Often);
         lv_indev_enable(nullptr, true);
         napping = false;
         woken = true;
@@ -632,7 +635,7 @@ extern "C" void app_main() {
     power::start();
     motion::start();
     buttons::start();
-    ESP_ERROR_CHECK(bsp_audio_init(nullptr)); // the speaker and the microphones share it
+    channels::start();
     startSpeaker();
     startMicrophone();
     recorder::start();

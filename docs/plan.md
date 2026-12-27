@@ -99,7 +99,7 @@ El panel "Ver más" (`View::expand`) lo usan el buzón, el anillo, la lista y el
   - Falta la seguridad, dejada para después por decisión de la persona: la copia va **sin cifrar**, y quien tenga la placa en la mano puede leerla o emparejarla con su computadora (el código sale en la pantalla). Propuesto: que la Mac la cifre (AES-256-GCM, con `node:crypto`), con la llave en el iCloud Drive de la persona y un código de recuperación de respaldo, que se pueda mandar por email. La clave del chip (eFuse) no alcanza: es irreversible y otro programa cargado por cable podría usarla.
   - Ideas: un botón Exportar en Memoria.
 - ORBIT, un juego que se maneja inclinando la placa (`npm run demo:orbit`). Hecho: el juego, las pantallas, el récord y el control, ajustado en la placa. Va a 59 cuadros por segundo en la partida y a 31 en el inicio.
-- Energía: detectar la base de carga, apagar la pantalla de noche y despertar al levantarlo. El botón chico ya lo apaga y lo prende, y la pantalla se duerme sin uso; falta medir cuánto gasta dormido y apagado.
+- Energía: detectar la base de carga, apagar la pantalla de noche y despertar al levantarlo. El botón chico ya lo apaga y lo prende, y la pantalla se duerme sin uso; falta medir cuánto gasta dormido (la placa ya lo anota: `npm run battery`) y apagado.
 - Configurador de personaje y sitio web (Next.js).
 - `@fredo/react`.
 

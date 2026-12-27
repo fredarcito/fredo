@@ -74,6 +74,9 @@ export class Updates {
   private going: Going | undefined;
   /** It has it all and starts again: who, and with what it was. */
   private readonly expected = new Map<string, string>();
+  /** It had no room and starts again: who goes on by itself when it is back. Once for each yes of the person. */
+  private again: string | undefined;
+  private retried = false;
   private offered: string | undefined;
   private trouble: string | undefined;
   private seq = 0;
@@ -95,6 +98,7 @@ export class Updates {
       this.inbox.dismiss(CARD);
       this.inbox.addCard({ source: SOURCE, title: 'Ya me actualicé', subtitle: `Tengo la versión ${has.version}.` });
     } else if (before !== undefined) this.failed('back');
+    else if (this.again === board.who && this.isNew(board)) this.begin(board);
     else if (this.isNew(board)) this.offer();
     else this.inbox.dismiss(CARD);
   }
@@ -123,15 +127,18 @@ export class Updates {
   start(): boolean {
     const board = [...this.boards].find(b => this.isNew(b));
     if (!board || this.going) return false;
-    if (board.busy()) {
-      this.failed('task');
-      return true;
-    }
+    this.retried = false;
+    this.begin(board);
+    return true;
+  }
+
+  private begin(board: Board): void {
+    this.again = undefined;
+    if (board.busy()) return this.failed('task');
     this.trouble = undefined;
     this.going = { board, from: 0, shown: -1, timer: setTimeout(() => this.over('lost'), this.opts.silenceMs ?? SILENCE_MS) };
     this.inbox.dismiss(CARD);
     board.send({ type: 'update', id: this.id(), bytes: this.image!.bytes.length });
-    return true;
   }
 
   /** From the card's button. */
@@ -155,6 +162,11 @@ export class Updates {
     } else if (msg.state === 'done') {
       this.show(1, 'Reiniciando');
       this.expected.set(board.who, board.has!.build);
+      clearTimeout(going.timer);
+      this.going = undefined;
+    } else if (msg.why === 'room' && !this.retried) {
+      this.retried = true;
+      this.again = board.who;
       clearTimeout(going.timer);
       this.going = undefined;
     } else this.over(msg.why);

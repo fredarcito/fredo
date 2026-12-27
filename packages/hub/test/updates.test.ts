@@ -103,6 +103,29 @@ it('says why it did not, and may be tried again', () => {
   expect(inbox.list()[0]!.subtitle).toContain('volví a la anterior');
 });
 
+it('goes on by itself when the board had to start again to make room, but only once', () => {
+  const has = { version: '0.1.0', build: OLD };
+  const first = board(has), second = board(has), third = board(has);
+  updates.join(first);
+  inbox.answer('fredo-update', true);
+  updates.told(first, { type: 'update', state: 'no', why: 'room' });
+  updates.leave(first);
+  expect(cards()).toEqual([]);
+  updates.join(second);
+  expect(second.sent).toMatchObject([{ type: 'update', bytes: 60_000 }]);
+  expect(updates.look().state).toBe('going');
+  updates.told(second, { type: 'update', state: 'no', why: 'room' });
+  expect(cards()).toEqual(['No me actualicé [Actualizar]']);
+  updates.leave(second);
+  updates.join(third);
+  expect(third.sent).toEqual([]);
+  // Another yes, another try.
+  inbox.answer('fredo-update', true);
+  updates.told(third, { type: 'update', state: 'no', why: 'room' });
+  updates.leave(third);
+  expect(cards()).toEqual([]);
+});
+
 it('gives up on a board that goes silent', async () => {
   updates = new Updates(inbox, { image: join(dir, 'fredo.bin'), silenceMs: 20 });
   const one = board({ version: '0.1.0', build: OLD });

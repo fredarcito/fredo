@@ -5,6 +5,7 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_random.h"
+#include "esp_timer.h"
 #include "esp_tls.h"
 #include "esp_transport_ssl.h"
 #include "esp_transport_ws.h"
@@ -35,7 +36,7 @@ static bool paired;
 
 static std::mutex lock; // guards what follows
 static bool wifi;
-static bool hurried = true; // someone uses him
+static hub::Search pace = hub::Search::Often;
 static std::string code; // being paired: what the person types there
 static bool pairingLink; // the open connection is a pairing's
 static std::string reply; // and this is what the hub said
@@ -338,6 +339,7 @@ static void run(void *) {
         }
         const bool before = paired;
         bool opened = false;
+        const int64_t began = esp_timer_get_time();
         if (!asked) checkNetwork(); // whether the router ever answers
         asked = true;
         const auto hubs = find();
@@ -363,13 +365,18 @@ static void run(void *) {
                 if (opened) misses = 1;
             }
         }
-        bool often;
+        hub::Search how;
         {
             std::lock_guard guard(lock);
-            often = hurried;
+            how = pace;
         }
+        // A computer that sleeps wakes up for some seconds every few minutes, all night: on the
+        // battery that is not finding it, or he would begin again to look every 2 s each time.
+        constexpr int64_t stays = 120 * 1000000ll;
+        const bool found = opened && (how != hub::Search::Least || esp_timer_get_time() - began > stays);
         // Hubs that do not know this key, nobody at the other end, or he is asleep: ask less and less.
-        wait = (hubs.empty() && !tried && often) || opened || !pairing.empty() ? 2000 : std::min(2 * wait, 32000);
+        wait = (hubs.empty() && !tried && how == hub::Search::Often) || found || !pairing.empty()
+                   ? 2000 : std::min(2 * wait, how == hub::Search::Least ? 120000 : 32000);
         stale = stale || opened;
         // Just paired: come back with the new key right away.
         if (!pairing.empty() && (opened || paired != before)) continue;
@@ -386,13 +393,13 @@ void hub::online(bool on) {
     wake();
 }
 
-void hub::hurry(bool on) {
+void hub::search(Search how) {
     {
         std::lock_guard guard(lock);
-        if (hurried == on) return;
-        hurried = on;
+        if (pace == how) return;
+        pace = how;
     }
-    if (on) wake(); // look now, not when the wait is over
+    if (how == Search::Often) wake(); // look now, not when the wait is over
 }
 
 void hub::send(const std::string &json) {

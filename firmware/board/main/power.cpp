@@ -5,11 +5,18 @@
 #include "esp_log.h"
 #include "esp_pm.h"
 #include <algorithm>
+#include <atomic>
 
 static const char *TAG = "power";
 static i2c_master_dev_handle_t chip;
 static esp_pm_lock_handle_t full;
 static temperature_sensor_handle_t sensor;
+static std::atomic<int64_t> sleeping;
+
+int64_t power::slept() { return sleeping; }
+
+// How much it charges with, as the chip's register says it: 300 and 200 mA.
+constexpr uint8_t quick = 0x09, gentle = 0x08;
 
 void power::change(uint8_t reg, uint8_t clear, uint8_t set) {
     uint8_t value = 0;
@@ -27,11 +34,11 @@ void power::start() {
     device.scl_speed_hz = 400000;
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bsp_i2c_get_handle(), &device, &chip));
 
-    // Gently, as XiaoZhi charges on this board: the batteries that fit are small (500 mAh).
+    // The batteries that fit are small (500 mAh): about two hours for a whole one.
     constexpr struct { uint8_t reg, clear, set; } charging[] = {
         {0x64, 0x07, 0x02}, // up to 4.1 V:
         {0x61, 0x0f, 0x02}, // with 50 mA while it is empty,
-        {0x62, 0x1f, 0x08}, // with 200 mA after that,
+        {0x62, 0x1f, quick}, // with 300 mA after that (`cool`),
         {0x63, 0x1f, 0x11}, // until it takes only 25 mA.
     };
     for (const auto &[reg, clear, set] : charging) change(reg, clear, set);
@@ -47,6 +54,9 @@ void power::start() {
     for (const auto pin : {BSP_LCD_RST, BSP_LCD_TOUCH_RST, BSP_LCD_CS, GPIO_NUM_0, GPIO_NUM_3}) gpio_sleep_sel_dis(pin);
     const esp_pm_config_t speeds = {.max_freq_mhz = 240, .min_freq_mhz = 40, .light_sleep_enable = true};
     ESP_ERROR_CHECK(esp_pm_configure(&speeds));
+    esp_pm_sleep_cbs_register_config_t count = {};
+    count.exit_cb = [](int64_t us, void *) { sleeping = sleeping + us; return ESP_OK; };
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_pm_light_sleep_register_cbs(&count));
 }
 
 void power::awake(bool on) {
@@ -75,6 +85,19 @@ power::Heat power::heat() {
     return heat;
 }
 
+// Charging warms the chip, shut in the case with the battery beside it: if it gets too warm it goes
+// slower, until it has cooled.
+static void cool(bool charging) {
+    constexpr float warm = 55, cooled = 48; // C
+    static bool slow;
+    if (!charging && !slow) return;
+    const float now = power::heat().charger;
+    if (slow ? now > cooled : now < warm) return;
+    slow = !slow;
+    power::change(0x62, 0x1f, slow ? gentle : quick);
+    ESP_LOGI(TAG, "power chip at %.0f C: charging with %d mA", now, slow ? 200 : 300);
+}
+
 bool power::read(fredo::Ui::Battery &battery) {
     const uint8_t status = 0x00, percent = 0xa4;
     uint8_t state[2], level;
@@ -84,5 +107,6 @@ bool power::read(fredo::Ui::Battery &battery) {
     battery.plugged = state[0] & 0x20;
     battery.charging = (state[1] >> 5 & 3) == 1;
     battery.level = state[0] & 0x08 ? std::min<int>(level, 100) : -1;
+    cool(battery.charging);
     return true;
 }

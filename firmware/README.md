@@ -205,20 +205,36 @@ button: hold the big one, or plug the cable in.
 ### The battery
 
 The power chip (AXP2101) charges it by itself while the cable is in. `power.cpp` keeps it
-gentle for the small ones that fit (500 mAh): 200 mA, up to 4.1 V. The chip forgets this
+right for the small ones that fit (500 mAh): 300 mA, up to 4.1 V, about two hours for a whole one,
+and 200 mA while the power chip is too warm. A battery under 300 mAh needs less. The chip forgets this
 only when it is left without any power, so Fredo sets it each time he starts.
 
 Nobody uses him: the screen fades out after 30 seconds on the battery and 5 minutes on the
 cable (Configuración, Pantalla), and the chip naps between looks at the buttons and the Wi-Fi. Either
 button wakes him, and so does a question from an agent; a card does not. Asleep he
 stays on the Wi-Fi and, if the computer is gone, keeps looking for it: every 2 seconds at first
-and up to every 32 (without Wi-Fi, he looks for a network up to every 5 minutes). He only turns
+and up to every 32, or every 2 minutes on the battery (without Wi-Fi, he looks for a network up to
+every 5). A computer that sleeps wakes up for some seconds every few minutes, all night: on the
+battery, only one that stays for 2 minutes makes him look often again. He only turns
 himself off with the battery at 2 % for a minute. Two traps, both seen on the board:
 
 - Light sleep leaves its timer armed, and it would turn him on again seconds after turning
   him off. `buttons::sleep` disables every wake-up source first.
 - The panel driver's own sleep loses the panel's memory. `screen::nap` only sends the plain
   sleep command, and `screen::on` blackens the panel before showing it.
+
+On the battery, agents at work do not keep the screen on: they may go on for hours, and the screen
+is what drains it. Only what the person asked by voice does, for two minutes at most, and its answer
+turns the screen on (`Robot::expecting`).
+
+A sound channel that runs keeps the processor from napping, and the board's library leaves both
+running. The first night this was measured, with the screen off, he lasted under 5 hours from 60 %.
+`channels.cpp` stops them when nobody uses them.
+
+`diary.cpp` notes each change of the battery's level, with how long the screen was on and how long
+the processor slept, and tells the
+computer when it is there (up to 100 notes meanwhile). They go to `~/.fredo/battery.jsonl`, and
+`npm run battery` tells how long it lasts with the screen on and off.
 
 Every 10 seconds the log says how warm the processor and the power chip are.
 

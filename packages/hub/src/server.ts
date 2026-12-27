@@ -23,6 +23,7 @@ import { Meetings, type MeetingsOptions, transcribe } from './meetings.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
 import { Leaves } from './leave.ts';
 import { keyCheck, person } from './person.ts';
+import { keepNotes } from './battery.ts';
 import { Backup, type Carrier } from './backup.ts';
 import { Memory, type MemoryOptions } from './memory.ts';
 import { Notes, notesApp } from './notes.ts';
@@ -81,6 +82,8 @@ export interface HubOptions {
   leaveFile?: string;
   /** A mark for the agents' hooks while something waits for them (tells.ts). Default: none. */
   toldFile?: string;
+  /** Where the board's notes of its battery go (battery.ts). Default: nowhere. */
+  batteryFile?: string;
   /** Where the meetings that a board records go (EXPERIMENTAL). Default: it keeps them. */
   meetings?: MeetingsOptions;
   /** New versions of the board's program (updates.ts). Default: none. */
@@ -152,6 +155,7 @@ export function createApp(
   backup?: Backup,
   updates?: Updates,
   tells?: Tells,
+  batteryFile?: string,
 ) {
   const app = new Hono();
   const live = liveBuild &&
@@ -488,6 +492,12 @@ export function createApp(
             subtitle: { stuck: 'Me había trabado.', crash: 'Tuve una falla.', power: 'Me faltó energía un momento.' }[msg.why]
               + (msg.recording ? ' Estaba grabando: guardé hasta unos segundos antes.' : ' Ya estoy funcionando de nuevo.'),
           });
+        } else if (link && msg.type === 'battery') {
+          try {
+            if (batteryFile) keepNotes(batteryFile, msg.notes);
+          } catch (err) {
+            console.error('battery:', (err as Error).message);
+          }
         } else if (link && msg.type === 'forget') {
           try {
             notes?.forget(msg.id);
@@ -626,7 +636,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   }
   let relay: Relay | undefined;
   const { app, injectWebSocket, closeSockets, live, robotSocket } =
-    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings, memory, backup, updates, tells);
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings, memory, backup, updates, tells, opts.batteryFile);
   if (memory && backup) {
     const before = notes.changed;
     notes.changed = () => { before(); backup.touch(); };

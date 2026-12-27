@@ -1,5 +1,6 @@
 #include "speaker.hpp"
 #include "bsp/esp-bsp.h"
+#include "channels.hpp"
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_opus_dec.h"
@@ -35,7 +36,7 @@ public:
         format.bits_per_sample = 16;
         format.channel = 1;
         format.sample_rate = fredo::Voice::rate;
-        if (esp_codec_dev_open(device, &format) != ESP_CODEC_DEV_OK) {
+        if (!channels::open(device, &format)) {
             ESP_LOGE(TAG, "could not open the codec");
             return false;
         }
@@ -43,7 +44,7 @@ public:
         return opened = true;
     }
     void close() {
-        if (opened) esp_codec_dev_close(device);
+        if (opened) channels::close(device);
         opened = false;
     }
     bool isOpen() const { return opened; }

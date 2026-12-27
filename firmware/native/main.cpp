@@ -558,6 +558,27 @@ template <class Snapshot> static void testTasks(Snapshot snapshot) {
     swipe(-120);
     snapshot("new-alone");
     check(robot.screenType() == "new", "with no task it is the next one");
+    // Back to his face, nothing else shows on the way: the menu's icons did, as small as dots.
+    ui.pointerDown(int(202 * fredo::k), int(27 * fredo::k));
+    render(ticks + 17);
+    ui.pointerUp(int(202 * fredo::k), int(27 * fredo::k));
+    int stray = 0;
+    for (int i = 0; i < 10; ++i) { // he is still far from there
+        robot.update(ticks);
+        render(ticks + 17);
+        for (int y = int(60 * fredo::k); y < int(340 * fredo::k); ++y)
+            for (int x = int(300 * fredo::k); x < int(372 * fredo::k); ++x) stray += panel[y * size + x] != 0;
+    }
+    check(ui.screen() == Screen::Face && !ui.showingView(), "a touch on the head is the face");
+    check(!stray, "and nothing shows beside him");
+    ui.action(Action::Menu);
+    run(700);
+    snapshot("menu-after-page");
+    check(ui.screen() == Screen::Menu, "the menu opens as always");
+    ui.action(Action::Back);
+    run(700);
+    swipe(-120);
+    check(robot.screenType() == "new", "again");
     swipe(120);
     check(ui.screen() == Screen::Face && !ui.showingView(), "and back is the face");
     tasks(one + "," + two);
@@ -2149,6 +2170,30 @@ template <class Snapshot> static void testBattery(Snapshot snapshot) {
     check(!ui.resting(ticks + 29000) && ui.resting(ticks + 31000), "30 s on battery");
     run(31000);
     check(ui.resting(ticks), "life at rest is not use");
+    // The agents may work for hours: only what the person asked keeps the screen on, for a while.
+    const std::string at = R"({"type":"status","state":"thinking","tasks":[{"id":"claude-code:1","who":"Claude Code","title":"Pagos","ms":60000,"quiet":0}]})";
+    ui.wake();
+    check(robot.handle(at, ticks), "an agent works");
+    run(29000);
+    check(!ui.resting(ticks), "its work shows");
+    robot.handle(at, ticks);
+    run(2000);
+    check(ui.resting(ticks), "and the screen goes off all the same");
+    robot.handle(at, ticks);
+    check(ui.resting(ticks), "its news do not turn it on");
+    ui.wake();
+    robot.handle(R"({"type":"working","on":true,"heard":"¿Llueve hoy en Lima?"})", ticks);
+    run(110000);
+    check(!ui.resting(ticks), "it waits for what they asked");
+    run(41000);
+    check(ui.resting(ticks), "not forever");
+    robot.handle(R"({"type":"view","id":"answer-1","view":{"root":"t","elements":{"t":{"type":"text","props":{"text":"No"}}}}})", ticks);
+    check(!ui.resting(ticks), "the answer turns it on");
+    robot.handle(R"({"type":"working","on":false})", ticks);
+    robot.handle(R"({"type":"status","state":"idle"})", ticks);
+    robot.handle(R"({"type":"clear"})", ticks);
+    run(31000);
+    check(ui.resting(ticks), "and it goes off again");
     robot.handle(R"({"type":"inbox","items":[{"id":"c","kind":"show","title":"Listo","source":"codex:1"}]})", ticks);
     check(ui.resting(ticks), "a card does not wake him");
     robot.handle(R"({"type":"inbox","items":[{"id":"q2","kind":"ask","title":"npm test","source":"codex:1"}]})", ticks);

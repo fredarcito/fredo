@@ -32,6 +32,8 @@ class Robot {
     // The person holds the button to talk: back to his face, listening, until they let go.
     void listen(bool on);
     bool listening() const { return hearing || dictation == Dictation::Open || status == "listening"; }
+    // They asked something by voice a moment ago, and the answer is on its way.
+    bool expecting(uint32_t now) const;
     // They tapped "Hablarle" on a task: the host opens the microphone while it is Open, and
     // takes the end of it, with what to tell the computer. finish() ends it from outside.
     enum class Dictation { None, Open, Send, Cancel };

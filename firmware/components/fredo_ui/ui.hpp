@@ -320,6 +320,7 @@ class Ui {
     Features features_{}, startFeatures_{};
     float blush_ = 0;
     float gazeX_ = 0, gazeY_ = 0, aimX_ = 0, aimY_ = 0;
+    bool throughMenu_ = true; // from an app straight to the face, the menu does not show on the way
     float morph_ = 0, orbit_ = 0, offset_ = 0, target_ = 0, speed_ = 0, pull_ = 0;
     // An app of the menu is open, not a message nor something an agent shows.
     bool inApp() const;

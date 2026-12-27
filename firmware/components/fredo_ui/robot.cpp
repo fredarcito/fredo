@@ -1431,6 +1431,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
     mapSteps.clear();
     mapView.clear();
     if (type == "view") {
+        if (str(d,"id").rfind("answer-",0)==0) ui.use(); // what they asked for: the screen may be off by now
         progress = float(number(d,"progress",-1));
         if (auto &m = field(d,"map"); m.IsObject() && !ui.adaptive()) {
             auto &image = field(m,"image");
@@ -1935,6 +1936,11 @@ bool Robot::tap(float x,float y) {
     if (unread()) { mailbox(); return true; }
     if (task) showTask();
     return task;
+}
+bool Robot::expecting(uint32_t now) const {
+    constexpr uint32_t most = 120000;
+    if (working && now-workingSince<most) return true;
+    return std::any_of(tasks.begin(),tasks.end(),[&](auto &task){ return task.own && !task.done && now-task.since<most; });
 }
 void Robot::update(uint32_t now) {
     if (ui.hot()) return;

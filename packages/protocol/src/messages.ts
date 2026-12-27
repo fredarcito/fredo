@@ -442,17 +442,25 @@ export const RestartedEvent = z.object({
   at: z.array(z.string().regex(/^[0-9a-f]{8}$/)).max(16),
 });
 
+const seconds = z.number().int().min(0);
+/** EXPERIMENTAL. How the board's battery goes: a note each time its level changes, `ago` seconds ago. `span`: seconds since the note before, 0 if it had just started; `lit`: how many of them with the screen on; `slept`: with the processor asleep. */
+export const BatteryEvent = z.object({
+  type: z.literal('battery'),
+  notes: z.array(z.object({ ago: seconds, level: z.number().int().min(0).max(100), plugged: z.boolean(), span: seconds, lit: seconds, slept: seconds.optional() })).min(1).max(100),
+});
+export type BatteryEvent = z.output<typeof BatteryEvent>;
+
 /** EXPERIMENTAL. The copy that the board carries: its tag, empty if it has none, and the copy itself if this computer asked for it. */
 export const BackupEvent = z.object({ type: z.literal('backup'), tag: backupTag.or(z.literal('')), data: z.string().max(200_000).optional() });
 export type BackupEvent = z.output<typeof BackupEvent>;
 
-/** EXPERIMENTAL. The board takes a new version of its program: it wants the piece at `from`, it has it all and starts again (`done`), or it cannot (`no`), and why. */
+/** EXPERIMENTAL. The board takes a new version of its program: it wants the piece at `from`, it has it all and starts again (`done`), or it cannot (`no`), and why. With `room` it starts again to make some, and then it can. */
 export const UpdateEvent = z.object({
   type: z.literal('update'), state: z.enum(['more', 'done', 'no']), from: z.number().int().min(0).optional(),
-  why: z.enum(['battery', 'recording', 'playing', 'signature', 'failed']).optional(),
+  why: z.enum(['battery', 'recording', 'playing', 'signature', 'room', 'failed']).optional(),
 });
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent, RecordingEvent, PieceEvent, RestartedEvent, BackupEvent, UpdateEvent]);
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent, RecordingEvent, PieceEvent, RestartedEvent, BatteryEvent, BackupEvent, UpdateEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────

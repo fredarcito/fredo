@@ -1,6 +1,7 @@
 #include "microphone.hpp"
 #include "bsp/esp-bsp.h"
 #include "buttons.hpp"
+#include "channels.hpp"
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_opus_enc.h"
@@ -52,7 +53,7 @@ static void listen(void *) {
         if (!codec) codec = bsp_audio_codec_microphone_init();
         void *encoder = startOpus(records);
         int packets = 0, peak = 0;
-        if (codec && encoder && esp_codec_dev_open(codec, &format) == ESP_CODEC_DEV_OK) {
+        if (codec && encoder && channels::open(codec, &format)) {
             esp_codec_dev_set_in_gain(codec, records ? farGain : gain);
             do {
                 if (esp_codec_dev_read(codec, samples, sizeof samples) != ESP_CODEC_DEV_OK) break;
@@ -70,7 +71,7 @@ static void listen(void *) {
                 if (esp_opus_enc_process(encoder, &from, &to) != ESP_AUDIO_ERR_OK) continue;
                 records ? recorder::hear(small, to.encoded_bytes) : hub::hear(small, to.encoded_bytes);
             } while (wanted);
-            esp_codec_dev_close(codec);
+            channels::close(codec);
         }
         if (encoder) esp_opus_enc_close(encoder);
         if (records) {

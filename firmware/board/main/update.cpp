@@ -100,7 +100,13 @@ void update::begin(size_t bytes) {
     if (xTaskCreatePinnedToCore(run, "update", 8 * 1024, reinterpret_cast<void *>(bytes), 1, &made, 0) == pdPASS) {
         task = made;
         xTaskNotifyGive(made);
-    } else refuse("failed");
+        return;
+    }
+    // After some minutes the free internal memory is all small pieces. Just started there is room:
+    // the computer begins by itself when he is back.
+    ESP_LOGW(TAG, "no room to install: starting again first");
+    refuse("room");
+    complete = true;
 }
 
 void update::piece(const std::string &message) {

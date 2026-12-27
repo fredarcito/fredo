@@ -1048,7 +1048,9 @@ bool Ui::update(uint32_t now) {
     }
     const auto elapsed = now - last_;
     const bool listening = robot_ && robot_->listening();
-    if (leaning() || hot() || thinking_ || listening || connecting()) used_ = now;
+    // On the battery the screen waits for the person, not for the agents: they may work for hours.
+    const bool busy = plugged() ? thinking_ || listening : robot_ && (robot_->hearing || robot_->dictating() || robot_->expecting(now));
+    if (leaning() || hot() || busy || connecting()) used_ = now;
     // A clip may already have ended while its eyes and lighting still return to neutral.
     const bool settling = previous_ != mood_ && now - started_ < 260;
     bool active = settling || card_ != Card::None || slide_.dir || (view_ && view_->scrolling()) || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
@@ -1089,6 +1091,8 @@ bool Ui::update(uint32_t now) {
         morph_ = advance(morph_, screen_ != Screen::Face, 355);
     }
     orbit_ = advance(orbit_, screen_ == Screen::App, 280);
+    if (screen_ == Screen::Menu || !morph_) throughMenu_ = true;
+    else if (screen_ == Screen::App && orbit_ > .53f) throughMenu_ = false; // the icons are gone
     moveCard(dt);
     moveSlide(dt);
     if (const float to = aloudButton(); aloudShown_ != to) {
@@ -2517,7 +2521,7 @@ void Ui::paint(Raster &r, bool staticContent) {
                 r.span(y, 0, band, 0);
     };
     const float m = morph_, o = orbit_;
-    const float menu = r.layout ? (screen_==Screen::Menu ? smooth(r.layout->reveal)*(1-smooth(o)) : 0) : smooth((m - .21f) / .76f) * (1 - smooth(o / .53f));
+    const float menu = r.layout ? (screen_==Screen::Menu ? smooth(r.layout->reveal)*(1-smooth(o)) : 0) : !throughMenu_ ? 0 : smooth((m - .21f) / .76f) * (1 - smooth(o / .53f));
     const int own = appCount(), extra = menuCount()-own;
     const float page = smooth((now_ - paged_) / 175.f);
     const int sample = selected_ - extra;

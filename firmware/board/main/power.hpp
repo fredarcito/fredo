@@ -4,6 +4,8 @@
 
 // The power chip (AXP2101): it charges the battery and can cut the power.
 namespace power {
+// How long the processor has slept since it started, in microseconds.
+int64_t slept();
 // Goes before the buttons, which tell the chip what the big one does to it.
 void start();
 // Changes some bits of a register. A failure is only logged.
