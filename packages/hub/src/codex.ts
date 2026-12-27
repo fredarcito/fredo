@@ -1,28 +1,36 @@
 // One Codex conversation for Fredo, kept open through `codex app-server`: the person's own
 // Codex, with their settings, connectors and ChatGPT apps, in their home folder. It goes on
-// between questions, also after the hub restarts, until two hours without them (as Claude
-// Code's, warm.ts). It only looks: the sandbox is read-only, and whatever Codex asks leave
-// for is declined, because what they say is misheard at times and nobody confirms it here.
+// between questions, also after the hub restarts, until a day without them (as Claude
+// Code's, warm.ts). It may do what it does in its own app: what it asks leave for goes to
+// the person, on Fredo. Without `allow` it only looks, and the answer to all of it is no.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { answerRule } from './answers.ts';
+import { answerRule, versionOf } from './answers.ts';
 import { ANSWER_MS, CLIENT, where } from './programs.ts';
-import { type Along, type Answer, IDLE_MS, cleanEnv, stepOf } from './warm.ts';
+import { type Along, type Answer, IDLE_MS, OPEN_MS, cleanEnv, stepOf } from './warm.ts';
 
 type Start = () => ChildProcessWithoutNullStreams;
-interface Options { answerMs?: number; idleMs?: number; start?: Start; now?: () => number }
+interface Options { allow?: Allow | undefined; answerMs?: number; idleMs?: number; start?: Start; now?: () => number }
 /** What the person has in Codex, or chose here for this question. */
 export interface Using { model?: string | undefined; effort?: string | undefined }
 
 const startCodex: Start = () => spawn(where('codex'), ['app-server'], { cwd: homedir(), env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
 
-/** `writes`: an app of ChatGPT asks before it changes something, and the answer here is no. */
-const SETTINGS = {
-  cwd: homedir(), sandbox: 'read-only', approvalPolicy: 'on-request', approvalsReviewer: 'user',
+/** What the person is asked: whole, as they approve what they read. `mac`: it stays on this Mac, and one yes is for all of that (leave.ts). */
+export interface Leave { title: string; detail: string; mac?: true }
+/** `asking`: called if the person has to be asked. */
+export type Allow = (leave: Leave, signal: AbortSignal, asking?: () => void) => Promise<boolean>;
+
+/** `writes`: an app of ChatGPT asks before it changes something. What they say is misheard at times, so they see it first. */
+const OWN = {
+  cwd: homedir(), approvalsReviewer: 'user', developerInstructions: answerRule,
   config: { 'apps._default.default_tools_approval_mode': 'writes' },
-  developerInstructions: `${answerRule}\nHere you can only read: you cannot send, create, change or delete anything outside of Fredo's own orders. If they ask for that, say so in "text"; never say it was done.`,
+};
+const LOOKING = {
+  ...OWN, sandbox: 'read-only', approvalPolicy: 'on-request',
+  developerInstructions: `${answerRule}\nIn this conversation you can only read: you cannot send, create, change or delete anything outside of Fredo's own orders. If they ask for that, say so in "text"; never say it was done.`,
 };
 
 /** How to say no to each thing it may ask for. */
@@ -36,11 +44,50 @@ const NO: Record<string, object> = {
   applyPatchApproval: { decision: 'denied' },
 };
 
+/** Its hands on this Mac: they ask again before each click. */
+const HANDS = new Set(['computer-use', 'browser-use']);
+
+const LONG = 700;
+const written = (value: unknown) => {
+  const all = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+  return all.length > LONG ? `${all.slice(0, LONG)}… (${all.length} caracteres en total)` : all;
+};
+/** What it asks leave for, for a person, and how to say yes. Undefined: it is not a yes or no. `paths`: the files it wants to change. */
+export function leaveOf(method: string, params: any, paths: string[] = []): { leave: Leave; yes: object } | undefined {
+  const lines = (...all: unknown[]) => all.filter(line => typeof line === 'string' && line).join('\n').slice(0, 3900);
+  switch (method) {
+    case 'item/commandExecution/requestApproval': {
+      const inside = /^\S*sh -l?c '([^']*)'$/.exec(params.command ?? '')?.[1];
+      const network = params.networkApprovalContext && `Conectarse a ${params.networkApprovalContext.host}`;
+      const what = lines(network, inside ?? params.command);
+      return what ? { leave: { title: network ? '¿Conectarse?' : '¿Ejecutar?', detail: lines(what, params.cwd), mac: true }, yes: { decision: 'accept' } } : undefined;
+    }
+    case 'item/fileChange/requestApproval':
+      return paths.length || params.reason ? { leave: { title: '¿Cambiar archivos?', detail: lines(...paths, params.grantRoot, params.reason), mac: true }, yes: { decision: 'accept' } } : undefined;
+    case 'item/permissions/requestApproval':
+      return { leave: { title: '¿Dar acceso?', detail: lines(params.reason, JSON.stringify(params.permissions)), mac: true }, yes: { permissions: params.permissions, scope: 'turn' } };
+    case 'mcpServer/elicitation/request': {
+      // A form to fill in, or a page to open, is not for two buttons.
+      if (params.mode === 'url' || Object.keys(params.requestedSchema?.properties ?? {}).length) return undefined;
+      const { connector_id: from, connector_name: app, tool_params: raw = {}, tool_params_display: shown } = params._meta ?? {};
+      const name = from === 'computer-use' && Array.isArray(shown) && shown.find((p: any) => p.name === 'app')?.value;
+      if (name) return { leave: { title: `¿Usar ${name}?`.slice(0, 60), detail: '', mac: true }, yes: { action: 'accept', content: {}, _meta: null } };
+      const given = Array.isArray(shown) ? shown.filter((p: any) => p.name !== 'response_fields').map((p: any) => [p.display_name ?? p.name, p.value]) : Object.entries(raw);
+      return {
+        leave: { title: `¿Usar ${app ?? params.serverName}?`.slice(0, 60), detail: lines(params.message, ...given.map(([name, value]: any) => `${name}: ${written(value)}`)), ...(HANDS.has(from) && { mac: true as const }) },
+        yes: { action: 'accept', content: {}, _meta: null },
+      };
+    }
+  }
+  return undefined;
+}
+
 /** One of the things Codex does, in the words of warm.ts. */
 export function doing(item: { type?: string; server?: string; appContext?: { appName?: string | null } | null }): string | undefined {
   switch (item.type) {
     case 'webSearch': return stepOf('WebSearch');
     case 'commandExecution': return stepOf('Bash');
+    case 'fileChange': return stepOf('Write');
     case 'collabAgentToolCall': return stepOf('Agent');
     case 'mcpToolCall': return item.appContext?.appName ? `Consultando ${item.appContext.appName}` : stepOf(`mcp__${item.server}__`);
   }
@@ -50,7 +97,7 @@ export function doing(item: { type?: string; server?: string; appContext?: { app
 const live = new Set<ChildProcessWithoutNullStreams>();
 process.once('exit', () => { for (const child of live) child.kill(); });
 
-interface Turn { resolve: (a: Answer) => void; reject: (e: Error) => void; step?: Along['step']; said?: string; timer: NodeJS.Timeout }
+interface Turn { resolve: (a: Answer) => void; reject: (e: Error) => void; step?: Along['step']; said?: string; timer: NodeJS.Timeout; over: AbortController; asking: number; id?: string }
 
 export class CodexSession {
   private child: ChildProcessWithoutNullStreams | undefined;
@@ -64,19 +111,37 @@ export class CodexSession {
   private at = 0;
   private loaded = false;
   private idle: NodeJS.Timeout | undefined;
+  /** The files each change of this turn is about. */
+  private changes = new Map<string, string[]>();
+  private readonly allow: Allow | undefined;
+  private readonly settings: typeof OWN;
+  /** Which rules it goes by. */
+  private readonly rules: string;
   private readonly file: string;
   private readonly answerMs: number;
   private readonly idleMs: number;
   private readonly start: Start;
   private readonly now: () => number;
 
-  constructor(home: string, { answerMs = ANSWER_MS, idleMs = IDLE_MS, start = startCodex, now = Date.now }: Options = {}) {
+  constructor(home: string, { allow, answerMs = ANSWER_MS, idleMs = IDLE_MS, start = startCodex, now = Date.now }: Options = {}) {
     this.file = join(home, 'codex-session.json');
+    this.allow = allow;
+    this.settings = allow ? OWN : LOOKING;
+    this.rules = versionOf(this.settings.developerInstructions);
     this.answerMs = answerMs;
     this.idleMs = idleMs;
     this.start = start;
     this.now = now;
   }
+
+  /** Tells it something while it works. False: it is not at anything. */
+  async tell(text: string): Promise<boolean> {
+    const expectedTurnId = this.turn?.id;
+    if (!expectedTurnId) return false;
+    return this.call('turn/steer', { threadId: this.thread, input: [{ type: 'text', text, text_elements: [] }], expectedTurnId }).then(() => true, () => false);
+  }
+
+  get running(): string | undefined { return this.thread; }
 
   async ask(question: string, { model, effort }: Using = {}, { step, signal }: Along = {}): Promise<Answer> {
     if (this.busy) throw Error('busy');
@@ -90,13 +155,16 @@ export class CodexSession {
       const answer = await new Promise<Answer>((resolve, reject) => {
         // Stuck, or not wanted any more: this process goes, and the next question resumes the conversation.
         const drop = (why: string) => { reject(Error(why)); this.stop(); };
-        const turn: Turn = { resolve, reject, step, timer: setTimeout(() => drop('timeout'), this.answerMs) };
+        const turn: Turn = { resolve, reject, step, over: new AbortController(), asking: 0, timer: setTimeout(() => {
+          if (turn.asking) turn.timer.refresh(); // the person takes the time they need
+          else drop('timeout');
+        }, this.answerMs) };
         this.turn = turn;
         abort = () => drop('cancelled');
         signal?.addEventListener('abort', abort, { once: true });
         this.open().then(threadId => this.turn === turn ? this.call('turn/start', {
           threadId, input: [{ type: 'text', text: question, text_elements: [] }], ...(model && { model }), ...(effort && { effort }),
-        }) : undefined).catch(reject);
+        }).then(started => { turn.id = started?.turn?.id; }) : undefined).catch(reject);
       });
       this.at = this.now();
       this.armIdle();
@@ -104,7 +172,9 @@ export class CodexSession {
       return answer;
     } finally {
       clearTimeout(this.turn?.timer);
+      this.turn?.over.abort();
       this.turn = undefined;
+      this.changes.clear();
       this.busy = false;
       if (abort) signal?.removeEventListener('abort', abort);
     }
@@ -156,14 +226,14 @@ export class CodexSession {
     if (this.thread) {
       const child = this.child;
       try {
-        await this.call('thread/resume', { threadId: this.thread, excludeTurns: true, ...SETTINGS });
+        await this.call('thread/resume', { threadId: this.thread, excludeTurns: true, ...this.settings });
         return this.thread;
       } catch (err) {
         if (this.child !== child) throw err;
         this.thread = undefined; // it is gone from Codex: a new one
       }
     }
-    const { thread } = await this.call('thread/start', SETTINGS);
+    const { thread } = await this.call('thread/start', this.settings);
     this.at = this.now();
     return this.thread = thread.id as string;
   }
@@ -181,9 +251,24 @@ export class CodexSession {
     });
   }
 
+  /** Codex asks for something. Only the person's tap on "Aprobar" is a yes, now or the one they gave for all of the Mac. */
+  private async answer(id: unknown, method: string, params: any): Promise<void> {
+    if (!NO[method]) return this.write({ id, error: { code: -32601, message: 'Fredo does not do this' } });
+    const { turn, child } = this, asked = leaveOf(method, params ?? {}, this.changes.get(params?.itemId));
+    let yes = false;
+    if (this.allow && turn && asked) {
+      turn.asking++;
+      yes = await this.allow(asked.leave, turn.over.signal, () => turn.step?.('Esperando tu permiso')).catch(() => false);
+      turn.asking--;
+      turn.timer.refresh();
+      if (this.child !== child) return; // that Codex is gone
+    }
+    this.write({ id, result: yes ? asked!.yes : NO[method] });
+  }
+
   private read({ id, method, params, result, error }: any): void {
     if (method && id !== undefined) {
-      this.write(NO[method] ? { id, result: NO[method] } : { id, error: { code: -32601, message: 'Fredo does not do this' } });
+      void this.answer(id, method, params);
       return;
     }
     if (id !== undefined) {
@@ -197,6 +282,7 @@ export class CodexSession {
     if (!this.turn || params?.threadId !== this.thread) return;
     this.turn.timer.refresh();
     if (method === 'item/started') {
+      if (params.item.type === 'fileChange') this.changes.set(params.item.id, (params.item.changes ?? []).map((change: any) => String(change.path)));
       const what = doing(params.item);
       if (what) this.turn.step?.(what);
     } else if (method === 'item/completed' && params.item.type === 'agentMessage' && params.item.phase !== 'commentary') {
@@ -215,17 +301,19 @@ export class CodexSession {
     this.turn?.reject(err);
   }
 
-  /** Ends the conversation, and closes Codex, after two hours without questions. */
+  /** Closes Codex after a while without questions, and ends the conversation if that long is all it lasts. */
   private armIdle(): void {
     clearTimeout(this.idle);
     this.idle = setTimeout(() => {
       if (this.busy) this.armIdle();
-      else void this.renew();
-    }, Math.max(0, this.at + this.idleMs - this.now()));
+      else if (this.idleMs <= OPEN_MS) void this.renew();
+      else this.stop();
+    }, Math.max(0, this.at + Math.min(this.idleMs, OPEN_MS) - this.now()));
     this.idle.unref();
   }
 
-  private async renew(): Promise<void> {
+  /** The next question starts another conversation. */
+  async renew(): Promise<void> {
     this.thread = undefined;
     this.at = 0;
     this.stop();
@@ -234,8 +322,10 @@ export class CodexSession {
 
   private async load(): Promise<void> {
     this.loaded = true;
-    const { session, at } = await readFile(this.file, 'utf8').then(text => JSON.parse(text) ?? {}).catch(() => ({}));
+    const { session, at, own, rules } = await readFile(this.file, 'utf8').then(text => JSON.parse(text) ?? {}).catch(() => ({}));
     if (typeof session !== 'string' || typeof at !== 'number' || this.now() - at >= this.idleMs) return;
+    // It keeps the permissions and the rules it began with: after an update that changes them, another one.
+    if (!!own !== !!this.allow || rules !== this.rules) return;
     this.thread = session;
     this.at = at;
   }
@@ -243,7 +333,7 @@ export class CodexSession {
   private async save(): Promise<void> {
     await mkdir(join(this.file, '..'), { recursive: true });
     const tmp = `${this.file}.${process.pid}`;
-    await writeFile(tmp, JSON.stringify({ session: this.thread, at: this.at }), { mode: 0o600 });
+    await writeFile(tmp, JSON.stringify({ session: this.thread, at: this.at, rules: this.rules, ...(this.allow && { own: true }) }), { mode: 0o600 });
     await rename(tmp, this.file);
   }
 }

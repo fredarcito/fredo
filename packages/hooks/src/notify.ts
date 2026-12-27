@@ -17,6 +17,9 @@ import { createFredo } from '@fredo/sdk';
 import type { MessageInput } from '@fredo/protocol';
 import { MIN_TURN_MS, describeNotification, describeStop, statusFor, type NotifyInput } from './notify-text.ts';
 import { detectLocale, sourceFor } from './permission.ts';
+import { heard, own } from './busy-send.ts';
+import { asksBack } from './question.ts';
+import { hearsNow } from './told-text.ts';
 import { markTurnStart, takeTurnStart } from './turns.ts';
 
 async function readStdin(): Promise<string> {
@@ -38,7 +41,6 @@ function cardFor(input: NotifyInput, codex: boolean): MessageInput<'show'> | nul
       markTurnStart(session);
       return null;
     case 'Stop': {
-      if (input.stop_hook_active) return null; // Claude keeps going
       const started = takeTurnStart(session);
       if (started === null || Date.now() - started < minTurnMs()) return null;
       return describeStop(input, locale, codex);
@@ -51,9 +53,12 @@ function cardFor(input: NotifyInput, codex: boolean): MessageInput<'show'> | nul
 }
 
 async function main(): Promise<void> {
+  if (own()) return;
   const input = JSON.parse(await readStdin()) as NotifyInput;
-  const status = statusFor(input);
   const codex = process.argv.includes('--codex');
+  if (!codex && await asksBack(input).catch(() => false)) return; // it goes on: ask-back.ts
+  if (input.hook_event_name === 'Stop' && hearsNow(input, codex) && (await heard({ source: sourceFor(input, codex), peek: true }).catch(() => undefined))?.goesOn) return; // and here: told.ts
+  const status = statusFor(input);
   const card = cardFor(input, codex);
   if (!status && !card) return;
   const fredo = createFredo({ ...(process.env.FREDO_URL && { url: process.env.FREDO_URL }) });

@@ -1,3 +1,4 @@
+#include "character.hpp"
 #include "robot.hpp"
 #include "raster.hpp"
 // Hub snapshots can contain every app. Keep their transient parser storage
@@ -102,37 +103,47 @@ static S spell(int seconds) {
 }
 
 // One local view for the active tool. Rebuild it only on navigation or edits.
+// Seconds without use until the screen goes off, on battery and on the cable; 0 is never.
+static constexpr int napTimes[2][5] = {{15,30,60,120,300}, {60,300,900,1800,0}};
 void Ui::refreshLocal() {
     refresh_ = false;
     Page p;
+    p.align = "center";
     if (builtin() == Calendar) {
         const int current = (date_.tm_year+1900)*12 + date_.tm_mon;
         const int shown = current + month_;
         p.add("date","calendar","\"month\":" + std::to_string(shown%12+1) +
               ",\"year\":" + std::to_string(shown/12) +
               ",\"day\":" + std::to_string(month_ ? 1 : date_.tm_mday));
-        p.add("month","buttons",R"("items":[{"icon":"skip-back"},{"icon":"calendar"},{"icon":"skip-forward"}])");
+        p.add("month","buttons",R"("items":[{"icon":"chevron-left","tone":"neutral"},{"icon":"calendar","tone":"neutral"},{"icon":"chevron-right","tone":"neutral"}])");
     } else if (builtin() == Timer || builtin() == Pomodoro) {
         const bool focus = builtin()==Pomodoro;
         const auto &timer = focus ? pomodoro_ : timer_;
-        if (focus) {
-            p.text("title","title",phase_%2 ? (phase_==7 ? "Pausa larga" : "Pausa") : "Pomodoro");
-            p.text("block","label","Bloque " + std::to_string(phase_/2+1) + " de 4");
-        } else p.text("title","title",timer.remaining ? "Temporizador" : "¡Tiempo!");
-        p.add("timer","timer","\"seconds\":" + std::to_string(timer.duration/1000) +
-              ",\"remaining\":" + std::to_string(timer.remaining / 1000.) +
-              ",\"running\":" + (timer.running ? "true" : "false"));
-        if (!focus && !timer.running)
-            p.add("adjust","buttons",R"("items":[{"label":"-1 min"},{"label":"+1 min"}])");
-        if (focus) p.add("cycle","buttons",R"("items":[{"label":"Reiniciar"},{"label":"Saltar"}])");
-        else p.add("reset","label",R"("text":"Reiniciar","press":true)");
+        if (!focus && !timer.remaining) { // it rang: the rim is all gold (paintPulse)
+            Page words;
+            words.align = "center";
+            words.add("title","title",R"("size":"lg","text":"¡Tiempo!")");
+            words.text("total","label","Pasaron " + std::to_string(timer.duration/60000) + " min");
+            p.gap = "lg";
+            p.group("words",words);
+            p.add("over","buttons",R"("items":[{"label":"Repetir","tone":"neutral"},{"label":"Listo","tone":"info","solid":true}])");
+        } else {
+            const bool begun = timer.running || timer.remaining != timer.duration, rest = focus && phase_%2;
+            p.text("title","label",focus ? phase_%2 ? phase_==7 ? "Pausa larga" : "Pausa" : "Pomodoro" :
+                   begun ? "de " + std::to_string(timer.duration/60000) + " min" : S("Temporizador"));
+            p.add("timer","timer","\"seconds\":" + std::to_string(timer.duration/1000) +
+                  ",\"remaining\":" + std::to_string(timer.remaining / 1000.) +
+                  ",\"running\":" + (timer.running ? "true" : "false") + (rest ? ",\"tone\":\"good\"" : "") +
+                  (focus ? R"(,"left":"rotate-ccw","right":"skip-forward","of":4,"done":)" + std::to_string(phase_/2+1) :
+                   S(R"(,"right":"plus","left":)") + (begun ? "\"rotate-ccw\"" : "\"minus\"")));
+        }
     } else if (builtin() == Settings && device) {
         const S volumeText = std::to_string(volume), brightnessText = std::to_string(brightness);
         auto toggle = [&](const S &key, const S &label, bool on) {
             p.add(key,"toggle","\"label\":" + quote(label) + ",\"value\":" + (on ? "true" : "false"));
         };
         auto percent = [&](const S &key, const S &label, int min, int value) {
-            p.add(key,"slider","\"label\":" + quote(label + " · %") + ",\"min\":" + std::to_string(min) +
+            p.add(key,"slider","\"label\":" + quote(label) + ",\"unit\":\" %\",\"min\":" + std::to_string(min) +
                   R"(,"max":100,"step":10,"value":)" + std::to_string(value));
         };
         Page rows;
@@ -151,9 +162,10 @@ void Ui::refreshLocal() {
             row("character","droplet","Personaje",eyesOnly ? "Solo ojos" : "Color y forma");
             row("screen","sun","Pantalla","Brillo " + brightnessText + " %");
             row("audio","volume-2","Sonido",soundOn ? "Volumen " + volumeText + " %" : "En silencio");
+            if (!adaptive()) row("menu","layout-grid","Menú",menuList ? "Lista" : "Íconos");
             if (!assistants_.empty()) {
                 auto it = std::find_if(assistants_.begin(),assistants_.end(),[&](auto &a) { return a.id == assistant_; });
-                row("assistants","message-circle","Quién contesta",it == assistants_.end() ? "Elegí a alguien" :
+                row("assistants","message-circle","Quién contesta",it == assistants_.end() ? "Elige a alguien" :
                     it->model.empty() ? it->name : it->name + " · " + it->model);
             }
             row("network","wifi","Conexión",wifiNow);
@@ -174,23 +186,31 @@ void Ui::refreshLocal() {
                          quote(assistants_[i].id == assistant_ ? "circle-check" : "circle") + ",\"title\":" + quote(assistants_[i].name) +
                          (assistants_[i].model.empty() ? "" : ",\"subtitle\":" + quote(assistants_[i].model)));
             p.group("list",rows,true);
+        } else if (section_ == Section::Menu) {
+            p.text("title","title","Menú");
+            auto option = [&](const char *key, const char *title, const char *what, bool on) {
+                rows.add(key,"row",R"("press":true,"icon":)" + quote(on ? "circle-check" : "circle") + ",\"title\":" + quote(title) +
+                         ",\"subtitle\":" + quote(what));
+            };
+            option("menuIcons","Íconos","Tres por fila",!menuList);
+            option("menuList","Lista","Con su nombre",menuList);
+            p.group("list",rows,true);
         } else if (section_ == Section::Computer) {
             p.text("title","title","Computadora");
             if (wifi_ != Wifi::Connected) {
-                p.text("state","text","Primero conectame al Wi-Fi.");
+                p.text("state","text","Primero conéctame al Wi-Fi.");
             } else if (hub_ == Hub::Pairing) {
-                p.text("hint","text","Escribí en tu terminal:");
-                p.text("command","label","fredo pair");
-                p.text("code","title",hubText_);
+                p.text("hint","text","Abre Fredo en tu Mac\ny escribe este código");
+                p.add("code","title","\"size\":\"lg\",\"text\":" + quote(hubText_));
             } else {
-                p.text("state","text",hub_ == Hub::Unpaired ? S("Emparejame para recibir avisos y permisos.") :
+                p.text("state","text",hub_ == Hub::Unpaired ? S("Emparéjame para recibir avisos y permisos.") :
                        (hub_ == Hub::Connected ? "Conectado a\n" : "Buscando a\n") + hubText_);
-                p.add("pair","buttons",S(R"("items":[{"tone":"good","label":)") +
-                      (hub_ == Hub::Unpaired ? "\"Emparejar\"" : "\"Cambiar\"") + "}]");
+                p.add("pair","buttons",hub_ == Hub::Unpaired ? R"("items":[{"tone":"info","solid":true,"label":"Emparejar"}])" :
+                      R"("items":[{"tone":"neutral","label":"Cambiar"}])");
             }
         } else if (section_ == Section::Character) {
             p.text("title","title","Personaje");
-            row("palette","droplet","Color","Tocá para elegirlo");
+            row("palette","droplet","Color","Toca para elegirlo");
             p.group("sections",rows);
             toggle("eyes","Solo ojos",eyesOnly);
             percent("opacity","Opacidad",20,restOpacity);
@@ -203,22 +223,31 @@ void Ui::refreshLocal() {
             row("napBattery","moon","Apagar con batería",time(napOnBattery));
             row("napCable","monitor","Apagar con cable",time(napOnCable));
             p.group("sections",rows);
+        } else if (section_ == Section::SleepBattery || section_ == Section::SleepCable) {
+            const bool plugged = section_ == Section::SleepCable;
+            p.text("title","title",plugged ? "Apagar con cable" : "Apagar con batería");
+            for (size_t i = 0; i < std::size(napTimes[0]); ++i)
+                rows.add("nap" + std::to_string(i),"row",R"("press":true,"icon":)" +
+                         quote(napTimes[plugged][i] == (plugged ? napOnCable : napOnBattery) ? "circle-check" : "circle") +
+                         ",\"title\":" + quote(time(napTimes[plugged][i])));
+            p.group("list",rows,true);
         } else if (section_ == Section::Sound) {
             p.text("title","title","Sonido");
-            toggle("sound","Activado",soundOn);
             percent("volume","Volumen",10,volume);
+            p.add("sound","buttons",soundOn ? R"("items":[{"label":"Silenciar","tone":"neutral"}])" :
+                  R"("wide":true,"items":[{"label":"Activar el sonido","tone":"info","solid":true}])");
         } else if (wifi_ == Wifi::Setup) {
             p.align = "center";
-            p.text("title","label","Escaneá para conectarme");
+            p.text("title","label","Escanea para conectarme");
             p.add("code","qrCode","\"text\":" + quote(wifiCode(wifiName_,wifiKey_)));
             p.text("name","label",wifiName_ + " · " + wifiKey_);
             p.text("address","label","192.168.4.1");
         } else {
             p.text("title","title","Wi-Fi");
-            p.text("state","text",wifi_ == Wifi::Off ? S("Conectame para ponerme en hora.") :
+            p.text("state","text",wifi_ == Wifi::Off ? S("Conéctame para ponerme en hora.") :
                    (wifi_ == Wifi::Connected ? "Conectado a\n" : "Conectando…\n") + wifiName_);
-            p.add("setup","buttons",S(R"("items":[{"tone":"good","label":)") +
-                  (wifi_ == Wifi::Off ? "\"Conectar\"" : "\"Cambiar red\"") + "}]");
+            p.add("setup","buttons",wifi_ == Wifi::Off ? R"("items":[{"tone":"info","solid":true,"label":"Conectar"}])" :
+                  R"("items":[{"tone":"neutral","label":"Cambiar red"}])");
         }
     } else if (builtin() == Labyrinth) {
         const int level = maze.saved.level, best = maze.saved.best[level-1];
@@ -242,10 +271,10 @@ void Ui::refreshLocal() {
         } else words.add("level","number",R"("size":"md","prefix":"Nivel ","value":)" + std::to_string(level));
         if (won && maze.record()) words.add("hint","label",R"("text":"Es tu mejor tiempo","tone":"good")");
         else if (!won && maze.reached() > 1) words.text("hint","label",best ? "Nivel · mejor: " + time(best) : S("Nivel sin terminar"));
-        else words.text("hint","label",best ? "Tu mejor tiempo: " + time(best) : "Inclinalo para mover la bolita");
+        else words.text("hint","label",best ? "Tu mejor tiempo: " + time(best) : "Inclínalo para mover la bolita");
         p.group("words",words);
-        p.add("maze","buttons",won ? R"("items":[{"label":"Salir","tone":"neutral"},{"tone":"good","label":"Nivel )" +
-              std::to_string(std::min(level+1,MazeGame::lastLevel)) + "\"}]" : S(R"("items":[{"label":"Jugar","tone":"good"}])"));
+        p.add("maze","buttons",won ? R"("items":[{"label":"Salir","tone":"neutral"},{"tone":"info","solid":true,"label":"Nivel )" +
+              std::to_string(std::min(level+1,MazeGame::lastLevel)) + "\"}]" : S(R"("items":[{"label":"Jugar","tone":"info","solid":true}])"));
     } else if (builtin() == HotPotato) {
         const bool over = potato.moment() == Potato::Moment::Over;
         p.align = "center";
@@ -256,8 +285,8 @@ void Ui::refreshLocal() {
         words.add("what","title",over ? R"("size":"lg","text":"Te tocó")" : R"("size":"lg","text":"Pásenselo")");
         words.text("hint","label",over ? "Aguantó " + std::to_string(potato.seconds()) + " segundos" : S("Que no te explote en la mano"));
         p.group("words",words);
-        p.add("potato","buttons",over ? R"("items":[{"label":"Salir","tone":"neutral"},{"tone":"good","label":"Otra ronda"}])" :
-              R"("items":[{"label":"Jugar","tone":"good"}])");
+        p.add("potato","buttons",over ? R"("items":[{"label":"Salir","tone":"neutral"},{"tone":"info","solid":true,"label":"Otra ronda"}])" :
+              R"("items":[{"label":"Jugar","tone":"info","solid":true}])");
     } else if (builtin() == Spaceship) { // over a game
         p.align = "center";
         p.gap = "lg";
@@ -304,20 +333,20 @@ void Ui::refreshLocal() {
                         R"("items":[{"label":"Grabar","tone":"info","solid":true}])");
     } else if (builtin() == Guests && wifi_ == Wifi::Connected) {
         p.align = "center";
-        p.text("title","label","Escaneá para conectarte");
+        p.text("title","label","Escanea para conectarte");
         p.add("code","qrCode","\"text\":" + quote(wifiCode(wifiName_,wifiKey_)));
         p.text("name","label",wifiName_);
     } else if (builtin() == Guests) {
         p.text("title","title","Wi-Fi");
-        p.text("state","text",wifi_ == Wifi::Off ? S("Primero conectame al Wi-Fi.") : "Conectando…\n" + wifiName_);
-        if (wifi_ == Wifi::Off) p.add("setup","buttons",R"("items":[{"tone":"good","label":"Conectar"}])");
+        p.text("state","text",wifi_ == Wifi::Off ? S("Primero conéctame al Wi-Fi.") : "Conectando…\n" + wifiName_);
+        if (wifi_ == Wifi::Off) p.add("setup","buttons",R"("items":[{"tone":"info","solid":true,"label":"Conectar"}])");
     } else if (builtin() == Settings) {
 #ifdef FREDO_FLOATING
         p.add("size","slider",R"("label":"Tamaño · pt","min":60,"max":135,"step":15,"value":)" + std::to_string(restSize*3/4));
 #else
         p.text("title","title","Configuración");
 #endif
-        p.add("opacity","slider",R"("label":"Opacidad · %","min":20,"max":100,"step":10,"value":)" + std::to_string(restOpacity));
+        p.add("opacity","slider",R"("label":"Opacidad","unit":" %","min":20,"max":100,"step":10,"value":)" + std::to_string(restOpacity));
         p.add("eyes","toggle",S(R"("label":"Solo ojos","value":)") + (eyesOnly ? "true" : "false"));
 #ifdef FREDO_FLOATING
         p.add("settings","buttons",agentSetup ? R"("items":[{"label":"Agentes"},{"label":"Quién contesta"}])" : R"("items":[{"label":"Quién contesta"}])");
@@ -325,7 +354,12 @@ void Ui::refreshLocal() {
     }
     const float at = local_.listAt();
     if (listed_ == Section::Main) mainAt_ = at;
-    local_.load(p.build().c_str(),now_);
+    // The same page after a tap changes in place: only a new one comes in.
+    const int page = builtin()*16 + int(section_);
+    const bool same = page == localPage_ && paged_ == localAt_;
+    localPage_ = page;
+    localAt_ = paged_;
+    local_.load(p.build().c_str(),same ? now_-1000 : now_);
     local_.listAt(section_ == listed_ ? at : section_ == Section::Main ? mainAt_ : 0);
     listed_ = section_;
     settled_ = false;
@@ -338,16 +372,19 @@ void Ui::localChange(const char *key, int index, double value) {
         const int current = (date_.tm_year+1900)*12 + date_.tm_mon;
         month_ = index==1 ? 0 : std::clamp(month_+index-1,1900*12-current,9999*12+11-current);
     } else if (name=="timer") {
-        auto &timer = builtin()==Timer ? timer_ : pomodoro_;
-        timer.running = !timer.running;
-        timer.remaining = uint32_t(std::round(value*1000));
-        timer.deadline = now_ + timer.remaining;
-    } else if (name=="adjust" || name=="reset") {
-        if (name=="adjust")
-            timer_.duration = std::clamp(int(timer_.duration) + (index ? 60000 : -60000),60000,99*60000);
+        const bool focus = builtin()==Pomodoro;
+        auto &timer = focus ? pomodoro_ : timer_;
+        if (index && focus) nextPhase(index==1);
+        else if (index==1 && (timer.running || timer.remaining!=timer.duration)) timer = Countdown{timer.duration};
+        else if (index) addMinutes(index==1 ? -1 : 1);
+        else {
+            timer.running = !timer.running;
+            timer.remaining = uint32_t(std::round(value*1000));
+            timer.deadline = now_ + timer.remaining;
+        }
+    } else if (name=="over") {
         timer_ = Countdown{timer_.duration};
-    } else if (name=="cycle") {
-        nextPhase(index==0);
+        if (!index) timer_.running = true, timer_.deadline = now_ + timer_.remaining;
     } else if (name=="level") {
         maze.saved.level = uint16_t(std::clamp(int(value),1,maze.reached()));
         if (onSetting) onSetting("maze",0,0,settingContext);
@@ -401,21 +438,34 @@ void Ui::localChange(const char *key, int index, double value) {
             refresh_ = true;
             return;
         }
-        if (name=="napBattery" || name=="napCable") {
-            // Each tap is the next time in the list.
-            static constexpr int battery[] = {15,30,60,120,300}, cable[] = {60,300,900,1800,0};
-            const bool plugged = name=="napCable";
-            const int *times = plugged ? cable : battery;
-            int &nap = plugged ? napOnCable : napOnBattery;
-            nap = times[(std::find(times,times+5,nap)-times+1)%5];
-            if (onSetting) onSetting(key,0,nap,settingContext);
+        if (name=="menuIcons" || name=="menuList") {
+            if (menuList == (name=="menuList")) return;
+            menuList = !menuList;
+            offset_ = target_ = 0; // the rows are others
+            revealSelection();
+            offset_ = target_;
+            if (onSetting) onSetting("menu",0,menuList,settingContext);
             refresh_ = true;
             return;
         }
-        if (name=="palette" || name=="character" || name=="screen" || name=="audio" || name=="network" ||
+        if (name=="napBattery" || name=="napCable") {
+            section_ = name=="napCable" ? Section::SleepCable : Section::SleepBattery;
+            refresh_ = true;
+            return;
+        }
+        if (section_==Section::SleepBattery || section_==Section::SleepCable) {
+            const bool plugged = section_==Section::SleepCable;
+            const size_t i = std::strtoul(name.c_str() + std::strlen("nap"),nullptr,10);
+            if (i >= std::size(napTimes[0])) return;
+            (plugged ? napOnCable : napOnBattery) = napTimes[plugged][i];
+            if (onSetting) onSetting(plugged ? "napCable" : "napBattery",0,napTimes[plugged][i],settingContext);
+            refresh_ = true;
+            return;
+        }
+        if (name=="palette" || name=="character" || name=="screen" || name=="menu" || name=="audio" || name=="network" ||
             name=="wifi" || name=="computer" || name=="assistants") {
             section_ = name=="palette" ? Section::Color : name=="character" ? Section::Character : name=="screen" ? Section::Screen :
-                name=="audio" ? Section::Sound : name=="network" ? Section::Network :
+                name=="menu" ? Section::Menu : name=="audio" ? Section::Sound : name=="network" ? Section::Network :
                 name=="wifi" ? Section::Wifi : name=="computer" ? Section::Computer : Section::Assistants;
             refresh_ = true;
             return;
@@ -428,7 +478,7 @@ void Ui::localChange(const char *key, int index, double value) {
         if (name=="brightness") brightness = int(value);
         if (name=="opacity") restOpacity = int(value);
         if (name=="eyes") eyesOnly = value!=0;
-        if (name=="sound") soundOn = value!=0;
+        if (name=="sound") value = soundOn = !soundOn, refresh_ = true;
         if (name=="volume") volume = int(value);
         if (onSetting) onSetting(key,index,value,settingContext);
         return;
@@ -544,9 +594,9 @@ void Ui::showPower(bool low) {
         Page words;
         words.align = "center";
         words.text("title","title","Me queda " + level + " %");
-        words.text("hint","label","Enchufame cuando puedas.");
+        words.text("hint","label","Enchúfame cuando puedas.");
         p.group("words",words);
-        p.add("read","buttons",R"("items":[{"label":"Leído"}])");
+        p.add("read","buttons",R"("items":[{"label":"Leído","solid":true}])");
     } else p.text("state","label",battery_.charging ? "Cargando" : "Enchufado");
     power_.context = this;
     power_.onChange = [](const char *,int,double,void *ui) {
@@ -623,6 +673,14 @@ void Ui::showRecorder() {
     open(menuCount()-appCount()+Meeting);
 }
 void Ui::hear(float level) {
+    if (robot_ && robot_->dictating()) {
+        if (now_-pulsedAt_ < 66) return;
+        pulsedAt_ = now_;
+        level_ += (level-level_)*.5f;
+        settled_ = false;
+        dirty_ = true;
+        return;
+    }
     if (!recorder_.on) return;
     pulse_.hear(level,int((now_-recordingSince_)/1000));
     if (!(view_==&local_ && builtin()==Meeting) || now_-pulsedAt_ < 66) return;
@@ -631,10 +689,14 @@ void Ui::hear(float level) {
     dirty_ = true;
 }
 void Ui::paintPulse(Raster &r, Color back, float alpha) const {
+    if (robot_ && robot_->updating >= 0 && view_==&robot_->content && robot_->mode=="ring")
+        return Pulse{}.paintWhole(r,back,alpha,robot_->updating,popAqua);
+    if (view_==&local_ && builtin()==Timer && !timer_.remaining && !timer_.running)
+        return Pulse{}.paintWhole(r,back,alpha,1,popGold);
     if (view_==&local_ && builtin()==Meeting) {
         if (recorder_.on) pulse_.paintMinute(r,back,alpha,recorded_,false);
         else if (recordEnd_ == Recorder::End::None) Pulse::paintEmpty(r,back,alpha);
-        else pulse_.paintWhole(r,back,alpha,!recorder_.waiting ? 1.f : std::max(0,recorder_.sent)/100.f);
+        else pulse_.paintWhole(r,back,alpha,!recorder_.waiting ? 1.f : std::max(0,recorder_.sent)/100.f,popAqua);
     } else if (recorder_.on && robot_ && robot_->reading() && !view_->expanded() && !view_->hasDial())
         pulse_.paintMinute(r,back,alpha,std::max(0,recorded_),true);
 }
@@ -675,12 +737,41 @@ void Ui::showPotato() {
     refresh_ = true;
 }
 
+// Under way it only gets longer; before it starts, from 1 to 99.
+void Ui::addMinutes(int minutes) {
+    auto &t = timer_;
+    const int now = int(t.duration), next = std::clamp(now + minutes*60000,60000,99*60000);
+    if (t.running || t.remaining != t.duration) {
+        const uint32_t more = uint32_t(std::max(0,next-now));
+        t.duration += more, t.remaining += more, t.deadline += more;
+    } else t = Countdown{uint32_t(next)};
+    refresh_ = true;
+}
+// A finger that stays on - or + goes by fives.
+void Ui::holdMinutes() {
+    if (!down_) holding_ = 0;
+    if (!down_ || view_!=&local_ || builtin()!=Timer) return;
+    const int side = local_.side();
+    const bool begun = timer_.running || timer_.remaining != timer_.duration;
+    if (!holding_ && side && (side>0 || !begun) && now_-pressed_ > 500) {
+        holding_ = side;
+        heldAt_ = now_-300;
+        local_.letGo();
+    }
+    if (!holding_ || now_-heldAt_ < 300) return;
+    heldAt_ = now_;
+    const int past = int(timer_.duration/60000)%5;
+    addMinutes(holding_>0 ? 5-past : past && !begun ? -past : -5);
+    refreshLocal();
+}
+
 void Ui::nextPhase(bool reset) {
     phase_ = reset ? 0 : (phase_+1)%8;
     pomodoro_ = Countdown{(phase_==7 ? 15u : phase_%2 ? 5u : 25u)*60000};
 }
 
 void Ui::tickLocal(uint32_t now) {
+    holdMinutes();
     tickRecorder(now);
     // Fredo's own network lives only while its code is on the screen.
     if (wifi_==Wifi::Setup && !(view_==&local_ && builtin()==Settings && section_==Section::Wifi)) {
@@ -728,19 +819,20 @@ void Ui::tickLocal(uint32_t now) {
             refresh_ = true;
         }
     }
-    if (screen_!=Screen::App || (view_ && view_!=&local_)) return;
-    if ((builtin()==Clock || builtin()==Calendar) && now-checkedAt_>=1000) {
+    const bool app = screen_==Screen::App && (!view_ || view_==&local_);
+    // The menu's clock and calendar tell the time too.
+    if ((screen_==Screen::Menu || (app && (builtin()==Clock || builtin()==Calendar))) && (now-checkedAt_>=1000 || !date_.tm_year)) {
         checkedAt_ = now;
         const auto timestamp = std::time(nullptr);
         std::tm local{};
         if (localtime_r(&timestamp,&local)) {
             const bool day = local.tm_year!=date_.tm_year || local.tm_yday!=date_.tm_yday;
             if (day || local.tm_hour!=date_.tm_hour || local.tm_min!=date_.tm_min) settled_ = false;
-            if (day && builtin()==Calendar && !month_) refresh_ = true;
+            if (app && day && builtin()==Calendar && !month_) refresh_ = true;
             date_ = local;
         }
     }
-    if (refresh_ && view_==&local_ && !down_) refreshLocal();
+    if (app && refresh_ && view_==&local_ && !down_) refreshLocal();
 }
 
 bool Robot::onboarding(View &view, const S &claude, const S &codex, bool result) {
@@ -757,13 +849,13 @@ bool Robot::onboarding(View &view, const S &claude, const S &codex, bool result)
         };
         toggle("claude","Claude Code",claude);
         toggle("codex","Codex",codex);
-        p.add("connect","buttons",R"("items":[{"label":"Después"},{"label":"Conectar","tone":"good"}])");
+        p.add("connect","buttons",R"("items":[{"label":"Después","tone":"neutral"},{"label":"Conectar","tone":"info","solid":true}])");
     } else if (review && !failed) {
-        p.text("intro","title","Activá Codex");
+        p.text("intro","title","Activa Codex");
         if (claude=="configured") p.text("claude","label","Claude Code listo");
-        const S steps = "1. En Terminal, ejecutá codex.\n2. Escribí /hooks y pulsá Enter.\n3. Autorizá los de Fredo\nPermissionRequest,\nUserPromptSubmit y Stop.";
+        const S steps = "1. En Terminal, ejecuta codex.\n2. Escribe /hooks y pulsa Enter.\n3. Autoriza los de Fredo\nPermissionRequest,\nUserPromptSubmit y Stop.";
         p.add("steps","text","\"lines\":6,\"text\":" + quote(steps));
-        p.add("finish","buttons",R"("items":[{"label":"Cerrar"},{"label":"Revisar","tone":"good"}])");
+        p.add("finish","buttons",R"("items":[{"label":"Cerrar","tone":"neutral"},{"label":"Revisar","tone":"info","solid":true}])");
     } else {
         p.text("intro","title",!result ? "Sin agentes" : failed ? "Revisemos" : "¡Listo!");
         if (!result) {
@@ -775,11 +867,11 @@ bool Robot::onboarding(View &view, const S &claude, const S &codex, bool result)
             };
             status("claude","Claude",claude);
             status("codex","Codex",codex);
-            if (review) p.text("hint","text","En Terminal, ejecutá codex. Luego escribí /hooks.");
-            else if (!failed) p.text("hint","text","Iniciá una sesión nueva.");
+            if (review) p.text("hint","text","En Terminal, ejecuta codex. Luego escribe /hooks.");
+            else if (!failed) p.text("hint","text","Inicia una sesión nueva.");
         }
         p.add("finish","buttons",!result || failed || review ?
-            R"("items":[{"label":"Cerrar"},{"label":"Revisar","tone":"good"}])" :
+            R"("items":[{"label":"Cerrar","tone":"neutral"},{"label":"Revisar","tone":"info","solid":true}])" :
             R"("items":[{"label":"Listo","tone":"good"}])");
     }
     return view.load(p.build().c_str(),0);
@@ -802,6 +894,8 @@ Robot::Robot(Ui &owner, Sender fn) : ui(owner), send(fn) {
         if ((robot->mode=="ring" || robot->mode=="list" || robot->mode=="focus" || robot->mode=="record") &&
             !robot->detail.empty())
             robot->content.expand(robot->detail.c_str());
+        else if ((robot->mode=="task" || robot->mode=="dictate" || robot->mode=="new" || robot->mode=="whom") && key[0]=='!')
+            robot->taskButton(key,index);
         else if (const char *text = robot->content.cutText(key))
             robot->content.expand(text);
         else if (robot->mode=="module" && robot->module==notesApp)
@@ -815,6 +909,9 @@ Robot::~Robot() {
     if (ui.view_ == &content || ui.view_ == &mail) ui.action(Action::Back);
 }
 void Robot::home() {
+    map.clear();
+    mapSteps.clear();
+    mapView.clear();
     ui.potato.home();
     opened.clear();
     under = nullptr;
@@ -838,6 +935,12 @@ void Robot::listen(bool on) {
     }
     ui.settled_ = false;
     ui.dirty_ = true;
+}
+// How much a model thinks, as the hub calls each level and as they read it.
+static constexpr struct { const char *id, *name; } efforts[] = {{"low","bajo"},{"medium","medio"},{"high","alto"},{"xhigh","muy alto"},{"max","máximo"}};
+static int effortOf(const S &id) {
+    for (int i=0;i<int(std::size(efforts));++i) if (id==efforts[i].id) return i;
+    return -1;
 }
 bool Robot::display(const S &spec, const S &emotion) {
     if (!content.load(spec.c_str(),ui.now_)) return false;
@@ -891,7 +994,7 @@ bool Robot::openModule(int index) {
         Page p;
         p.align = "center";
         p.add("icon","icon",R"("name":"monitor")");
-        p.text("title","title","Conectate a la Mac");
+        p.text("title","title","Conéctate a la Mac");
         p.add("hint","text",R"("lines":2,"text":"Esta app necesita tu Mac para tener los datos.")");
         display(p.build());
         return true;
@@ -912,6 +1015,7 @@ Robot::Module Robot::moduleFrom(const S &text) {
     Module m;
     if (d.HasParseError() || !field(d,"view").IsObject()) return m;
     m = {str(d,"id"),str(d,"icon"),str(d,"monogram",first(str(d,"name"),2)),json(field(d,"view")),emotion(d),str(d,"mood"),{}};
+    m.name = readable(str(d,"name"));
     if (field(d,"source").IsObject()) m.source = json(field(d,"source")), m.alone = live::alone(m.source);
     m.made = int64_t(number(d,"made"));
     // The hub's: "2026-12-25T15:21:20.741Z".
@@ -926,7 +1030,7 @@ Robot::Module Robot::moduleFrom(const S &text) {
 void Robot::storeApps() {
     S text = R"({"modules":[)";
     for (auto &m : modules)
-        text += S(&m==&modules.front()?"":",")+"{\"id\":"+quote(m.id)+",\"icon\":"+quote(m.icon)+",\"monogram\":"+quote(m.initials)+
+        text += S(&m==&modules.front()?"":",")+"{\"id\":"+quote(m.id)+",\"icon\":"+quote(m.icon)+",\"name\":"+quote(m.name)+",\"monogram\":"+quote(m.initials)+
                 (m.fixed.empty()?"":",\"mood\":"+quote(m.fixed))+(m.source.empty()?"":",\"source\":"+m.source)+
                 ",\"made\":"+std::to_string(m.made)+",\"view\":"+m.view+"}";
     text += R"(],"forgotten":[)";
@@ -973,7 +1077,7 @@ void Robot::hideForgotten(std::vector<Module> &all, bool synced) {
     for (auto &id : forgotten)
         if (auto *row = at(id)) rows.Erase(row), any = true;
     if (!any) return;
-    app->view = rows.Empty() ? S(R"({"root":"root","elements":{"root":{"type":"center","props":{"align":"center"},"children":["icon","title","text"]},"icon":{"type":"icon","props":{"name":"pencil-line","tone":"warm"},"children":[]},"title":{"type":"title","props":{"text":"Sin notas"},"children":[]},"text":{"type":"text","props":{"text":"Decime «anotá que…» o «recordame mañana a las 9…»","lines":3},"children":[]}}})")
+    app->view = rows.Empty() ? S(R"({"root":"root","elements":{"root":{"type":"center","props":{"align":"center"},"children":["icon","title","text"]},"icon":{"type":"icon","props":{"name":"pencil-line","tone":"warm"},"children":[]},"title":{"type":"title","props":{"text":"Sin notas"},"children":[]},"text":{"type":"text","props":{"text":"Dime «anota que…» o «recuérdame mañana a las 9…»","lines":3},"children":[]}}})")
                              : json(d);
 }
 void Robot::fresh(const S &id, const S &view) {
@@ -1005,7 +1109,7 @@ void Robot::keepFresh(uint32_t now) {
     asking = true;
     fetch(it->id,it->source);
 }
-// "Coinbase · 09:51" becomes "Coinbase · hace 3 h": an old price must not pass for a new one.
+// "Open-Meteo · 09:51" becomes "Open-Meteo · hace 3 h", and "09:51", "hace 3 h": an old price must not pass for a new one.
 void Robot::showAge() {
     agedAt = ui.now_;
     auto it = std::find_if(modules.begin(),modules.end(),[&](auto &m){ return m.id==module; });
@@ -1016,7 +1120,9 @@ void Robot::showAge() {
     if (d.HasParseError()) return;
     auto &text = const_cast<J &>(field(field(field(field(d,"elements"),"n4"),"props"),"text"));
     if (!text.IsString()) return;
-    const S made(text.GetString()), aged = made.substr(0,made.find(" · "))+" · "+live::ago(clock-it->made);
+    const S made(text.GetString()), old = live::ago(clock-it->made);
+    const auto dot = made.find(" · ");
+    const S aged = dot==S::npos ? old : made.substr(0,dot)+" · "+old;
     if (aged == content.prop("n4","text")) return;
     text.SetString(aged.c_str(),d.GetAllocator());
     content.load(json(d).c_str(),ui.now_);
@@ -1072,8 +1178,14 @@ bool Robot::handle(const S &raw, uint32_t now) {
         if (reading()) showMail();
         schedule(now);
         status.clear();
-        working = false;
+        tasks.clear();
+        laterInbox.clear();
+        if (mode=="task" || mode=="dictate" || mode=="new" || mode=="whom") home();
+        working = lapsed = false;
         ui.setAssistants({},"");
+        choices.clear();
+        taskTo.clear();
+        taskEffort = -1;
         ui.settled_ = false;
         linked = false;
         resend = true;
@@ -1081,29 +1193,55 @@ bool Robot::handle(const S &raw, uint32_t now) {
         return true;
     }
     if (type == "status" || type == "inbox") linked = true;
+    if (type == "inbox" && dictating()) { // a question does not cover them while they talk
+        laterInbox = raw;
+        return true;
+    }
     if (type == "assistants") {
         auto &all = field(d,"assistants");
         if (!all.IsArray()) return false;
         std::vector<Ui::Assistant> next;
         for (auto &a : all.GetArray()) next.push_back({str(a,"id"),str(a,"name"),str(a,"model")});
         ui.setAssistants(std::move(next),str(d,"selected"));
+        choices.clear();
+        if (auto &models = field(d,"models"); models.IsArray())
+            for (auto &m : models.GetArray()) {
+                choices.push_back({str(m,"id"),readable(str(m,"who")),readable(str(m,"name")),field(m,"current").IsTrue(),effortOf(str(m,"effort"))});
+                if (auto &takes = field(m,"efforts"); takes.IsArray()) {
+                    choices.back().efforts = 0;
+                    for (auto &one : takes.GetArray()) if (const int at = one.IsString() ? effortOf(one.GetString()) : -1; at>=0) choices.back().efforts |= 1u<<at;
+                }
+            }
+        if (!taskTo.empty() && std::none_of(choices.begin(),choices.end(),[&](auto &one){ return one.id==taskTo; })) taskTo.clear();
         return true;
     }
     if (type == "status") {
         status = str(d,"state");
-        taskWho = str(d,"who");
-        if (!taskWho.empty()) {
+        std::vector<Task> next;
+        auto read = [&](const auto &v) {
             auto ago = [&](const char *key) {
-                auto &ms = field(d,key);
+                auto &ms = field(v,key);
                 return now - (ms.IsNumber() ? uint32_t(std::clamp(ms.GetDouble(),0.,8.64e7)) : 0);
             };
-            const S where = str(d,"where");
-            auto &others = field(d,"more");
-            const S more = others.IsInt() && others.GetInt()>0 ? " +"+std::to_string(others.GetInt()) : "";
-            taskWho = fit(where.empty() ? taskWho : taskWho+" · "+where, 236-textWidth(more))+more;
-            taskDoing = fit(str(d,"doing"),220);
-            taskSince = ago("ms");
-            taskNews = ago("quiet");
+            next.push_back({str(v,"id"),readable(str(v,"title")),readable(str(v,"who")),readable(str(v,"model")),readable(str(v,"where")),readable(str(v,"doing")),
+                            readable(str(v,"asked")),readable(str(v,"last")),readable(str(v,"said")),field(v,"own").IsTrue(),field(v,"done").IsTrue(),ago("ms"),ago("quiet")});
+        };
+        if (auto &all = field(d,"tasks"); all.IsArray()) for (auto &v : all.GetArray()) read(v);
+        else if (!str(d,"who").empty()) read(d); // a computer from before: only the latest
+        // The one they were looking at ended: the one that takes its place.
+        auto at = [&](const std::vector<Task> &all) { return std::find_if(all.begin(),all.end(),[&](auto &t){ return t.id==taskShown; }); };
+        if (at(next)==next.end()) {
+            const size_t place = size_t(at(tasks)-tasks.begin());
+            if (mode=="task") reading() ? void(under = nullptr) : home();
+            if (mode=="task") origin = Screen::Face, mode.clear();
+            taskShown = next.empty() ? S() : next[std::min(place,next.size()-1)].id;
+        }
+        tasks.swap(next);
+        eraseIf(toneOf,[&](auto &t){ return std::none_of(tasks.begin(),tasks.end(),[&](auto &task){ return task.id==t.first; }); });
+        for (auto &task : tasks) if (std::none_of(toneOf.begin(),toneOf.end(),[&](auto &t){ return t.first==task.id; })) {
+            int free = 0;
+            while (std::any_of(toneOf.begin(),toneOf.end(),[&](auto &t){ return t.second==free; })) ++free;
+            toneOf.push_back({task.id,free});
         }
         if (status == "answering") {
             ui.express("happy");
@@ -1114,11 +1252,13 @@ bool Robot::handle(const S &raw, uint32_t now) {
     }
     if (type == "working") {
         const bool on = field(d,"on").IsTrue();
+        if (on && lapsed && !str(d,"heard").empty()) return true; // its task tells the rest
+        lapsed = false;
         if (on && !working) workingSince = now;
         // It began before he connected.
         if (auto &ms = field(d,"ms"); on && ms.IsNumber()) workingSince = now - uint32_t(std::clamp(ms.GetDouble(),0.,8.64e7));
         working = on;
-        S text = str(d,"doing"), heard = str(d,"heard");
+        S text = readable(str(d,"doing")), heard = readable(str(d,"heard"));
         quoted = text.empty() && !heard.empty();
         if (quoted) text = "\"" + heard + "\"";
         std::replace(text.begin(),text.end(),'\n',' ');
@@ -1127,7 +1267,7 @@ bool Robot::handle(const S &raw, uint32_t now) {
         const S close = quoted ? "…\"" : "…";
         auto cut = [&](const S &all, float most) { return fit(all,most,close); };
         doing = cut(text,width);
-        place = fit(str(d,"where"),130);
+        place = fit(readable(str(d,"where")),130);
         upper = lower = "";
         if (textWidth(text) > width) {
             size_t end = 0;
@@ -1283,24 +1423,56 @@ bool Robot::handle(const S &raw, uint32_t now) {
         return false;
     back.clear();
     module.clear();
+    // The same ring, further on: only its number changes, without coming in again.
+    const bool onward = type=="ring" && mode==type && detail==first(str(d,"label"),600) && ui.view_==&content && !content.expanded();
     mode = type;
-    progress = -1;
+    progress = updating = -1;
+    map.clear();
+    mapSteps.clear();
+    mapView.clear();
     if (type == "view") {
         progress = float(number(d,"progress",-1));
+        if (auto &m = field(d,"map"); m.IsObject() && !ui.adaptive()) {
+            auto &image = field(m,"image");
+            if (image.IsString() && map.load(image.GetString(),image.GetStringLength())) {
+                mapTitle = fit(readable(str(m,"title")),190);
+                mapSubtitle = fit(readable(str(m,"subtitle")),250);
+                if (field(m,"steps").IsObject()) mapSteps = json(field(m,"steps"));
+            }
+        }
         if (display(json(field(d,"view")),emotion(d))) return true;
         if (field(d,"fallback").IsObject() && display(json(field(d,"fallback")),emotion(d))) return true;
         Page error;
         error.text("heading","title","Vista incompatible");
-        error.text("hint","text","Reducí el contenido de esta pantalla.");
+        error.text("hint","text","Reduce el contenido de esta pantalla.");
         display(error.build());
         return false;
     }
     if (type == "ring") {
         Page p;
         detail = first(str(d,"label"),600);
+        const float value = float(std::clamp(number(d,"value"),0.,1.));
+        if (str(d,"id").rfind("update-",0)==0) { // packages/hub/src/updates.ts
+            updating = value;
+            const S percent = std::to_string(int(value*100+.5f)) + " %";
+            const bool done = value >= 1;
+            ui.settled_ = false;
+            ui.dirty_ = true;
+            if (onward && !done && content.setText("percent",percent.c_str())) return true;
+            p.align = "center";
+            p.text("title","label",done ? "Ya está" : "Actualizando");
+            p.add("percent","title","\"size\":\"lg\",\"text\":" + quote(done ? S("Reiniciando") : percent));
+            p.text("hint","label",done ? "Vuelvo solo" : "No me apagues");
+            return display(p.build());
+        }
         const S label = first(detail,64);
         if (!label.empty()) p.add("label","title","\"text\":"+quote(label)+",\"expand\":true");
         p.add("progress","progressRing","\"unit\":\"%\",\"tone\":\"good\",\"value\":"+std::to_string(100*number(d,"value")));
+        if (onward && content.load(p.build().c_str(),ui.now_-1000)) { // as if it had been there
+            ui.settled_ = false;
+            ui.dirty_ = true;
+            return true;
+        }
         return display(p.build());
     }
     if (type=="list") {
@@ -1420,7 +1592,7 @@ void Robot::dropOwn() {
 }
 // Like a phone's alarm: it rings until a button, or for a minute, and then it comes back later.
 void Robot::alarms(uint32_t now) {
-    if (hearing) return;
+    if (hearing || dictating()) return;
     const auto clock = time();
     for (auto &r : reminders)
         if (clock && r.due<=clock && std::none_of(inbox.begin(),inbox.end(),[&](auto &item){ return item.id==r.id; })) {
@@ -1539,15 +1711,17 @@ void Robot::showMail() {
     const S link = "…  Ver más";
     // As much of `s` as fits, up to a space or after / - _ in paths and commands.
     auto fit = [](const S &s, float width, bool all) {
-        size_t n = 0, word = 0;
-        while (n < s.size()) {
-            size_t next = n+1;
-            while (next<s.size() && (s[next]&0xc0)==0x80) ++next;
-            if (textWidth(s.substr(0,next)) > width) return all && word ? word : std::max(n,size_t(1));
-            n = next;
-            if (std::strchr(" /-_",s[n-1])) word = n;
+        if (textWidth(s) <= width) return s.size();
+        auto whole = [&](size_t at) { while (at && (s[at]&0xc0)==0x80) --at; return at; };
+        size_t n = 0;
+        for (size_t high = s.size(); high-n > 1;) { // halving: measured letter by letter, it was slow
+            const size_t middle = (n+high)/2;
+            (textWidth(s.substr(0,whole(middle))) > width ? high : n) = middle;
         }
-        return n;
+        n = whole(n);
+        size_t word = n;
+        while (word && !std::strchr(" /-_",s[word-1])) --word;
+        return all && word ? word : std::max(n,size_t(1));
     };
     std::vector<S> lines;
     size_t pos = 0;
@@ -1594,7 +1768,7 @@ void Robot::showMail() {
     else if (!item.action.empty())
         p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"neutral"},{"label":)"+quote(first(item.action,16))+R"(,"tone":"info","solid":true}])");
     else
-        p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"info"}])");
+        p.add("dismiss","buttons",R"("items":[{"label":"Leído","tone":"info","solid":true}])");
     if (!item.source.empty() && !reminder(item.id))
         p.add("priority","label",S(R"("text":)")+(item.priority?"\"Desfijar\"":"\"Priorizar\"")+R"(,"press":true)");
     present(p.build(),i,cut);
@@ -1672,6 +1846,23 @@ void Robot::changed(const char *key, int index) {
         send("{\"type\":\"dismiss\",\"id\":"+quote(item.id)+"}");
     }
 }
+// Between the map and the steps of its way.
+bool Robot::turnMap(bool steps) {
+    if (!map.shown() || mode!="view" || steps==!mapView.empty() || mapSteps.empty()) return false;
+    mapView = steps ? mapSteps : S();
+    static const S under = R"({"root":"t","elements":{"t":{"type":"label","props":{"text":" "},"children":[]}}})";
+    if (!display(steps ? mapSteps : under)) return false;
+    ui.settled_ = false;
+    ui.dirty_ = true;
+    return true;
+}
+void Robot::drawMap(Raster &r, float shown) const {
+    map.paint(r,shown);
+    if (r.dry) return;
+    const float up = 26*smooth(ui.aloudShown_); // room for the button that pauses him
+    ui.write(r,mapTitle.c_str(),202,(mapSubtitle.empty() ? 330 : 318)-up,paper,true);
+    if (!mapSubtitle.empty()) ui.write(r,mapSubtitle.c_str(),202,347-up,0x96c9e6);
+}
 bool Robot::action(Action a) {
     int dir = a==Action::Next || a==Action::Down ? 1 : a==Action::Previous || a==Action::Up ? -1 : 0;
     if (reading()) {
@@ -1698,11 +1889,19 @@ bool Robot::action(Action a) {
     }
     if (ui.view_ == &content) {
         if (a==Action::Back) {
+            if (turnMap(false)) return true; // from the steps, back to the map
+            if (mode=="whom") {
+                if (onEfforts) { showNew(); return true; }
+                const bool agents = !whomOf.empty() && std::any_of(choices.begin(),choices.end(),[&](auto &one){ return one.who!=whomOf; });
+                agents ? showChoices() : showNew();
+                return true;
+            }
             if (mode!="module") { home(); return true; }
             mode.clear();
             module.clear();
             return false;
         }
+        if (dir && (mode=="task" || mode=="new")) turnTask(dir);
         if (dir && mode=="list" && rows.size()>3) { listPage+=dir; showList(); }
         if (dir && mode=="module") ui.open(ui.selected_+dir,dir);
         return true;
@@ -1719,7 +1918,8 @@ bool Robot::tap(float x,float y) {
     bool head = ui.screen_==Screen::Face || (ui.screen_==Screen::Menu ? x<58 && y>140 && y<190 : y<65);
     if (ui.adaptive())
         head=ui.screen_==Screen::Face || (std::abs(x-badgeX)<16 && std::abs(y-badgeY)<16);
-    if (!head) return false;
+    if (!head && onMap() && ui.view_==&content && !reading()) return turnMap(true);
+    if (!head || (ui.screen_==Screen::App && ui.backArrow() && x<(ui.adaptive()?ui.adaptive()->x:202)-22)) return false;
     if (working && ui.screen_==Screen::Face && ui.now_-workingSince>=longMs) {
         send(R"({"type":"talk","state":"stop"})");
         working = false;
@@ -1730,11 +1930,24 @@ bool Robot::tap(float x,float y) {
         status="idle";
         return true;
     }
+    const bool task = ui.screen_==Screen::Face && !working && shownTask();
+    if (task && y>312) { showTask(); return true; }
     if (unread()) { mailbox(); return true; }
-    return false;
+    if (task) showTask();
+    return task;
 }
 void Robot::update(uint32_t now) {
     if (ui.hot()) return;
+    // What they asked takes long: it goes with the other tasks, in the front.
+    if (working && now-workingSince>=longMs)
+        for (auto &task : tasks) if (task.own && !task.done && std::abs(int32_t(task.since-workingSince))<15000) {
+            taskShown = task.id;
+            working = false;
+            lapsed = true;
+            ui.settled_ = false;
+        }
+    if (mode=="task" && ui.view_==&content) showTask(true);
+    if (dictating() && mode!="dictate") finish(false); // something took its place, or they went back
     // The result stays a moment before what waited may cover it.
     if (!held.empty() && now-ui.paged_ > 2500) {
         std::vector<S> late;
@@ -1795,7 +2008,7 @@ void Robot::drawWorking(Raster &r) const {
     if (longer) {
         ui.write(r,(doing.empty() ? S("Sigo en eso") : doing).c_str(),202,321,quoted?0x96c9e6:0xfff3dd);
         ui.write(r,(place.empty() ? time : place+" · "+time).c_str(),202,341,0x96c9e6);
-        ui.write(r,"Tocá para cancelar",202,361,0x96c9e6);
+        ui.write(r,"Toca para cancelar",202,361,0x96c9e6);
         return;
     }
     const S line = late||upper.empty() ? doing : upper;
@@ -1806,35 +2019,332 @@ void Robot::drawWorking(Raster &r) const {
 // Text cut at a width, with something that says so.
 Robot::S Robot::fit(const S &all, float most, const S &close) {
     if (textWidth(all) <= most) return all;
-    size_t n = 60;
-    while (n && textWidth(first(all,n)+close) > most) --n;
+    size_t n = 0;
+    for (size_t high = 61; high-n > 1;) {
+        const size_t middle = (n+high)/2;
+        (textWidth(first(all,middle)+close) > most ? high : n) = middle;
+    }
     S kept = first(all,n);
     while (!kept.empty() && kept.back()==' ') kept.pop_back();
     return kept+close;
 }
+const Robot::S &Robot::fit(Fitted &last, const S &all, float most) {
+    if (last.all != all || last.kept.empty()) last = {all, fit(all, most)};
+    return last.kept;
+}
+static S spent(uint32_t ms) {
+    const uint32_t m = ms/60000;
+    return m<60 ? std::to_string(m)+" min" : std::to_string(m/60)+" h "+std::to_string(m%60)+" min";
+}
+// Short waits show only the gears.
+std::vector<const Robot::Task *> Robot::longTasks() const {
+    std::vector<const Task *> all;
+    if (!ui.adaptive()) for (auto &task : tasks) if (ui.now_-task.since>=taskMs) all.push_back(&task);
+    return all;
+}
+const Robot::Task *Robot::shownTask() const {
+    const auto all = longTasks();
+    for (auto *task : all) if (task->id==taskShown) return task;
+    return all.empty() ? nullptr : all.front();
+}
+int Robot::taskTone(int color) const {
+    const bool face = ui.screen_==Screen::Face && !ui.view_ && !working && !hearing;
+    if (reading() || !(face || mode=="task" || mode=="dictate")) return color;
+    const Task *task = shownTask();
+    return task ? (color+offsetOf(task->id))%characterColors() : color;
+}
+// Whether a finger to the side goes to another task.
+bool Robot::slides() const {
+    if (ui.adaptive() || ui.sleeping_ || ui.hot() || reading() || stops()<2) return false;
+    return ui.screen_==Screen::Face ? !ui.view_ && !working && !hearing && ui.morph_==0 : (mode=="task" || mode=="new") && ui.view_==&content && !content.expanded();
+}
+bool Robot::canStart() const { return ui.device && !ui.adaptive() && !choices.empty(); }
+int Robot::stop() const {
+    if (mode=="new") return stops()-1;
+    const auto all = longTasks();
+    return all.empty() ? 0 : int(std::find(all.begin(),all.end(),shownTask())-all.begin());
+}
+bool Robot::turnTask(int dir) {
+    const auto all = longTasks();
+    const int n = stops();
+    if (n<2) return !all.empty(); // there is no other: nor does he make faces
+    const int next = (stop()+dir+n)%n;
+    const bool page = mode=="new" ? fromPage : mode=="task" && ui.view_==&content;
+    if (canStart() && next==n-1) {
+        fromPage = page;
+        showNew(true);
+    } else {
+        if (!all.empty()) taskShown = all[size_t(next)]->id;
+        if (page && !all.empty()) {
+            mode = "task";
+            taskPage.clear();
+            showTask(true);
+        } else if (mode=="new") { // the finger may still be there
+            const bool down = ui.down_;
+            home();
+            ui.down_ = down;
+            ui.morph_ = ui.orbit_ = 0;
+        }
+    }
+    ui.settled_ = false;
+    ui.dirty_ = true;
+    return true;
+}
+const Robot::Choice *Robot::chosen() const {
+    for (auto &one : choices) if (taskTo.empty() ? one.current : one.id==taskTo) return &one;
+    return choices.empty() ? nullptr : &choices.front();
+}
+const Robot::Choice *Robot::chosenNow() const {
+    for (auto &one : choices) if (one.current) return &one;
+    return nullptr;
+}
+S Robot::whose(const Choice &one) {
+    // "GPT-6.2-Sol" is "6.2-Sol": the whole name is in the list.
+    const bool gpt = !one.name.rfind("GPT-",0) || !one.name.rfind("gpt-",0);
+    return one.who+" · "+(gpt ? one.name.substr(4) : one.name);
+}
+void Robot::showNew(bool atOnce) {
+    const auto *one = chosen();
+    if (!one) return home();
+    Page p, who;
+    p.align = who.align = "center";
+    p.gap = "lg";
+    p.text("title","title","Nueva tarea");
+    who.text("label","label","La hace");
+    who.add("!who","buttons","\"wide\":true,\"items\":[{\"label\":"+quote(fit(whose(*one),200))+",\"tone\":\"neutral\",\"opens\":true}]");
+    if (one->efforts) {
+        const int level = taskEffort>=0 ? taskEffort : one->effort;
+        who.add("!effort","buttons","\"wide\":true,\"items\":[{\"label\":"+quote(S("Esfuerzo: ")+(level<0 ? "el habitual" : efforts[level].name))+",\"tone\":\"neutral\",\"opens\":true}]");
+    }
+    p.group("whom",who);
+    p.add("!new","buttons",R"("items":[{"label":"Hablarle","tone":"info","solid":true}])");
+    mode = "new";
+    progress = updating = -1;
+    back.clear();
+    display(p.build());
+    if (!atOnce) return;
+    content.load(p.build().c_str(),ui.now_-1000); // as if it had been there
+    ui.paged_ = ui.now_-1000;
+    ui.morph_ = ui.orbit_ = 1;
+}
+void Robot::showEfforts() {
+    const auto *one = chosen();
+    if (!one || !one->efforts) return showNew();
+    Page p, rows;
+    p.align = "center";
+    p.text("title","title","Esfuerzo");
+    const int now = taskEffort>=0 ? taskEffort : one->effort;
+    for (int i=0;i<int(std::size(efforts));++i) {
+        if (!(one->efforts>>i&1)) continue;
+        S name = efforts[i].name;
+        name[0] = char(name[0]-'a'+'A');
+        rows.add("!level"+std::to_string(i),"row",R"("press":true,"icon":)"+quote(i==now ? "circle-check" : "circle")+",\"title\":"+quote(name)+(i==one->effort ? ",\"subtitle\":\"El habitual\"" : ""));
+    }
+    p.group("list",rows,true);
+    mode = "whom";
+    onEfforts = true;
+    display(p.build());
+}
+// First the agent, and then which of its models: all together are too many to scroll.
+void Robot::showChoices(const S &who) {
+    std::vector<const Choice *> agents;
+    for (auto &one : choices)
+        if (std::none_of(agents.begin(),agents.end(),[&](auto *a){ return a->who==one.who; })) agents.push_back(&one);
+    const auto *now = chosen();
+    if (!now) return home();
+    onEfforts = false;
+    whomOf = !who.empty() ? who : agents.size()==1 ? now->who : S();
+    Page p, rows;
+    p.align = "center";
+    p.text("title","title",whomOf.empty() ? "¿Quién la hace?" : whomOf);
+    auto row = [&](const S &key, bool on, const S &title, const S &under) {
+        rows.add(key,"row",R"("press":true,"icon":)"+quote(on ? "circle-check" : "circle")+",\"title\":"+quote(title)+
+                 (under.empty() ? S() : ",\"subtitle\":"+quote(under)));
+    };
+    int shown = 0;
+    for (size_t i=0;i<choices.size() && shown<24;++i) {
+        const auto &one = choices[i];
+        if (whomOf.empty() ? std::find(agents.begin(),agents.end(),&one)==agents.end() : one.who!=whomOf) continue;
+        ++shown;
+        // Under each agent, the model it uses if they choose no other.
+        if (whomOf.empty()) row("!agent"+std::to_string(i),one.who==now->who,one.who,one.who==now->who ? now->name : one.name);
+        else row("!model"+std::to_string(i),&one==now,one.name,"");
+    }
+    p.group("list",rows,true);
+    mode = "whom";
+    display(p.build());
+}
+// One of them, whole, and what they can do with it.
+void Robot::showTask(bool again) {
+    const Task *task = shownTask();
+    if (!task) return;
+    // It is made again to see whether something changed: not in every frame, nor while it opens.
+    if (again && !taskPage.empty() && ui.now_-taskMade<250) return;
+    taskMade = ui.now_;
+    const uint32_t ms = ui.now_-task->since, quiet = ui.now_-task->news;
+    Page p;
+    p.align = "center";
+    // First, which one it is.
+    const S doing = task->done ? "Terminó" : task->doing.empty() ? "Pensando" : task->doing;
+    const S maker = task->model.empty() ? task->who : task->who+" · "+task->model;
+    p.text("who","label",fit(task->where.empty() ? maker : maker+" · "+task->where,230));
+    p.add("title","title","\"text\":"+quote(task->title.empty() ? doing : task->title)+",\"expand\":true,\"lines\":2");
+    if (!task->title.empty()) p.text("doing","text",fit(doing,270));
+    p.text("time","label",task->done ? "Hace "+spent(quiet)+", tardó "+spent(ms-quiet) : quiet>=taskQuietMs ? "Sin novedades hace "+spent(quiet) : ms<60000 ? S("Recién empieza") : "Lleva "+spent(ms));
+    const S more = !task->said.empty() ? task->said : task->own && task->title.empty() ? "“"+task->asked+"”" : task->last.empty() ? S() : "Antes: "+task->last;
+    if (!more.empty() && more!="“”") p.add("more","text","\"text\":"+quote(more)+",\"expand\":true,\"lines\":2");
+    // To talk it takes a microphone, and the computer.
+    S buttons = task->done ? R"({"label":"Finalizar","tone":"info","solid":true})" :
+                task->own ? R"({"label":"Cancelar","tone":"neutral"})" : R"({"label":"Quitar","tone":"neutral"})";
+    if (ui.device && !task->done) buttons += S(buttons.empty() ? "" : ",")+R"({"label":"Hablarle","tone":"info","solid":true})";
+    if (!buttons.empty()) p.add("!task","buttons","\"items\":["+buttons+"]");
+    const S page = p.build();
+    if (again) {
+        if (page==taskPage || (ui.down_ && !taskPage.empty()) || content.expanded()) return;
+        content.load(page.c_str(),ui.now_-1000); // as if it had been there
+        ui.settled_ = false;
+        ui.dirty_ = true;
+    } else {
+        taskShown = task->id;
+        mode = "task";
+        progress = updating = -1;
+        back.clear();
+        display(page);
+    }
+    taskPage = page;
+}
+void Robot::taskButton(const S &key, int index) {
+    if (key=="!mic") return finish(index==1);
+    if (key=="!who") return showChoices();
+    if (!key.rfind("!agent",0)) {
+        const size_t i = size_t(std::atoi(key.c_str()+6));
+        return i<choices.size() ? showChoices(S(choices[i].who)) : showNew();
+    }
+    if (!key.rfind("!model",0)) {
+        const size_t i = size_t(std::atoi(key.c_str()+6));
+        if (i<choices.size()) {
+            taskTo = choices[i].id;
+            if (taskEffort>=0 && !(choices[i].efforts>>taskEffort&1)) taskEffort = -1;
+        }
+        return showNew();
+    }
+    if (key=="!effort") return showEfforts();
+    if (!key.rfind("!level",0)) {
+        taskEffort = std::clamp(std::atoi(key.c_str()+6),0,int(std::size(efforts))-1);
+        if (const auto *one = chosen(); one && one->effort==taskEffort) taskEffort = -1;
+        return showNew();
+    }
+    if (key=="!new") return dictate(whose(*chosen()),"");
+    const Task *task = shownTask();
+    if (!task) return home();
+    if (index==0) { // only one asked by voice can be stopped: another just leaves the screen
+        send(S("{\"type\":\"talk\",\"state\":\"")+(task->own && !task->done ? "stop" : "done")+"\",\"task\":"+quote(task->id)+"}");
+        home();
+        return;
+    }
+    dictate(task->title.empty() ? task->where.empty() ? task->who : task->who+" · "+task->where : task->title,task->id);
+}
+void Robot::dictate(const S &who, const S &task) {
+    dictateTo = task;
+    startsNew = task.empty();
+    dictation = Dictation::Open;
+    mode = "dictate";
+    Page p;
+    p.align = "center";
+    p.gap = "lg";
+    p.text("who","label",fit("Para "+who,230));
+    p.text("title","title","Te escucho");
+    p.text("room","title"," "); // the bars of their voice go here
+    p.text("room2","title"," ");
+    p.add("!mic","buttons",R"("items":[{"label":"Cancelar","tone":"neutral"},{"label":"Enviar","tone":"info","solid":true}])");
+    display(p.build());
+}
+void Robot::finish(bool send) {
+    if (!dictating()) return;
+    dictation = send ? Dictation::Send : Dictation::Cancel;
+    if (mode=="dictate") home();
+    S late;
+    late.swap(laterInbox);
+    if (!late.empty()) handle(late,ui.now_);
+}
+Robot::Dictation Robot::dictated(S &message) {
+    const auto now = dictation;
+    if (now==Dictation::None || now==Dictation::Open) return now;
+    message = now==Dictation::Send ? S(R"({"type":"talk","state":"end")")+(!startsNew ? ",\"task\":"+quote(dictateTo) : taskTo.empty() ? S() : ",\"to\":"+quote(taskTo))+(startsNew && taskEffort>=0 ? ",\"effort\":"+quote(efforts[taskEffort].id) : S())+"}" : R"({"type":"talk","state":"cancel"})";
+    if (startsNew && now==Dictation::Send) taskTo.clear(), taskEffort = -1; // only for that one
+    dictation = Dictation::None;
+    return now;
+}
 // Under the head, who works on the computer and what it does: gears alone, for minutes,
-// look like a hang. It is painted again only when it changes: a turn may last long.
+// look like a hang. One at a time, with a dot for each; a swipe goes to the next. It is
+// painted again only when it changes: a turn may last long.
+// While one goes to the next: `from` counts from the one that comes.
+constexpr float dotsY = 388; // the same on his face and on a page: they do not move
+void Robot::drawSlideDots(Raster &r, int from) const {
+    const int n = stops();
+    if (n>1) drawDots(r,(stop()+from+n)%n);
+}
+void Robot::drawDots(Raster &r, int at) const {
+    constexpr float y = dotsY;
+    const auto all = longTasks();
+    if (ui.withoutDots_ || all.empty()) return;
+    const int n = stops();
+    for (int i=0;i<n;i++) {
+        const float x = 202+(i-(n-1)/2.f)*15;
+        if (i==int(all.size())) { // "Nueva tarea"
+            const Color plus = i==at ? 0xfff3dd : 0x4d6b82;
+            r.line(x-4.5f,y,x+4.5f,y,1.3f,plus);
+            r.line(x,y-4.5f,x,y+4.5f,1.3f,plus);
+            continue;
+        }
+        const Color own = characterSwatch((ui.color+offsetOf(all[size_t(i)]->id))%characterColors());
+        r.circle(x,y,i==at ? 5 : 3,i==at ? own : mix(0x0a2032,own,.55f));
+    }
+}
 void Robot::drawTask(Raster &r, bool shown) {
     if (r.dry) {
         for (auto &line : taskLines) line.clear();
-        const uint32_t ms = ui.now_-taskSince, quiet = ui.now_-taskNews;
-        if (shown && status=="thinking" && !taskWho.empty() && ms>=taskMs) {
-            auto minutes = [](uint32_t ms) {
-                const uint32_t m = ms/60000;
-                return m<60 ? std::to_string(m)+" min" : std::to_string(m/60)+" h "+std::to_string(m%60)+" min";
-            };
-            taskLines[0] = taskWho;
-            taskLines[1] = quiet>=taskQuietMs ? "Sin novedades hace "+minutes(quiet) : taskDoing.empty() ? "Pensando la respuesta" : taskDoing;
-            if (ms>=taskTimeMs) taskLines[2] = minutes(ms);
+        const auto all = shown ? longTasks() : std::vector<const Task *>();
+        taskDots = all.empty() ? 0 : stops();
+        if (const Task *task = shown ? shownTask() : nullptr) {
+            const uint32_t ms = ui.now_-task->since, quiet = ui.now_-task->news;
+            taskDot = int(std::find(all.begin(),all.end(),task)-all.begin());
+            const S who = task->where.empty() ? task->who : task->who+" · "+task->where;
+            taskLines[0] = fit(fitted[0],task->title.empty() ? who : task->title,236);
+            taskLines[1] = task->done ? S("Terminó") : quiet>=taskQuietMs ? "Sin novedades hace "+spent(quiet) : task->doing.empty() ? S("Pensando la respuesta") : fit(fitted[1],task->doing,220);
+            if (task->done) taskLines[2] = "hace "+spent(quiet);
+            else if (ms>=taskTimeMs) taskLines[2] = spent(ms);
+            if (!task->title.empty()) taskLines[2] = fit(fitted[2],taskLines[2].empty() ? who : task->who+" · "+taskLines[2],210);
         }
-        const S all = taskLines[0]+'\n'+taskLines[1]+'\n'+taskLines[2];
-        if (all!=taskDrawn) r.box.add(int(74*k),int(313*k),int(330*k),int(388*k));
-        taskDrawn = all;
+        // While they hold the button: who is going to answer.
+        taskNamed = shown && shownTask() && !shownTask()->title.empty();
+        if (const auto *one = hearing && ui.screen_==Screen::Face && !ui.view_ ? chosenNow() : nullptr) {
+            taskLines[1] = fit("Contesta "+whose(*one),236);
+            // Another one is asked by its name.
+            for (auto &other : choices) if (other.who!=one->who) { taskLines[2] = fit("o di “con "+other.who.substr(0,other.who.find(' '))+"…”",200); break; }
+        }
+        const S now = taskLines[0]+'\n'+taskLines[1]+'\n'+taskLines[2]+'\n'+std::to_string(taskDots*10+taskDot);
+        if (now!=taskDrawn) r.box.add(int(74*k),int(309*k),int(330*k),int(397*k));
+        taskDrawn = now;
         return;
     }
-    constexpr float at[] = {326,350,374};
+    const bool many = taskDots>1;
+    const float at[] = {many ? 321.f : 326.f,many ? 344.f : 350.f,many ? 366.f : 374.f};
     for (int i=0;i<3;i++)
-        if (!taskLines[i].empty()) ui.write(r,taskLines[i].c_str(),202,at[i],i==1?0xfff3dd:0x96c9e6);
+        if (!taskLines[i].empty()) ui.write(r,taskLines[i].c_str(),202,at[i],i==(taskNamed?0:1)?0xfff3dd:0x96c9e6);
+    if (many) drawDots(r,taskDot);
+}
+// How loud they are, while they talk to one of the tasks.
+void Robot::drawVoice(Raster &r) const {
+    if (r.dry) {
+        r.box.add(int(80*k),int(170*k),int(324*k),int(250*k));
+        return;
+    }
+    for (int i=-11;i<=11;i++) {
+        const float wave = .55f+.45f*std::sin(ui.now_*.009f+i*1.7f)*std::cos(ui.now_*.004f-i*.6f);
+        const float h = 3+ui.loudness()*30*wave*(1-std::abs(i)/16.f);
+        r.line(202+i*11,210-h,202+i*11,210+h,2.4f,0x12e6d9);
+    }
 }
 void Robot::decorate(Raster &r) {
     const bool top=ui.screen_==Screen::App, left=ui.screen_==Screen::Menu;
@@ -1845,6 +2355,13 @@ void Robot::decorate(Raster &r) {
     if (ui.screen_==Ui::Screen::Face && !ui.view_) {
         ui.drawGears(r);
         if (working && !hearing && !r.layout) drawWorking(r);
+    }
+    if (mode=="dictate" && ui.view_==&content && !r.layout) drawVoice(r);
+    if ((mode=="task" || mode=="new") && ui.view_==&content && !content.expanded()) {
+        const int n = stops(), at = stop();
+        if (r.dry && n!=pageDots) r.box.add(int(110*k),int((dotsY-9)*k),int(294*k),int((dotsY+9)*k));
+        if (r.dry) pageDots = n;
+        else if (n>1) drawDots(r,at);
     }
     if (!r.layout) drawTask(r,ui.screen_==Ui::Screen::Face && !ui.view_ && !working && !hearing);
     if (top && ui.view_==&content && progress>=0) {

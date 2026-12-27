@@ -5,6 +5,7 @@
 #include <src/misc/lv_area_private.h>
 #include <src/misc/lv_text_private.h>
 #include <algorithm>
+#include <string>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -198,7 +199,9 @@ struct Raster {
                 pixel(i, j, c, opacity * sat(width * .5f + .5f - std::abs(d - r)));
             }
     }
-    void mask(const uint8_t *alpha, float x, float y, float side, Color c, float opacity = 1);
+    void mask(const uint8_t *alpha, float x, float y, float side, Color c, float opacity = 1, int n = Ui::iconSize);
+    // The round part of a square picture, `side` pixels (odd) with a disc of `full` radius in it.
+    void sprite(const Ui::Pixel *picture, int side, float full, float x, float y, float r);
     // Even-odd fill also covers the upper and lower lobes of the jelly.
     template <class Paint> void polygon(Point *p, int n, Paint paint) {
         for (int i = 0; i < n; i++)
@@ -276,6 +279,10 @@ struct TextLayer {
     }
     lv_obj_t *canvas_;
 };
+
+// A text from outside, also inside a JSON: what the font cannot draw (an emoji) goes, with its
+// space, or an empty box would show in its place.
+std::string readable(const std::string &text);
 
 // Whether inkText() can draw it: every letter in the font, and no color commands.
 inline bool plainText(const char *text, const lv_font_t *font) {

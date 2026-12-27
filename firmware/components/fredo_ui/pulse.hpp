@@ -28,7 +28,7 @@ class Pulse {
     // The minute that goes on. Quiet: thin, around something else.
     void paintMinute(Raster &r, uint32_t back, float alpha, int second, bool quiet) const;
     // All of it, in color as far as `done` (0..1).
-    void paintWhole(Raster &r, uint32_t back, float alpha, float done) const;
+    void paintWhole(Raster &r, uint32_t back, float alpha, float done, uint32_t color) const;
     static void paintEmpty(Raster &r, uint32_t back, float alpha);
 
   private:

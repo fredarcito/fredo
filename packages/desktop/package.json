@@ -1,13 +1,14 @@
 {
   "name": "@fredo/desktop",
-  "version": "0.1.0",
+  "version": "0.1.18",
   "description": "Fredo's desktop app: the hub with its own Node, in the menu bar.",
   "license": "MIT",
   "type": "module",
   "private": true,
   "scripts": {
     "prepare:app": "node prepare.mjs",
-    "build": "tauri build --bundles app"
+    "build": "tauri build --bundles app",
+    "release": "sh release.sh"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1"

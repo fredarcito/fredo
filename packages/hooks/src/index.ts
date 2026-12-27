@@ -5,4 +5,4 @@ export {
 export {
   MIN_TURN_MS, NOTIFY_TYPES, describeNotification, describeStop, plainText, statusFor, type NotifyInput,
 } from './notify-text.ts';
-export { answersFor, questionAsks, type QuestionOutput } from './question.ts';
+export { answersFor, asksBack, endsAsking, questionAsks, type QuestionOutput } from './question.ts';

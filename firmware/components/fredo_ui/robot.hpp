@@ -1,4 +1,5 @@
 #pragma once
+#include "map.hpp"
 #include "ui.hpp"
 #include "view.hpp"
 #include <cstdint>
@@ -30,12 +31,20 @@ class Robot {
     const std::string &state() const { return status; }
     // The person holds the button to talk: back to his face, listening, until they let go.
     void listen(bool on);
-    bool listening() const { return hearing || status == "listening"; }
+    bool listening() const { return hearing || dictation == Dictation::Open || status == "listening"; }
+    // They tapped "Hablarle" on a task: the host opens the microphone while it is Open, and
+    // takes the end of it, with what to tell the computer. finish() ends it from outside.
+    enum class Dictation { None, Open, Send, Cancel };
+    bool dictating() const { return dictation == Dictation::Open; }
+    Dictation dictated(std::string &message);
+    void finish(bool send);
     // Reminders. The board keeps the next ones and rings by itself, also without the computer;
     // what the person answers meanwhile is told when it comes back. keep() gets all of it as
     // text each time it changes, and remember() takes it back when he starts.
     void (*keep)(const std::string &) = nullptr;
     void remember(const std::string &json);
+    // Back to what was there, if they were reading the mailbox.
+    void leaveMail() { if (reading()) closeMail(); }
     bool ringing() const { return !ring.empty(); }
     void postpone();
     bool openModule(int index);
@@ -63,7 +72,7 @@ class Robot {
     S note; // the one that is open in the notes app
     void openNote(const S &key);
     // `fixed`: the mood it was saved with, if any. `made`: when its view was, or 0.
-    struct Module { S id, icon, initials, view, mood, fixed, source; bool alone = false; int64_t made = 0; };
+    struct Module { S id, icon, initials, view, mood, fixed, source; bool alone = false; int64_t made = 0; S name = {}; };
     static Module moduleFrom(const S &json);
     // Notes deleted here that the computer may still have.
     std::vector<S> forgotten;
@@ -112,6 +121,7 @@ class Robot {
     int reminded = 0;
     void schedule(uint32_t now);
     float progress = -1;
+    float updating = -1; // his own new version on its way: 0..1, the rim of the screen
     // The answer to what they said is on its way: what he heard or what the agent does.
     bool working = false;
     uint32_t workingSince = 0;
@@ -122,11 +132,62 @@ class Robot {
     void drawWorking(Raster &r) const;
     // Another agent thinks, and says what about (status): who, what it does now, since when
     // and since when there are no news. Short waits show only the gears.
-    S taskWho, taskDoing;
-    uint32_t taskSince = 0, taskNews = 0;
+    // `own`: they asked it by voice, with these words. The one on the screen, by its id.
+    struct Task { S id, title, who, model, where, doing, asked, last, said; bool own = false, done = false; uint32_t since = 0, news = 0; };
+    std::vector<Task> tasks;
+    S taskShown, taskPage;
+    // Each has its own color, which stays while it does: 0, the one that they chose for him.
+    std::vector<std::pair<S, int>> toneOf;
+    int offsetOf(const S &id) const { for (auto &t : toneOf) if (t.first==id) return t.second; return 0; }
+    int taskTone(int color) const;
+    bool slides() const;
+    bool onTask() const { return mode=="task" || mode=="new" || mode=="whom"; }
+    std::vector<const Task *> longTasks() const;
+    const Task *shownTask() const;
+    bool turnTask(int dir);
+    void showTask(bool again = false);
+    // After the last one, "Nueva tarea": who does it, of all the models there are, and to talk.
+    // `effort`: how much it thinks if they do not say, if known; `efforts`: a bit for each one it takes.
+    struct Choice { S id, who, name; bool current = false; int effort = -1; unsigned efforts = 31; };
+    std::vector<Choice> choices;
+    S taskTo; // empty: who answers always
+    int taskEffort = -1; // as usual
+    bool onEfforts = false;
+    void showEfforts();
+    bool startsNew = false, fromPage = false;
+    bool canStart() const;
+    int stops() const { return std::max(1,int(longTasks().size()))+canStart(); }
+    int stop() const;
+    const Choice *chosen() const;
+    void showNew(bool atOnce = false);
+    void showChoices(const S &who = "");
+    S whomOf; // whose models the list shows; empty: the agents
+    const Choice *chosenNow() const;
+    static S whose(const Choice &one);
+    void dictate(const S &who, const S &task);
+    bool taskNamed = false;
+    uint32_t taskMade = 0;
+    void taskButton(const S &key, int index);
+    // The map of an answer: over its view, until they go up to its steps.
+    Map map;
+    S mapTitle, mapSubtitle, mapSteps, mapView;
+    bool onMap() const { return map.shown() && mode=="view" && mapView.empty(); }
+    bool turnMap(bool steps);
+    void drawMap(Raster &r, float shown) const;
+    Dictation dictation = Dictation::None;
+    S dictateTo, laterInbox;
+    bool lapsed = false; // what they asked takes long: it is one of the tasks now
     static constexpr uint32_t taskMs = 5000, taskTimeMs = 60000, taskQuietMs = 120000;
     S taskLines[3], taskDrawn; // what is on the screen, worked out in the dry run
+    int pageDots = 0, taskDots = 0, taskDot = 0;
     void drawTask(Raster &r, bool shown);
+    void drawVoice(Raster &r) const;
+    void drawDots(Raster &r, int at) const;
+    void drawSlideDots(Raster &r, int from) const;
+    // The same, for what is asked for in every frame: it only measures a new text.
+    struct Fitted { S all, kept; };
+    static const S &fit(Fitted &last, const S &all, float most);
+    Fitted fitted[3];
     static S fit(const S &all, float most, const S &close = "…");
     bool waiting = false, screenCommand = false, hearing = false;
     void home();

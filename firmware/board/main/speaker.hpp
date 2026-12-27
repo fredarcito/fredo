@@ -16,5 +16,8 @@ void packet(const void *data, size_t bytes);
 void end();
 // Silenced: what is left of this one is not heard.
 void hush();
+// Paused, he is still on: what is left waits, and goes on from there.
+void pause(bool);
+bool paused();
 bool on();
 }

@@ -102,7 +102,7 @@ export class Watch {
       command.ms += ms;
       if (command.card || command.ms < (this.opts.stuckMs ?? 5 * 60_000)) continue;
       command.card = this.inbox.addCard({
-        source: command.source, title: 'Un comando no termina', subtitle: 'Fijate si macOS te está pidiendo un permiso en la computadora.',
+        source: command.source, title: 'Un comando no termina', subtitle: 'Mira si macOS te está pidiendo un permiso en la computadora.',
       }).id;
     }
     const stuck = new Set([...this.commands.values()].map(c => c.card));
@@ -126,7 +126,7 @@ export class Watch {
     // Only who waits: the call goes through Linphone's servers.
     const source = waiting[0]?.source ?? '';
     const who = /^claude/.test(source) ? 'Claude' : /^codex/.test(source) ? 'Codex' : /^hermes/.test(source) ? 'Hermes' : /^openclaw/.test(source) ? 'OpenClaw' : 'Un agente';
-    const text = [...ids][0]!.startsWith(REMINDER) ? 'Tenés un recordatorio.' : `${who} te está esperando en la computadora.`;
+    const text = [...ids][0]!.startsWith(REMINDER) ? 'Tienes un recordatorio.' : `${who} te está esperando en la computadora.`;
     void this.dial(`Hola, soy Fredo. ${text}`, [...ids]);
   }
 

@@ -1,12 +1,12 @@
 // What the app carries inside: the official Node, pinned, and the same hub
 // that npm gets (packages/cli/dist); on a Mac, also the pet, what makes the calls, what
-// turns the person's voice into text (listen/) and Fredo's own voice (voice/). Tauri takes them from src-tauri/build. The pet stays out of Contents/MacOS: there, macOS would
+// turns the person's voice into text (listen/) and what sends the robot Fredo's voice (voice/). Tauri takes them from src-tauri/build. The pet stays out of Contents/MacOS: there, macOS would
 // take it for the app itself.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { availableParallelism, tmpdir } from 'node:os';
+import { availableParallelism, homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,13 +25,6 @@ const PJSIP_SHA256 = '3b5e875d6023e608b3230901cc50b08582d8483a647d0c11578ac29f39
 // Only what a call that plays a file needs: no microphone, video or outside libraries.
 const PJSIP_WITHOUT = ['sound', 'video', 'ssl', 'darwin-ssl', 'pjsua2', 'upnp', 'sdl', 'ffmpeg', 'vpx', 'openh264', 'libyuv', 'libwebrtc',
   'opus', 'opencore-amr', 'silk', 'bcg729', 'lyra', 'libuuid'].map(name => `--disable-${name}`);
-
-// Runs the model of Fredo's voice. MIT. For now, only on Apple's own processors.
-const ORT = '1.31.1';
-const ORT_SHA256 = {
-  'onnxruntime-node': 'd7a3de2b1bba92614abc74af909cc0ba4f4dd5347735418794edeb58cfef2d22',
-  'onnxruntime-common': '967acac0c2a22122461e526aeda07305da7289d94f276920d8a6919483f07bfc',
-};
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const build = fileURLToPath(new URL('src-tauri/build/', import.meta.url));
@@ -69,6 +62,20 @@ for (const path of ['packages', 'chunks', 'package.json', 'LICENSE', 'THIRD_PART
 }
 await cp(join(build, name, 'LICENSE'), join(hub, 'NODE_LICENSE'));
 
+// The robot's own program, that goes with this version (packages/hub/src/updates.ts).
+const firmware = join(build, 'firmware');
+await rm(firmware, { recursive: true, force: true });
+await mkdir(firmware);
+const idf = process.env.IDF_PATH ?? join(homedir(), 'esp/esp-idf-v6.0.3');
+if (existsSync(join(idf, 'export.sh'))) {
+  execFileSync('sh', [join(root, 'firmware/board/run.sh'), '--build'], { stdio: 'inherit' });
+  await cp(join(root, 'firmware/board/build/fredo.bin'), join(firmware, 'fredo.bin'));
+} else if (process.env.FREDO_RELEASE) throw new Error('Install ESP-IDF first: a release brings the robot its new version too');
+else {
+  console.warn('No ESP-IDF here: this app will not update the robot');
+  await writeFile(join(firmware, 'NONE'), '');
+}
+
 if (process.platform === 'darwin') {
   execFileSync('sh', [join(root, 'firmware/native/run.sh'), '--pack-pet'], { stdio: 'inherit' });
   await mkdir(join(build, 'pet'), { recursive: true });
@@ -77,8 +84,18 @@ if (process.platform === 'darwin') {
   // It takes macOS 26 to listen; on an older one it says so.
   execFileSync('swiftc', ['-O', '-swift-version', '5', '-target', `${process.arch === 'arm64' ? 'arm64' : 'x86_64'}-apple-macos13.5`,
     join(root, 'packages/desktop/listen/main.swift'), '-o', join(build, 'listen/fredo-listen')], { stdio: 'inherit' });
+  await mkdir(join(build, 'map'), { recursive: true });
+  execFileSync('swiftc', ['-O', '-swift-version', '5', '-target', `${process.arch === 'arm64' ? 'arm64' : 'x86_64'}-apple-macos13.5`,
+    join(root, 'packages/desktop/map/main.swift'), '-o', join(build, 'map/fredo-map')], { stdio: 'inherit' });
   await buildVoice();
   await buildCaller();
+  // Tauri signs the app and its Node; Apple also wants each program that goes as a resource.
+  const identity = process.env.APPLE_SIGNING_IDENTITY;
+  if (identity) for (const dir of ['pet', 'listen', 'map', 'voice', 'call']) for (const entry of await readdir(join(build, dir), { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    if (!entry.isFile() || !execFileSync('file', ['-b', path], { encoding: 'utf8' }).startsWith('Mach-O')) continue;
+    execFileSync('codesign', ['--force', '--options', 'runtime', ...(identity === '-' ? [] : ['--timestamp']), '--sign', identity, path], { stdio: 'inherit' });
+  }
 }
 
 async function buildVoice() {
@@ -86,17 +103,6 @@ async function buildVoice() {
   await rm(out, { recursive: true, force: true });
   await mkdir(out);
   if (process.arch !== 'arm64') return;
-  const native = 'bin/napi-v6/darwin/arm64';
-  for (const [name, files] of [
-    ['onnxruntime-node', ['package.json', 'dist', `${native}/onnxruntime_binding.node`, `${native}/libonnxruntime.1.dylib`]],
-    ['onnxruntime-common', ['package.json', 'dist/cjs']],
-  ]) {
-    const tar = await download(`https://registry.npmjs.org/${name}/-/${name}-${ORT}.tgz`, `${name}-${ORT}.tgz`, ORT_SHA256[name]);
-    const to = join(out, 'node_modules', name);
-    await mkdir(to, { recursive: true });
-    execFileSync('tar', ['-xzf', tar, '-C', to, '--strip-components', '1', '--exclude', '*.map', ...files.map(file => `package/${file}`)]);
-  }
-  await cp(join(root, 'packages/desktop/voice/main.mjs'), join(out, 'main.mjs'));
   execFileSync('swiftc', ['-O', '-swift-version', '5', '-target', 'arm64-apple-macos13.5',
     join(root, 'packages/desktop/voice/pack.swift'), '-o', join(out, 'fredo-pack')], { stdio: 'inherit' });
 }

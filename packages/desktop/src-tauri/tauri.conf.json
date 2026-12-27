@@ -1,7 +1,7 @@
 {
   "$schema": "../../../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Fredo",
-  "version": "0.1.0",
+  "version": "../package.json",
   "identifier": "com.usefredo.desktop",
   "build": {
     "beforeBuildCommand": "npm run prepare:app",
@@ -16,13 +16,19 @@
         "transparent": true, "shadow": false, "resizable": false, "alwaysOnTop": true, "skipTaskbar": true, "visibleOnAllWorkspaces": true,
         "acceptFirstMouse": true }
     ],
-    "security": { "csp": "default-src 'self'; media-src blob:; connect-src ipc: http://ipc.localhost" }
+    "security": { "csp": "default-src 'self'; media-src 'self' blob:; connect-src ipc: http://ipc.localhost" }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUwRDAxMTNEQzVEMTU4QkUKUldTK1dOSEZQUkhRVUNHT1RkRHRkSWFmRXJXSy9wOE9pZmxJQWtFdHJvbmQzTGZBY2ZUQ2w2QVAK",
+      "endpoints": ["https://github.com/fredarcito/fredo/releases/latest/download/latest.json"]
+    }
   },
   "bundle": {
     "active": true,
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "externalBin": ["build/fredo-hub"],
-    "resources": { "build/hub/": "hub/" },
+    "resources": { "build/hub/": "hub/", "build/firmware/": "firmware/" },
     "macOS": {
       "minimumSystemVersion": "13.5",
       "signingIdentity": "-",

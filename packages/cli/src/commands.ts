@@ -28,7 +28,7 @@ export const codexFile = () => join(process.env.CODEX_HOME || join(homedir(), '.
 export async function configureCodex(root: string, install: boolean, file = codexFile(), log = console.log): Promise<void> {
   await updateSettings(file, install ? s => addHooks(s, root, codexHooks) : removeHooks);
   log(install
-    ? `Hooks de Fredo registrados en ${file}. Revisalos y autorizalos en /hooks de Codex.`
+    ? `Hooks de Fredo registrados en ${file}. Revísalos y autorízalos en /hooks de Codex.`
     : `Hooks de Fredo retirados de ${file}.`);
 }
 
@@ -41,7 +41,7 @@ export async function setup(env: Env): Promise<void> {
   if (existsSync(repoSettings(env)) && (await updateSettings(repoSettings(env), removeHooks))) {
     log(`✓ Saqué los hooks de ${repoSettings(env)} para que no lleguen dos veces`);
   }
-  log('Abrí una sesión nueva de Claude Code para que tome los cambios.');
+  log('Abre una sesión nueva de Claude Code para que tome los cambios.');
 }
 
 export async function uninstall(env: Env): Promise<void> {
@@ -62,13 +62,13 @@ export async function status(env: Env & { url?: string }): Promise<Report> {
   };
   const log = env.log ?? console.log;
   const mark = (ok: boolean) => (ok ? '✓' : '✗');
-  log(`${mark(report.hub)} Hub ${report.hub ? `corriendo en ${url}` : `apagado (iniciá con: fredo)`}`);
+  log(`${mark(report.hub)} Hub ${report.hub ? `corriendo en ${url}` : `apagado (inicia con: fredo)`}`);
   if (report.hub) log(`${mark(report.robots > 0)} ${report.robots > 0 ? `${report.robots} robot(s) conectado(s)` : 'Ningún robot conectado'}`);
-  log(`${mark(report.mcp)} MCP en Claude Code${report.mcp ? '' : ' (configurá con: fredo setup)'}`);
-  log(`${mark(report.hooks)} Hooks en Claude Code${report.hooks ? '' : ' (configurá con: fredo setup)'}`);
+  log(`${mark(report.mcp)} MCP en Claude Code${report.mcp ? '' : ' (configura con: fredo setup)'}`);
+  log(`${mark(report.hooks)} Hooks en Claude Code${report.hooks ? '' : ' (configura con: fredo setup)'}`);
   if (!env.settings) {
     const registered = hasHooks(await readSettings(codexFile()));
-    log(`${mark(registered)} Hooks de Codex ${registered ? 'registrados (verificá la confianza en /hooks)' : '(fredo setup --codex)'}`);
+    log(`${mark(registered)} Hooks de Codex ${registered ? 'registrados (verifica la confianza en /hooks)' : '(fredo setup --codex)'}`);
   }
   return report;
 }
@@ -84,19 +84,19 @@ export async function pair(code: string | undefined, log = console.log): Promise
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }),
   }).catch(() => null);
   if (res?.ok) log('✓ Fredo quedó emparejado. De ahora en más se conecta solo.');
-  else if (!res) log('✗ El hub está apagado. Inicialo con: fredo');
-  else if (res.status === 400) log('✗ El código tiene 10 letras y números. Fijate en la pantalla de Fredo.');
-  else if (res.status === 408) log('✗ Fredo no apareció. Revisá el código y que los dos estén en la misma red Wi-Fi.');
+  else if (!res) log('✗ El hub está apagado. Inícialo con: fredo');
+  else if (res.status === 400) log('✗ El código tiene 10 letras y números. Mira la pantalla de Fredo.');
+  else if (res.status === 408) log('✗ Fredo no apareció. Revisa el código y que los dos estén en la misma red Wi-Fi.');
   else if (res.status === 503) {
     log('✗ Esta computadora no deja que el hub use la red local.');
-    log('  En Mac: Ajustes del Sistema → Privacidad y seguridad → Red local → activá la app de tu terminal. Después reiniciá fredo.');
-  } else log('✗ El hub que está corriendo es de una versión anterior. Reinicialo.');
+    log('  En Mac: Ajustes del Sistema → Privacidad y seguridad → Red local → activa la app de tu terminal. Después reinicia fredo.');
+  } else log('✗ El hub que está corriendo es de una versión anterior. Reinícialo.');
   return !!res?.ok;
 }
 
 export async function unpair(log = console.log): Promise<void> {
   const res = await fetch(`${hubUrl()}/pair`, { method: 'DELETE' }).catch(() => null);
-  log(res?.ok ? '✓ Olvidé a los Fredo emparejados.' : '✗ El hub está apagado. Inicialo con: fredo');
+  log(res?.ok ? '✓ Olvidé a los Fredo emparejados.' : '✗ El hub está apagado. Inícialo con: fredo');
 }
 
 export function hubUrl(): string {
@@ -181,7 +181,7 @@ export async function start(env: Env & { simulator?: boolean; browser?: boolean 
       log(`Sin robot: abro el simulador (${simulator}).`);
       openBrowser(simulator);
     } else {
-      log(`El hub no sirve ${simulator}. Reinicialo con este CLI.`);
+      log(`El hub no sirve ${simulator}. Reinícialo con este CLI.`);
     }
   }
 
@@ -203,6 +203,6 @@ function openBrowser(url: string): void {
   const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
   const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
   const browser = spawn(cmd, args, { stdio: 'ignore', detached: true });
-  browser.on('error', () => console.error(`Abrí el simulador en ${url}`));
+  browser.on('error', () => console.error(`Abre el simulador en ${url}`));
   browser.unref();
 }

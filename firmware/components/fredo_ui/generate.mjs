@@ -9,9 +9,10 @@ import face from '../../../packages/face/spec/face.json' with { type: 'json' };
 import palettes from '../../../packages/face/spec/palettes.json' with { type: 'json' };
 import moves from '../../../packages/face/spec/moves.json' with { type: 'json' };
 import { iconNode } from '../../../packages/ui/src/icons.ts';
-import { moduleIcons } from './data/module-icons.ts';
+import { moduleIcons, wayIcons } from './data/module-icons.ts';
 import { rimCubics } from './data/rim-path.ts';
 import { appAccent } from './data/app-colors.ts';
+import { appArt, otherDiscs, artScale } from './data/app-art.mjs';
 
 const out = process.argv[2];
 const retina = process.argv.includes('--retina');
@@ -153,15 +154,57 @@ for (const [index, icon] of builtins.entries()) {
   lines.push('{'+[str(icon),appAccent(icon,index),'{'+iconMask(icon)+'}']+'},');
 }
 lines.push('};','constexpr struct { const char *name; uint8_t mask[Ui::iconSize * Ui::iconSize]; } viewIcons[] = {');
-for (const icon of [...moduleIcons.filter(icon => !builtins.includes(icon)), 'pencil-line','gauge','zap','volume-x','cloud','calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','monitor','droplet','check','circle','circle-check','trending-up','trending-down','minus']) {
+for (const icon of [...[...moduleIcons, ...wayIcons].filter(icon => !builtins.includes(icon)), 'pencil-line','layout-grid','gauge','zap','volume-x','cloud','calendar','video','utensils','pen-tool','sparkles','skip-back','play','skip-forward','pause','volume-2','monitor','droplet','check','circle','circle-check','trending-up','trending-down','minus','plus','rotate-ccw','chevron-left','chevron-right']) {
   lines.push('{'+str(icon)+',{'+iconMask(icon)+'}},');
 }
-lines.push('};','}');
+lines.push('};');
+// The menu's discs. The drawing's red and green are the masks of the white and of the second tone.
+{
+  const side = retina ? 112 : 80, small = side / 2;
+  const boldFont = root+'node_modules/@expo-google-fonts/space-grotesk/700Bold/SpaceGrotesk_700Bold.ttf';
+  const masks = (body, box, px) => {
+    const n = px * iconSamples;
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+box+' '+box+'" width="'+n+'" height="'+n+'">'+body+'</svg>';
+    const rgba = new Resvg(svg,{background:'black',font:{fontFiles:[boldFont],loadSystemFonts:false}}).render().pixels;
+    return [0,1].map(channel => Array.from({length:px*px}, (_,at) => {
+      const x = at % px * iconSamples, y = Math.floor(at / px) * iconSamples;
+      let sum = 0;
+      for (let j = y; j < y + iconSamples; j++)
+        for (let i = x; i < x + iconSamples; i++) sum += rgba[(j * n + i) * 4 + channel];
+      return Math.round(sum / iconSamples ** 2);
+    }));
+  };
+  const table = appArt.map(([names, top, bottom, second, body], i) => {
+    const layers = body ? masks('<g transform="translate(32 32) scale('+artScale+') translate(-32 -32)">'+body+'</g>',64,side) : [[],[]];
+    const refs = layers.map((mask, layer) => {
+      if (!mask.some(Boolean)) return 'nullptr';
+      lines.push('constexpr uint8_t art'+i+'_'+layer+'[] = {'+mask.join(',')+'};');
+      return 'art'+i+'_'+layer;
+    });
+    return '{'+[str(' '+names+' '),hex(top),hex(bottom),hex(second),...refs]+'}';
+  });
+  lines.push('constexpr float artScale = '+artScale+'f;','constexpr int artSize = '+side+', dayMaskSize = '+small+';',
+    'constexpr struct Art { const char *icons; Color top, bottom, second; const uint8_t *main, *extra; } appArt[] = {'+table.join(',')+'};',
+    'constexpr Color otherDiscs[][2] = {'+otherDiscs.map(pair => '{'+pair.map(hex)+'}')+'};');
+  // The calendar's day, on half the disc's square: the digits, the ink's width of each and the weekdays.
+  const word = (text, size, base) => '<text x="16" y="'+base+'" font-family="Space Grotesk" font-weight="700" font-size="'+size+'" text-anchor="middle" fill="#ff0000">'+text+'</text>';
+  const digits = Array.from({length:10}, (_,i) => masks(word(i,30,24),32,small)[0]);
+  const ink = digits.map(mask => {
+    const columns = mask.map((v,i) => v > 100 ? i % small : -1).filter(x => x >= 0);
+    return [Math.min(...columns), Math.max(...columns) + 1].map(x => (x * 32 / small).toFixed(2)+'f');
+  });
+  lines.push('constexpr uint8_t dayDigits[10]['+small*small+'] = {'+digits.map(mask => '{'+mask+'}')+'};',
+    'constexpr float dayInk[10][2] = {'+ink.map(pair => '{'+pair+'}')+'};',
+    'constexpr uint8_t weekdays[7]['+small*small+'] = {'+['dom','lun','mar','mié','jue','vie','sáb'].map(day => '{'+masks(word(day,13.5,20),32,small)[0]+'}')+'};');
+}
+lines.push('}');
+// What agents write besides letters: dashes, quotes, bullets, the euro, arrows and a little math.
+const marks = '0x2010,0x2013,0x2014,0x2018-0x201a,0x201c-0x201e,0x2022,0x2026,0x2032,0x2033,0x2039,0x203a,0x20ac,0x20bf,0x2122,0x2190-0x2193,0x2212,0x221e,0x2248,0x2260,0x2264,0x2265';
 // 14: only the mailbox badge's count on the small head (digits and '+').
-for (const size of [14,22,34,48,68,86]) {
+for (const size of [14,22,34,48,68,86,108,184]) {
   const weight = size === 14 || size >= 68 ? '700Bold' : '500Medium';
   const font = root+'node_modules/@expo-google-fonts/space-grotesk/'+weight+'/SpaceGrotesk_'+weight+'.ttf';
   execFileSync(root+'node_modules/.bin/lv_font_conv',['--font',font,'--size',String(Math.round((size === 34 ? 27 : size) * displaySize / face.canvas.targetSize)),'--bpp',retina ? '8' : '4','--no-compress',
-    '--format','lvgl','--lv-include','lvgl.h','-r',size===86?'0x30-0x3a':size===14?'0x2b,0x30-0x39':size===68?'0x20-0x7e,0xb0':'0x20-0x7e,0xa1-0xff,0x2026','-o',out+'/fredo'+size+'.c']);
+    '--format','lvgl','--lv-include','lvgl.h','-r',size===184?'0x2d,0x30-0x39':size>=86?'0x30-0x3a':size===14?'0x2b,0x30-0x39':size===68?'0x20-0x7e,0xb0':'0x20-0x7e,0xa1-0x17f,'+marks,'-o',out+'/fredo'+size+'.c']);
 }
 writeFileSync(out+'/assets.hpp',lines.join('\n'));

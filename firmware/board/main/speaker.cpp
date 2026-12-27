@@ -23,7 +23,7 @@ constexpr size_t mostPacket = 1500;
 constexpr int packetSamples = fredo::Voice::rate * 60 / 1000;
 static MessageBufferHandle_t packets;
 static std::atomic<uint8_t> current; // 0: silenced, or nothing to say
-static std::atomic<bool> arriving;
+static std::atomic<bool> arriving, waiting; // the second: they paused him
 static uint8_t incoming; // only the network's task
 
 class Codec {
@@ -81,6 +81,10 @@ static void read(Codec &codec) {
     for (int i = 0; arriving && current && i < 40 && xStreamBufferBytesAvailable(packets) < 1600; ++i) vTaskDelay(pdMS_TO_TICKS(10));
     int said = 0, gaps = 0;
     for (bool waited = false;;) {
+        for (int ms = 0; waiting && current; ms += 20) { // the amplifier rests in a long pause
+            if (ms == idleMs) codec.close();
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
         const bool more = arriving; // before looking: its last packet may come in between
         const size_t bytes = xMessageBufferReceive(packets, data, sizeof data, pdMS_TO_TICKS(more ? 80 : 0));
         if (!bytes) {
@@ -142,8 +146,9 @@ static void speak(void *) {
 
 void startSpeaker() {
     requests = xQueueCreate(1, sizeof(fredo::Sound));
-    // All of the longest answer, about 45 s.
-    packets = xMessageBufferCreateWithCaps(256 * 1024, MALLOC_CAP_SPIRAM);
+    // All of the longest answer, about five minutes: it comes much faster than he says it, and
+    // waits here while he is paused.
+    packets = xMessageBufferCreateWithCaps(1280 * 1024, MALLOC_CAP_SPIRAM);
     assert(requests && packets);
     // Above the painter on the same core: a late piece would click. Opus wants a deep stack.
     const auto made = xTaskCreatePinnedToCoreWithCaps(speak, "speaker", 32 * 1024, nullptr,
@@ -159,6 +164,7 @@ void say(fredo::Sound sound) {
 
 void aloud::begin() {
     if (!++incoming) ++incoming;
+    waiting = false;
     current = incoming;
     arriving = true;
 }
@@ -175,4 +181,6 @@ void aloud::end() {
     if (task) xTaskNotifyGive(task);
 }
 void aloud::hush() { current = 0; }
+void aloud::pause(bool on) { waiting = on; }
+bool aloud::paused() { return waiting && current; }
 bool aloud::on() { return current != 0; }

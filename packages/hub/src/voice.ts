@@ -1,20 +1,19 @@
 // EXPERIMENTAL. Fredo's own voice, for the answers to what someone asks him by talking and for
-// the call to their phone. It is made on this computer: what he says goes nowhere else. The Mac
-// app carries the program (packages/desktop/voice); the voices come down once, when the person
-// asks for them. It is off until then.
+// the call to their phone. It is made on this computer: what he says goes nowhere else. It comes
+// down once (local.ts), when the person asks for it. It is off until then.
 
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
+import { TALK_PACKET_MS } from '@fredo/protocol';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { aloud } from './aloud.ts';
+import { ARGS, environment, LocalModel, type Files } from './local.ts';
 import { keyCheck } from './person.ts';
-import { FILES, VOICES, VOICES_URL } from './voices.ts';
+import { SPEAKER, VOICE_MODEL, VOICE_REQUIREMENTS, VOICE_URL, VOICES } from './voice-files.ts';
 
 const run = promisify(execFile);
 /** What the program gives: 16-bit mono. */
@@ -23,27 +22,28 @@ const RATE = 44_100;
 const IDLE_MS = 2 * 60_000;
 /** Between two sentences. */
 const PAUSE = Buffer.alloc(2 * Math.round(RATE * 0.2));
-/** What he reads aloud of a long answer; the rest is on the screen. */
-const MOST = 500;
+/** What he reads aloud: all that fits on the screen (2000 letters), with its symbols in words. The board keeps up to five minutes of it. */
+const MOST = 2600;
 
-const Settings = z.object({ on: z.boolean().default(false), voice: z.enum(VOICES).default('F1') });
+const Settings = z.object({ on: z.boolean().default(false), voice: z.enum(VOICES).default('rodrigo') });
 type Settings = z.output<typeof Settings>;
 export interface Speech { text: string; lang: string }
 
 const REST: Record<string, string> = {
-  es: 'Te dejé el resto en la pantalla.', en: 'The rest is on the screen.', pt: 'Deixei o resto na tela.',
+  es: 'Es muy largo: te lo leo hasta aquí.', en: 'It is very long: I will stop reading here.', pt: 'É muito longo: leio até aqui.',
 };
 const split = (text: string) => text.split(/(?<=[.!?…])\s+|\n+/).map(s => s.trim()).filter(Boolean);
 
-/** An answer as someone would say it, in pieces to make one at a time: no code, links or tables. */
+/** An answer as someone would say it, in pieces to make one at a time: no code, links or tables,
+ *  and with its symbols in words (aloud.ts). */
 export function sentences({ text, lang }: Speech): string[] {
-  const plain = text
+  const plain = aloud(text
     .replace(/```[\s\S]*?(```|$)/g, '\n')
     .replace(/^\s*\|.*$/gm, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\bhttps?:\/\/\S+/g, '')
     .replace(/^\s*(?:#{1,6}|[-*•]|>)\s+/gm, '')
-    .replace(/\*\*|__|`/g, '');
+    .replace(/\*\*|__|`/g, ''), lang);
   const said: string[] = [];
   let length = 0, more = false;
   for (const sentence of split(plain)) {
@@ -64,47 +64,65 @@ export function sentences({ text, lang }: Speech): string[] {
 export interface VoiceOptions {
   /** Where the person's choice is kept (JSON). Default: memory only. */
   file?: string;
-  /** Where the voices are. */
+  /** Where the model goes. */
   dir: string;
-  /** The folder with the program. Default: the Mac app's. */
+  /** The folder with `fredo-pack`. Default: the Mac app's. */
   program?: string | undefined;
   /** For tests. */
-  files?: typeof FILES;
+  files?: Files;
   url?: string;
+  supported?: boolean;
+  runtime?: (dir: string, signal: AbortSignal) => Promise<void>;
   changed?: () => void;
+}
+
+/**
+ * His voice, a little at a time: four times as fast as he says it. Made all at once, hundreds
+ * of small packets filled what the board has to receive, and with one lost it went deaf.
+ */
+export function paced(send: (packet: Uint8Array) => void, signal: AbortSignal, each = 4, everyMs = TALK_PACKET_MS) {
+  const queue: Uint8Array[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined, empty: (() => void) | undefined;
+  const next = () => {
+    timer = undefined;
+    if (signal.aborted) queue.length = 0;
+    for (const packet of queue.splice(0, each)) send(packet);
+    if (queue.length) timer = setTimeout(next, everyMs);
+    else empty?.();
+  };
+  return {
+    push: (packet: Uint8Array): void => { queue.push(packet); timer ??= setTimeout(next, queue.length > 1 ? everyMs : 0); },
+    /** All of it went out, or nobody listens any more. */
+    done: (): Promise<void> => new Promise(resolve => { if (timer) empty = resolve; else resolve(); }),
+  };
 }
 
 export class Voice {
   private readonly opts: VoiceOptions;
-  private readonly files: typeof FILES;
+  private readonly model: LocalModel;
   private settings: Settings = Settings.parse({});
   private child: ChildProcessWithoutNullStreams | undefined;
   private idle: ReturnType<typeof setTimeout> | undefined;
   /** One sentence at a time. */
   private turn: Promise<unknown> = Promise.resolve();
-  private getting: { stop: AbortController; bytes: number } | undefined;
-  private failed = false;
 
   constructor(opts: VoiceOptions) {
     this.opts = opts;
-    this.files = opts.files ?? FILES;
+    this.model = new LocalModel({ name: 'voice', files: VOICE_MODEL, url: VOICE_URL, requirements: VOICE_REQUIREMENTS, check: SPEAKER, ...opts });
     try {
-      this.settings = Settings.parse(JSON.parse(readFileSync(opts.file ?? '', 'utf8')));
+      this.settings = Settings.extend({ voice: Settings.shape.voice.catch('rodrigo') }) // it had others before
+        .parse(JSON.parse(readFileSync(opts.file ?? '', 'utf8')));
     } catch { /* not chosen yet */ }
   }
 
   private get program(): string | undefined {
     const dir = this.opts.program ?? process.env.FREDO_VOICE;
-    return dir && existsSync(join(dir, 'main.mjs')) ? dir : undefined;
-  }
-  private has([path, bytes]: (typeof FILES)[number]): boolean {
-    return statSync(join(this.opts.dir, path), { throwIfNoEntry: false })?.size === bytes;
+    return dir && existsSync(join(dir, 'fredo-pack')) ? dir : undefined;
   }
 
   look() {
-    const total = this.files.reduce((sum, [, bytes]) => sum + bytes, 0);
-    const state = !this.program ? 'unavailable' : this.getting ? 'downloading' : this.files.every(f => this.has(f)) ? 'ready' : 'missing';
-    return { ...this.settings, voices: VOICES, state, bytes: this.getting?.bytes ?? 0, total, failed: this.failed } as const;
+    const { shared: _, ...model } = this.model.look();
+    return { ...this.settings, voices: VOICES, ...model, ...(!this.program && { state: 'unavailable' as const }) };
   }
   /** He can speak, whether or not the person wants it for the answers. */
   get ready(): boolean {
@@ -123,44 +141,25 @@ export class Voice {
     this.opts.changed?.();
   }
 
-  /** Gets the voices. One that stops halfway goes on with the files that are missing. */
-  async download(): Promise<void> {
-    if (this.getting || this.look().state !== 'missing') return;
-    const getting = this.getting = { stop: new AbortController(), bytes: 0 };
-    this.failed = false;
-    try {
-      for (const file of this.files) {
-        const [path, bytes, sha256] = file, to = join(this.opts.dir, path);
-        if (this.has(file)) { getting.bytes += bytes; continue; }
-        await mkdir(dirname(to), { recursive: true });
-        const res = await fetch((this.opts.url ?? VOICES_URL) + path.replace('/', '-'), { signal: getting.stop.signal });
-        if (!res.ok || !res.body) throw new Error(`${path}: ${res.status}`);
-        const hash = createHash('sha256');
-        await pipeline(Readable.fromWeb(res.body as import('node:stream/web').ReadableStream), async function* (source) {
-          for await (const piece of source as AsyncIterable<Buffer>) {
-            hash.update(piece);
-            getting.bytes += piece.length;
-            yield piece;
-          }
-        }, createWriteStream(`${to}.part`));
-        if (hash.digest('hex') !== sha256) throw new Error(`${path}: not the file we know`);
-        await rename(`${to}.part`, to);
-      }
-    } catch (err) {
-      await Promise.all(this.files.map(([path]) => rm(join(this.opts.dir, `${path}.part`), { force: true })));
-      if (!getting.stop.signal.aborted) {
-        this.failed = true;
-        console.error(`voices: ${(err as Error).message}`);
-      }
-    } finally {
-      this.getting = undefined;
-    }
-    this.opts.changed?.();
+  download(): Promise<void> {
+    return this.look().state === 'missing' ? this.model.download() : Promise.resolve();
+  }
+
+  /** The model takes seconds to load: while they talk, before there is anything to say. */
+  warm(): void {
+    if (!this.on) return;
+    this.start();
+    this.rest();
+  }
+  private rest(): void {
+    clearTimeout(this.idle);
+    this.idle = setTimeout(() => this.child?.kill(), IDLE_MS);
+    this.idle.unref();
   }
 
   private start(): ChildProcessWithoutNullStreams {
     if (this.child) return this.child;
-    const child = this.child = spawn(process.execPath, [join(this.program!, 'main.mjs'), this.opts.dir]);
+    const child = this.child = spawn(join(this.opts.dir, 'venv/bin/python'), [...ARGS, SPEAKER, join(this.opts.dir, 'model')], { cwd: this.opts.dir, env: environment() });
     child.stderr.pipe(process.stderr, { end: false });
     child.stdin.on('error', () => {});
     const over = () => { if (this.child === child) this.child = undefined; };
@@ -180,8 +179,7 @@ export class Voice {
         clearTimeout(slow);
         child.stdout.off('data', take);
         child.off('close', gone).off('error', gone);
-        this.idle = setTimeout(() => this.child?.kill(), IDLE_MS);
-        this.idle.unref();
+        this.rest();
         end();
       };
       const gone = () => done(() => reject(new Error('the voice program ended')));
@@ -256,7 +254,7 @@ export class Voice {
       return c.json(this.look(), 202);
     });
     app.post('/voice/stop', c => {
-      this.getting?.stop.abort();
+      this.model.stop();
       return c.json({ ok: true });
     });
     return app;
@@ -264,7 +262,7 @@ export class Voice {
 
   close(): void {
     clearTimeout(this.idle);
-    this.getting?.stop.abort();
+    this.model.stop();
     this.child?.kill();
   }
 }

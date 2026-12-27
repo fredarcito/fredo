@@ -206,12 +206,21 @@ static void IRAM_ATTR paint() {
 
 static TaskHandle_t helper;
 static SemaphoreHandle_t helped;
+static void (*job)(void *); // what the other core does, if not the strips of a frame
+static void *jobWith;
 static void help(void *) {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        paint();
+        job ? job(jobWith) : paint();
         xSemaphoreGive(helped);
     }
+}
+static void both(void (*work)(void *), void *with) {
+    job = work, jobWith = with;
+    xTaskNotifyGive(helper);
+    work(with);
+    xSemaphoreTake(helped, portMAX_DELAY);
+    job = nullptr;
 }
 
 // --- Frames, one per scan.
@@ -322,6 +331,7 @@ Stats stats() {
 lv_display_t *start(Ui &shared) {
     ui = &shared;
     ui->dimsPanel = true;
+    ui->both = both;
     const bsp_display_config_t bus = {.max_transfer_sz = bufferBytes};
     ESP_ERROR_CHECK(bsp_display_new(&bus, &panel, &io));
     empty = xQueueCreate(buffers, sizeof(Ui::Pixel *));

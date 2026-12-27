@@ -13,9 +13,11 @@
 #include "freertos/message_buffer.h"
 #include "lwip/sockets.h"
 #include "mdns.h"
+#include "network.hpp"
 #include "nvs.h"
 #include "recorder.hpp"
 #include "speaker.hpp"
+#include "update.hpp"
 #include <algorithm>
 #include <cstring>
 #include <deque>
@@ -137,6 +139,7 @@ static void event(void *, esp_event_base_t, int32_t type, void *data) {
     case WEBSOCKET_EVENT_CLOSED:
     case WEBSOCKET_EVENT_FINISH: {
         aloud::end();
+        update::drop();
         std::lock_guard guard(lock);
         link_ = Link::Closed;
         break;
@@ -172,6 +175,11 @@ static void event(void *, esp_event_base_t, int32_t type, void *data) {
         }
         if (!message.rfind(R"({"type":"backup")", 0)) {
             recorder::carry(std::move(message));
+            message.clear();
+            return;
+        }
+        if (!message.rfind(R"({"type":"update")", 0) && message.find(R"("data":")") != std::string::npos) {
+            update::piece(message);
             message.clear();
             return;
         }
@@ -250,7 +258,7 @@ static bool session(const Address &at, const std::string &pairing, const away::P
         reply.clear();
         outgoing.clear();
         xMessageBufferReset(speech);
-        if (!pairs) outgoing.push_back(R"({"type":"hello","protocol":1,"robot":{"kind":"device","name":"Fredo"}})");
+        if (!pairs) outgoing.push_back(R"({"type":"hello","protocol":1,"robot":{"kind":"device","name":"Fredo",)" + update::build() + "}}");
     }
     bool opened = false;
     if (esp_websocket_client_start(client) == ESP_OK) {
@@ -308,7 +316,7 @@ static bool session(const Address &at, const std::string &pairing, const away::P
 
 static void run(void *) {
     int wait = 2000;
-    bool alone = false;
+    bool alone = false, asked = false;
     int misses = 0;
     for (bool stale = true;;) {
         std::string pairing;
@@ -330,7 +338,10 @@ static void run(void *) {
         }
         const bool before = paired;
         bool opened = false;
+        if (!asked) checkNetwork(); // whether the router ever answers
+        asked = true;
         const auto hubs = find();
+        if (hubs.empty()) checkNetwork();
         if (hubs.empty() && !alone) ESP_LOGI(TAG, "no computer in sight");
         alone = hubs.empty();
         for (const auto &at : hubs) {

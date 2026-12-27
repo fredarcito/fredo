@@ -20,7 +20,7 @@ S num(double v) {
 }
 // A center with n0, n1…
 struct Card {
-    S children, nodes;
+    S children, nodes, props;
     int count = 0;
     void add(const char *type, const S &props) {
         const S key = "\"n" + std::to_string(count++) + "\"";
@@ -29,7 +29,7 @@ struct Card {
     }
     void text(const char *type, const S &s) { add(type, "\"text\":" + quote(s)); }
     S build() const {
-        return R"({"root":"root","elements":{"root":{"type":"center","props":{},"children":[)" + children + "]}" + nodes + "}}";
+        return R"({"root":"root","elements":{"root":{"type":"center","props":{)" + props + R"(},"children":[)" + children + "]}" + nodes + "}}";
     }
 };
 // For an address: only what a city's name may have goes as it is.
@@ -61,15 +61,22 @@ S price(const S &pair, Get get, std::time_t now) {
     S line;
     for (const double p : points) line += (line.empty() ? "" : ",") + num(p);
     Card card;
-    card.text("label", coin + " · 24 horas");
-    card.add("number", "\"value\":" + num(last) + ",\"decimals\":" + (last >= 1000 ? "0" : last >= 1 ? "2" : "4") +
-                           (money == "USD" ? S(R"(,"prefix":"$")") : ",\"unit\":" + quote(money)));
+    card.props = R"("align":"center")";
+    card.text("label", (coin == "BTC" ? S("Bitcoin") : coin) + " · 24 horas");
+    // "49.413", or "0,1234".
+    char price[40];
+    std::snprintf(price, sizeof price, "%.*f", last >= 1000 ? 0 : last >= 1 ? 2 : 4, last);
+    S shown = price;
+    const auto dot = shown.find('.');
+    if (dot != S::npos) shown[dot] = ',';
+    for (int i = int(dot == S::npos ? shown.size() : dot) - 3; i > 0; i -= 3) shown.insert(size_t(i), ".");
+    card.add("title", "\"size\":\"lg\",\"text\":" + quote(money == "USD" ? "$" + shown : shown + " " + money));
     card.add("delta", "\"value\":" + num((last / points.front() - 1) * 100));
-    card.add("sparkline", "\"points\":[" + line + "]");
+    card.add("sparkline", "\"points\":[" + line + "],\"fill\":true");
     char at[8] = "";
     std::tm local{};
     if (now > 1700000000 && localtime_r(&now, &local)) std::strftime(at, sizeof at, "%H:%M", &local);
-    card.text("text", *at ? S("Coinbase · ") + at : S("Coinbase"));
+    card.text("label", *at ? at : "Coinbase"); // showAge() writes here
     return card.build();
 }
 
@@ -139,7 +146,8 @@ S weather(const J &source, Get get) {
     const S time = str(current, "time");
     Card card;
     card.text("title", place.name);
-    card.add("number", "\"value\":" + num(number(current, "temperature_2m")) + R"(,"unit":"°C","sky":")" + scene + "\"");
+    card.add("number", "\"value\":" + num(number(current, "temperature_2m")) + R"(,"unit":"°C","sky":")" + scene + "\"" +
+                          (range ? ",\"range\":\"" + num(std::round(low) + 0.) + "° a " + num(std::round(high) + 0.) + "°\"" : S()));
     card.add("tag", "\"text\":" + quote(skies[index]) + R"(,"tone":"info")");
     card.text("text", range ? "Máx. " + num(std::round(high)) + "° · Mín. " + num(std::round(low)) + "° · " + humidity : "Humedad " + humidity);
     card.text("text", time.size() >= 16 ? "Open-Meteo · " + time.substr(11, 5) : S("Open-Meteo"));

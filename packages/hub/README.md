@@ -23,10 +23,12 @@ message, at home. A Mac that is plugged in stays awake meanwhile. The choice is 
 ### Fredo's voice
 
 `src/voice.ts` reads the answer aloud on the board the person talked to, and speaks in the
-call to their phone. It runs Supertonic 3 on this computer (`packages/desktop/voice`, carried
-by the Mac app; Apple silicon), as a separate program that closes after two minutes. The
-voices (203 MB, `src/voices.ts`) go to `~/.fredo/voices` when the person asks for them in the
-app, and the choice to `~/.fredo/voice.json`. The board gets Opus packets between two `voice`
+call to their phone. It runs ZONOS3-Mini on this computer (Apple silicon), as a separate
+program that loads while the person talks, takes some 2 GB, and closes after two minutes. The
+model and its Python (1.6 GB, `src/voice-files.ts`) go to `~/.fredo/voice` when the person asks
+for them in the app, and the choice to `~/.fredo/voice.json`. What he says is not what he shows:
+`src/aloud.ts` puts symbols, prices, versions and English words as they sound, and
+`zyphra-textnorm` the numbers. The board gets Opus packets between two `voice`
 messages; `{"type":"talk","state":"hush"}` silences him. After ten seconds without an answer
 he asks for a moment, once. Off, or without the voices, he only writes, and the call uses the Mac's voice.
 
@@ -52,7 +54,7 @@ and when it changes, and choose with `{"type":"assistant","id":…}` (EXPERIMENT
 
 With the local hub and native simulators running, try
 `npm run demo:components -- --question "Mostrame mis PRs abiertos en GitHub"`.
-This uses who the person chose and broadcasts the resulting view via Fredo MCP to all connected robots. Private data requires an agent with access to the source. Codex (`src/codex.ts`) goes with the person's own settings, connectors and ChatGPT apps, but only to read: its sandbox is read-only and whatever it asks leave for is declined. Hermes gets nothing but the web. All three keep their conversation for two hours, also after the hub restarts. Codex is looked for in the PATH and then inside the ChatGPT app.
+This uses who the person chose and broadcasts the resulting view via Fredo MCP to all connected robots. Private data requires an agent with access to the source. Codex (`src/codex.ts`) goes with the person's own settings, permissions, connectors and ChatGPT apps; what it asks leave for, and any change an app would make, goes to the mailbox as a question, whole. Hermes goes with the tools the person gave it, and does not run by itself what it finds dangerous. Only the conversation that answers while a task is under way is limited to reading. All three keep their conversation for a day, also after the hub restarts. Codex is looked for in the PATH and then inside the ChatGPT app.
 
 The assistant requests localized text, a catalog view or a collection. Claude Code uses structured output. Lists support up to 24 rows within the 8192-byte view budget. Drag or use the wheel to scroll, tap a row for details and tap again to return. The desktop keeps a plain answer as a fallback if the layout does not fit.
 

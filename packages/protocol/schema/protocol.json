@@ -789,6 +789,76 @@
                 "elements"
               ],
               "additionalProperties": false
+            },
+            "map": {
+              "type": "object",
+              "properties": {
+                "image": {
+                  "type": "string",
+                  "maxLength": 200000,
+                  "description": "A square JPEG of 466 pixels, in base64."
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "subtitle": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "steps": {
+                  "type": "object",
+                  "properties": {
+                    "root": {
+                      "type": "string",
+                      "description": "Key of the root element."
+                    },
+                    "elements": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          },
+                          "props": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          },
+                          "children": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Flat map of elements by key."
+                    }
+                  },
+                  "required": [
+                    "root",
+                    "elements"
+                  ],
+                  "additionalProperties": false,
+                  "description": "A Fredo view (see the fredo://catalog resource or fredo_view's description)."
+                }
+              },
+              "required": [
+                "image",
+                "title"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -852,6 +922,76 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 9007199254740991
+            },
+            "tasks": {
+              "maxItems": 8,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "who": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "where": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "doing": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "asked": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "last": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "own": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "done": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "said": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "quiet": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "id",
+                  "who",
+                  "ms",
+                  "quiet"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -860,7 +1000,7 @@
             "state"
           ],
           "additionalProperties": false,
-          "description": "EXPERIMENTAL. The combined status of every agent, sent on connect and whenever it changes. While one thinks: `who`, `where` and what it is `doing`, `ms` since it began, `quiet` since its last news and how many `more` think. Not a screen message."
+          "description": "EXPERIMENTAL. The combined status of every agent, sent on connect and whenever it changes. While one thinks: `who`, `where` and what it is `doing`, `ms` since it began, `quiet` since its last news and how many `more` think. `tasks`: each of them, the oldest first, with its `title`, the `model` that they chose for it, what it was `asked` (only what they said to Fredo, `own`) and what it did just before; one that is `done` stays, `quiet` since then, with what it `said`, until they take it away. Not a screen message."
         },
         {
           "type": "object",
@@ -1187,6 +1327,60 @@
                   "type": "null"
                 }
               ]
+            },
+            "models": {
+              "maxItems": 60,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "who": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "current": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "effort": {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high",
+                      "xhigh",
+                      "max"
+                    ]
+                  },
+                  "efforts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "who",
+                  "name"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -1196,7 +1390,7 @@
             "selected"
           ],
           "additionalProperties": false,
-          "description": "EXPERIMENTAL. Who can answer what the person says, by the name they gave each one and the name of its model (if known yet), and who does now. Sent on connect and whenever it changes. Not a screen message."
+          "description": "EXPERIMENTAL. Who can answer what the person says, by the name they gave each one and the name of its model (if known yet), and who does now. `models`: every one that a new task can go to, with whose it is; `current`, the one that answers now; `effort`, how much it thinks if they do not say, when it is known; `efforts`, the ones it takes, if not all. Sent on connect and whenever it changes. Not a screen message."
         },
         {
           "type": "object",
@@ -1400,6 +1594,65 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "update"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            },
+            "bytes": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "from": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "data": {
+              "type": "string",
+              "maxLength": 65536
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false,
+          "description": "EXPERIMENTAL. A new version of the board's own program. With `bytes`: the person wants it, and this is what it measures. With `from` and `data`: the piece the board asked for, in base64. Not a screen message."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "clock"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Message id. For ask and cancel, the ask id."
+            },
+            "zone": {
+              "type": "string",
+              "maxLength": 60
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "zone"
+          ],
+          "additionalProperties": false,
+          "description": "EXPERIMENTAL. The time zone of this computer in POSIX form (\"<-05>5\"), for the clock of a board. Sent as it connects. Not a screen message."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "voice"
             },
             "id": {
@@ -1449,6 +1702,14 @@
             },
             "name": {
               "type": "string"
+            },
+            "version": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "build": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
             }
           },
           "required": [

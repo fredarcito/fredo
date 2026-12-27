@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { answersFor, questionAsks } from '../src/question.ts';
 
 const call = (questions: unknown[]) => ({
-  hook_event_name: 'PreToolUse', session_id: 's', tool_name: 'AskUserQuestion', tool_input: { questions },
+  hook_event_name: 'PermissionRequest', session_id: 's', tool_name: 'AskUserQuestion', tool_input: { questions },
 });
 const where = { question: '¿Dónde están los comentarios?', header: 'Fuente',
   options: [{ label: 'GitHub', description: 'Un PR' }, { label: 'Linear' }], multiSelect: false };
@@ -27,8 +27,8 @@ describe('AskUserQuestion on Fredo', () => {
     const input = call([where]);
     expect(answersFor(input, [{ id: 'a', approved: true, choice: 'Linear' }])).toEqual({
       hookSpecificOutput: {
-        hookEventName: 'PreToolUse', permissionDecision: 'allow',
-        updatedInput: { questions: [where], answers: { '¿Dónde están los comentarios?': 'Linear' } },
+        hookEventName: 'PermissionRequest',
+        decision: { behavior: 'allow', updatedInput: { questions: [where], answers: { '¿Dónde están los comentarios?': 'Linear' } } },
       },
     });
     expect(answersFor(input, [{ id: 'a', approved: null, reason: 'cancelled' }])).toBeNull();

@@ -69,7 +69,8 @@ export async function forecast(place: Place, lang: string, labels: string[] = []
   const scene = code <= 1 ? (data.current.is_day === 0 ? 'moon' : 'sun') : (index === 5 || index === 7) ? 'rain' : 'cloud';
   return [
     { type: 'title', props: { text: place.name } },
-    { type: 'number', props: { value, unit: '°C', sky: scene } },
+    { type: 'number', props: { value, unit: '°C', sky: scene,
+      ...(Number.isFinite(high) && Number.isFinite(low) && { range: `${Math.round(low)}° ${en ? 'to' : 'a'} ${Math.round(high)}°` }) } },
     { type: 'tag', props: { text: sky, tone: 'info' } },
     { type: 'text', props: { text: Number.isFinite(high) && Number.isFinite(low)
       ? (en ? 'High ' : 'Máx. ') + Math.round(high) + (en ? '° · Low ' : '° · Mín. ') + Math.round(low) + '° · ' + humidity + ' %'

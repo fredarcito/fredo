@@ -43,6 +43,11 @@ AppKit handles the transparent panel and sends pointer input to the shared UI.
 Only the floating window allocates the extra coverage plane. Run
 `npm run native -- --test-pet` for the headless interaction and layout checks.
 
+Performance: the tests also run the longest texts and the fullest lists (`testHeavy` in
+`native/main.cpp`) and fail if one makes a frame wait. `FREDO_TIMES=1` prints each time; a
+new screen or message goes there too. The board is some 50 times slower than an Apple silicon
+Mac: over 0.5 ms here may show there. On its log, `slow:` says what held the drawing back.
+
 ### Ask the desktop pet
 
 Start the local hub with `npm run hub`. In the floating pet, right-click and
@@ -170,7 +175,8 @@ boards. If the Mac does not see the board, connect it while holding BOOT.
 Measured on 23 December 2026 with `--bench`, which walks through the menu, the apps
 and every expression by itself: all run at 59 frames/s, the panel's own rate, with one
 late frame in the whole walk. Each takes 7 to 14 ms to paint, of the 17 there are.
-The menu and the apps ran at 22 to 40 before. At rest, while nothing moves, the UI
+The menu and the apps ran at 22 to 40 before. The menu's icons are painted once and then
+copied (`Raster::sprite`): painted on every frame, scrolling fell to 31 (26 December 2026). At rest, while nothing moves, the UI
 asks for 30 on purpose. 70 KB of internal RAM and 5.7 MB of PSRAM stay free with the
 Wi-Fi on and the hub connected; 55 KB once Fredo has made a sound and opened an app.
 
@@ -183,7 +189,7 @@ Wi-Fi on and the hub connected; 55 KB once Fredo has made a sound and opened an 
   rest of the time, and the log only says how long and how loud it was. Until the answer
   comes a light goes round the rim, with what he heard or what the agent does, the time
   after 10 s and, after 30, a tap to cancel (`Robot::drawWorking`). If the person wants, he
-  reads the answer aloud (`aloud` in `speaker.cpp`); a touch or either button silences him.
+  reads the answer aloud (`aloud` in `speaker.cpp`); a button on the screen pauses him and goes on, and either button of the board, or leaving the answer, silences him. The whole answer comes much faster than he says it and waits in PSRAM.
 - **The small one (BOOT), like a phone's.** A press turns the screen off at once, and another one
   turns it back on; while he speaks, it only silences him. Held for two seconds, he falls asleep, the
   screen goes off and the chip goes into deep sleep; pressing it again starts him from
@@ -334,7 +340,7 @@ tones (`palettes.json`) and eyes-only mode. Emotions with their own color keep i
 `78/esp-wifi-connect` (the component XiaoZhi uses). Settings > Connection > Wi-Fi shows a QR
 code for Fredo's own network, closed with a new WPA2 key each time; its page, at
 192.168.4.1, asks for the home network. It opens by itself the first time only.
-`run.sh` takes the time zone from the computer that builds.
+The board gets the time zone from the computer it is paired with, and `run.sh` signs its program with the key in `~/.fredo-keys` (it makes one if there is none): a board only takes updates signed with the same key.
 
 `main/hub.cpp` links the board to the hub, with the same messages as the other
 hosts. Start `fredo` on the computer, open Settings > Connection > Computer on

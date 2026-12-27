@@ -29,7 +29,7 @@ type Told = Omit<Extract<RobotCommand, { type: 'recording' }>, 'id'>;
 const PART = 'audio.part', RAW = 'audio.packets', AUDIO = 'audio.ogg', TEXT = 'transcript.txt', BATTERY = 'battery.txt',
   SUMMARY = 'summary.txt', DATA = 'summary.json';
 const SUMMING = 'Resumiendo…';
-const UNSURE = 'La transcripción sigue guardada. Revisá quién te contesta y probá de nuevo.';
+const UNSURE = 'La transcripción sigue guardada. Revisa quién te contesta y prueba de nuevo.';
 /** A board asks again for the language's model, or for a Mac that can: not more often than this. */
 const AGAIN_MS = 10 * 60_000;
 /** What a card shows of a summary; all of it is in its file. */
@@ -227,7 +227,7 @@ export class Meetings {
     })();
     this.making.set(folder, made);
     return made.catch(err => {
-      this.why.set(folder, err instanceof HasTools ? 'Hermes no puede hacerlo sin sus herramientas. Elegí a Claude Code o a Codex y probá de nuevo.' : UNSURE);
+      this.why.set(folder, err instanceof HasTools ? 'Hermes no puede hacerlo sin sus herramientas. Elige a Claude Code o a Codex y prueba de nuevo.' : UNSURE);
       throw err;
     }).finally(() => this.making.delete(folder));
   }
@@ -308,7 +308,7 @@ export class Meetings {
   }
 
   private async sum(id: string, folder: string): Promise<void> {
-    this.inbox.addCard({ source: 'Fredo', title: SUMMING, subtitle: 'Tarda un momento. Te aviso acá.' }, { id });
+    this.inbox.addCard({ source: 'Fredo', title: SUMMING, subtitle: 'Tarda un momento. Te aviso aquí.' }, { id });
     try {
       const made = await this.make(folder), text = asText(made);
       if (this.closed) return;

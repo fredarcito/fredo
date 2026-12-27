@@ -194,7 +194,7 @@ describe('while the answer is on its way', () => {
     expect(seen.at(-1)).toEqual({ heard: 'pregunta 2' });
     answers[1]!('Estoy compilando.');
     await other;
-    expect(seen.at(-1)).toEqual({ heard: 'pregunta 1', doing: 'Compilando', where: 'fredo' });
+    expect(seen.at(-1)).toEqual({ heard: 'pregunta 1', doing: 'Compilando', where: 'fredo', ms: expect.any(Number) });
     answers[0]!('Listo.');
     await task;
     expect(seen.at(-1)).toBeNull();
@@ -292,4 +292,29 @@ it('tells the agent that a question was spoken, and leaves out the button to wri
   const written = JSON.stringify(await app.answer('hola'));
   expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ agent: 'claude' }), 'hola', expect.anything());
   expect(written).toContain('Responder');
+});
+
+it('tells each thing they ask as a task, stops only one, and does not cover another answer', async () => {
+  const tasks: unknown[] = [], later: string[] = [], shown: string[] = [], answers: ((card: string) => void)[] = [], about: unknown[] = [];
+  const talk = new Talk({
+    name: 't', listen: () => ({ hear() {}, text: async () => 'algo', cancel() {} }), status: () => {},
+    answer: (_, along) => { along.who!('Claude'); along.step!('Editando', 'fredo'); about.push(along.about); return new Promise(resolve => answers.push(body => resolve(notice('Claude', body)))); },
+    show: card => shown.push(JSON.stringify(card)), later: (_, asked) => later.push(asked), task: (id, now) => tasks.push([id, now]),
+  });
+  const say = async (task?: string) => { talk.hear(new Uint8Array(1)); const over = talk.end(task); const n = answers.length; await vi.waitFor(() => expect(answers.length).toBeGreaterThan(n)); return over; };
+  void say(); await vi.waitFor(() => expect(answers).toHaveLength(1));
+  void say(); await vi.waitFor(() => expect(answers).toHaveLength(2));
+  expect(tasks).toEqual([['t:1', { who: 'Claude', asked: 'algo' }], ['t:1', { doing: 'Editando', where: 'fredo' }], ['t:2', { who: 'Claude', asked: 'algo' }], ['t:2', { doing: 'Editando', where: 'fredo' }]]);
+  talk.stop('t:1');
+  await vi.waitFor(() => expect(tasks.at(-1)).toEqual(['t:1', null]));
+  expect(talk.busy).toBe(true);
+  talk.hear(new Uint8Array(1));
+  answers[1]!('listo');
+  await vi.waitFor(() => expect(later).toEqual(['algo']));
+  expect(shown).toEqual([]);
+  void talk.end('codex:x');
+  await vi.waitFor(() => expect(about.at(-1)).toBe('codex:x'));
+  expect(tasks.at(-1)).toEqual(['t:2', null]);
+  answers[2]!('bien');
+  await vi.waitFor(() => expect(shown).toHaveLength(1));
 });

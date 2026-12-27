@@ -56,8 +56,9 @@ export async function agents(root: string, args: string[], actions = defaults, n
   } else if (verb === 'repair') {
     for (const agent of HOOKED) {
       const ours = hookCommands(await readSettings(actions.files[agent])).filter(c => /[\\/]fredo-hub(\.exe)?" /.test(c));
-      // Only what an app connected: hooks of a terminal's Fredo are not ours to move.
-      if (ours.length && !ours.every(c => c.startsWith(`"${node}" `))) await actions.connect[agent](root);
+      // Only what an app connected: hooks of a terminal's Fredo are not ours to move. One
+      // from before a hook that this version adds gets it too.
+      if (ours.length && !(ours.every(c => c.includes(`"${node}" `)) && ours.some(c => /[\\/]told\./.test(c)))) await actions.connect[agent](root);
     }
     // One that fails does not stop the other.
     const failed = (await Promise.allSettled([actions.repairHermes(root), actions.repairOpenclaw(root)])).find(r => r.status === 'rejected');

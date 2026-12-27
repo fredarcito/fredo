@@ -5,6 +5,7 @@
 #include "bsp/touch.h"
 #include "buttons.hpp"
 #include "care.hpp"
+#include "cJSON.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_sleep.h"
@@ -23,12 +24,12 @@
 #include "screen.hpp"
 #include "speaker.hpp"
 #include "ui.hpp"
+#include "update.hpp"
 #include <algorithm>
 #include <cstring>
 #include <ctime>
 #include <cstdlib>
 #include <utility>
-#include "zone.hpp" // FREDO_TZ, written by CMake
 
 using fredo::Ui;
 static const char *TAG = "fredo";
@@ -52,7 +53,7 @@ static void loadSettings() {
     int32_t opacity = 100;
     int32_t volume = ui.volume, brightness = ui.brightness;
     int32_t onBattery = ui.napOnBattery, onCable = ui.napOnCable;
-    uint8_t eyes = 0, sound = 1, color = 0;
+    uint8_t eyes = 0, sound = 1, color = 0, list = 0;
     nvs_get_i32(settings, "opacity", &opacity);
     nvs_get_u8(settings, "eyes", &eyes);
     nvs_get_i32(settings, "volume", &volume);
@@ -63,6 +64,8 @@ static void loadSettings() {
     ui.napOnBattery = std::clamp<int>(onBattery, 15, 300);
     ui.napOnCable = std::clamp<int>(onCable, 0, 1800);
     nvs_get_u8(settings, "color", &color);
+    nvs_get_u8(settings, "menu_list", &list);
+    ui.menuList = list != 0;
     ui.restOpacity = std::clamp<int>(opacity, 20, 100);
     ui.eyesOnly = eyes != 0;
     ui.volume = std::clamp<int>(volume, 10, 100);
@@ -91,6 +94,7 @@ static void loadSettings() {
 // A slider reports every step: write the flash once, when the finger lifts.
 static void saveSettings() {
     if (!unsaved) return;
+    const auto start = esp_timer_get_time();
     unsaved = false;
     // Let the new volume be heard once, not at every step.
     if (retuned) ui.sound(fredo::Sound::Touch);
@@ -103,17 +107,57 @@ static void saveSettings() {
     nvs_set_i32(settings, "nap_battery", ui.napOnBattery);
     nvs_set_i32(settings, "nap_cable", ui.napOnCable);
     nvs_set_u8(settings, "color", uint8_t(ui.color));
+    nvs_set_u8(settings, "menu_list", ui.menuList);
     nvs_set_blob(settings, "maze", &ui.maze.saved, sizeof ui.maze.saved);
     nvs_set_blob(settings, "orbit", &ui.orbit.saved, sizeof ui.orbit.saved);
     if (nvs_commit(settings) != ESP_OK) ESP_LOGW(TAG, "settings not saved");
+    if (const auto took = esp_timer_get_time() - start; took > 10000) ESP_LOGW(TAG, "slow: settings, %.1f ms", took / 1000.);
+}
+
+// Where the person is: the computer says it as they connect, {"type":"clock",...,"zone":"<-05>5"}.
+static void setZone(const char *zone) {
+    setenv("TZ", zone, 1);
+    tzset();
+}
+static void loadZone() {
+    char zone[64] = "UTC0";
+    size_t length = sizeof zone;
+    nvs_get_str(settings, "zone", zone, &length);
+    setZone(zone);
+}
+static void keepZone(const std::string &message) {
+    cJSON *json = cJSON_Parse(message.c_str());
+    const char *zone = cJSON_GetStringValue(cJSON_GetObjectItem(json, "zone")), *now = getenv("TZ");
+    if (zone && *zone && strlen(zone) < 64 && (!now || strcmp(zone, now))) {
+        setZone(zone);
+        if (nvs_set_str(settings, "zone", zone) != ESP_OK || nvs_commit(settings) != ESP_OK) ESP_LOGW(TAG, "zone not saved");
+    }
+    cJSON_Delete(json);
+}
+
+// The person wants the new version that the computer has: {"type":"update",...,"bytes":n}.
+static void takeUpdate(const std::string &message) {
+    constexpr int enough = 30; // %
+    cJSON *json = cJSON_Parse(message.c_str());
+    const cJSON *bytes = cJSON_GetObjectItem(json, "bytes");
+    const size_t size = cJSON_IsNumber(bytes) && bytes->valuedouble > 0 ? size_t(bytes->valuedouble) : 0;
+    cJSON_Delete(json);
+    if (!size || leaving) return;
+    if (!ui.plugged() && ui.battery().level < enough) return update::refuse("battery");
+    if (ui.recorder().on) return update::refuse("recording");
+    if (ui.hot() || ui.flying() || robot->ringing() || talking) return update::refuse("playing");
+    robot->leaveMail(); // to see how it goes
+    update::begin(size);
 }
 
 // The next reminders, and what was answered without the computer. Up to twice what the hub
 // sends (notes.ts), for the answers.
 static void loadReminders() {
     robot->keep = [](const std::string &text) {
+        const auto start = esp_timer_get_time();
         if (nvs_set_blob(settings, "reminders", text.data(), text.size()) != ESP_OK || nvs_commit(settings) != ESP_OK)
             ESP_LOGW(TAG, "reminders not saved");
+        if (const auto took = esp_timer_get_time() - start; took > 10000) ESP_LOGW(TAG, "slow: reminders, %.1f ms", took / 1000.);
     };
     size_t length = 0;
     if (nvs_get_blob(settings, "reminders", nullptr, &length) != ESP_OK || !length) return;
@@ -136,9 +180,22 @@ static bool hush() {
     return true;
 }
 
+// While he reads aloud, a button on the screen pauses him and goes on. Leaving the answer
+// ends it; the rest of the screen works as always.
+static void followVoice() {
+    static bool seen; // its answer has been on the screen
+    if (ui.aloudPressed()) aloud::pause(!aloud::paused());
+    if (!aloud::on()) seen = false;
+    else if (ui.answering()) seen = true;
+    else if (seen) hush();
+    if (aloud::on() && !aloud::paused()) ui.use();
+    ui.aloud(!aloud::on() ? Ui::Aloud::No : aloud::paused() ? Ui::Aloud::Paused : Ui::Aloud::Speaking);
+}
+
 static void stopTalking(bool keep) {
     if (!talking) return;
     talking = false;
+    robot->finish(false);
     closeMicrophone(keep);
     robot->listen(false);
 }
@@ -156,10 +213,31 @@ static void talk(uint32_t now) {
         ui.showRecorder();
         return;
     }
+    // "Hablarle", on a task: open until "Enviar" or "Cancelar". The big button sends it too.
+    static bool task;
+    if (robot->dictating() && !talking) {
+        if (ui.recorder().on || !hub::linked()) return robot->finish(false);
+        hush();
+        since = now;
+        talking = task = true;
+        openMicrophone();
+        return;
+    }
+    if (talking && task) {
+        if (!hub::linked()) robot->finish(false);
+        else if (pressed || now - since > longest) robot->finish(true);
+        std::string message;
+        const auto how = robot->dictated(message);
+        if (how == fredo::Robot::Dictation::Open) return;
+        talking = task = false;
+        if (how == fredo::Robot::Dictation::Send) endMicrophone(message);
+        else closeMicrophone(false);
+        return;
+    }
     if (!pressed && !talking) return;
     if (!hub::linked()) {
         stopTalking(false);
-        tell("No estoy conectado", "Abrí Fredo en tu computadora para poder hablarme.", now);
+        tell("No estoy conectado", "Abre Fredo en tu computadora para poder hablarme.", now);
     } else if (pressed) {
         since = now;
         talking = true;
@@ -168,7 +246,7 @@ static void talk(uint32_t now) {
     } else if (!down || now - since > longest) {
         const bool said = now - since > tap;
         stopTalking(said);
-        if (!said) tell("Mantenelo apretado", "Hablame con el botón apretado y soltalo al terminar.", now);
+        if (!said) tell("Mantenlo apretado", "Háblame con el botón apretado y suéltalo al terminar.", now);
     }
 }
 
@@ -217,16 +295,39 @@ static void turnOff(uint32_t now) {
     buttons::sleep();
 }
 
+// The new version is all here. Not in the middle of something: a recording, or their voice.
+static void startAgain() {
+    if (!update::ready() || leaving || talking || aloud::on() || ui.recorder().on || robot->ringing()) return;
+    saveSettings();
+    recorder::close();
+    screen::off();
+    esp_restart();
+}
+
+#ifdef FREDO_BENCH
+static void bench(const std::string &message, uint32_t now);
+#endif
 // What the computer says, and every couple of seconds the battery.
 static void listen(uint32_t now) {
+    const auto start = esp_timer_get_time();
     for (int i = 0; i < 16; ++i) {
         const auto message = hub::poll();
         if (message.empty()) break;
+#ifdef FREDO_BENCH
+        if (!message.rfind(R"({"type":"bench")", 0)) { bench(message, now); continue; }
+#endif
+        if (!message.rfind(R"({"type":"clock")", 0)) { keepZone(message); continue; }
+        if (!message.rfind(R"({"type":"update")", 0)) { takeUpdate(message); continue; }
         robot->handle(message, now);
+        const auto took = esp_timer_get_time() - start;
+        if (took > 10000) ESP_LOGW(TAG, "slow: %.24s, %u bytes, %.1f ms", message.c_str(), unsigned(message.size()), took / 1000.);
+        if (took > 4000) break; // the rest, after a frame
     }
     ui.setRecorder(recorder::state());
     care::recording(recorder::state().on);
     care::tell();
+    update::settle();
+    if (update::on()) ui.use();
     ui.hear(loudness());
     if (std::string id, view; apps::poll(id, view)) robot->fresh(id, view);
     static uint32_t asked;
@@ -269,6 +370,7 @@ static bool fallAsleep(uint32_t now) {
     screen::nap();
     esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
     ESP_LOGI(TAG, "asleep");
+    hush(); // paused, and left there
     napping = true;
     napSince = lastCharged = clockNow();
     hub::hurry(false);
@@ -327,12 +429,6 @@ static void touch(lv_event_t *event) {
     // Mirrored, the first column and row come as 466: one past the glass, and the UI ignores it.
     p.x = std::clamp<int32_t>(p.x, 0, Ui::size - 1);
     p.y = std::clamp<int32_t>(p.y, 0, Ui::size - 1);
-    // While he reads aloud they may open "Ver más" and follow the text. Anywhere else a
-    // touch only silences him: what it was over stays as it is.
-    if (lv_event_get_code(event) == LV_EVENT_PRESSED && !ui.responds(p.x, p.y) && hush()) {
-        woken = true;
-        return;
-    }
     switch (lv_event_get_code(event)) {
     case LV_EVENT_PRESSED: ui.pointerDown(p.x, p.y); break;
     case LV_EVENT_PRESSING: ui.pointerMove(p.x, p.y); break;
@@ -346,6 +442,48 @@ static void touch(lv_event_t *event) {
 }
 
 #ifdef FREDO_BENCH
+// A finger that the computer moves: {"type":"bench","name":"open","x":202,"y":345,"toX":80,"toY":345,
+// "ms":250,"watch":700}, or "back":true, or only "watch". It logs how smooth it was.
+static struct {
+    bool ever, on, touch, down;
+    float x, y, toX, toY;
+    uint32_t ms, watch, began, last, gap, think, frames, thinkMost;
+    char name[32];
+} drive;
+static void bench(const std::string &message, uint32_t now) {
+    cJSON *json = cJSON_Parse(message.c_str());
+    auto num = [&](const char *key, double other) { const cJSON *v = cJSON_GetObjectItem(json, key); return cJSON_IsNumber(v) ? v->valuedouble : other; };
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItem(json, "name"));
+    drive = {.ever = true, .on = true, .touch = num("x", -1) >= 0, .down = false, .x = float(num("x", 0)), .y = float(num("y", 0)),
+             .toX = float(num("toX", num("x", 0))), .toY = float(num("toY", num("y", 0))), .ms = uint32_t(num("ms", 60)),
+             .watch = uint32_t(num("watch", 700)), .began = now, .last = 0, .gap = 0, .think = 0, .frames = 0, .thinkMost = 0, .name = {}};
+    strlcpy(drive.name, name ? name : "", sizeof drive.name);
+    screen::stats(); // from here on
+    if (cJSON_IsTrue(cJSON_GetObjectItem(json, "back"))) ui.action(Ui::Action::Back);
+    cJSON_Delete(json);
+}
+static bool driven(uint32_t now) {
+    if (!drive.on) return drive.ever;
+    ui.use();
+    constexpr float k = Ui::size / 404.f;
+    const uint32_t at = now - drive.began;
+    if (drive.last) drive.gap = std::max(drive.gap, now - drive.last);
+    drive.last = now;
+    if (drive.touch) {
+        const float t = std::min(1.f, at / float(std::max<uint32_t>(1, drive.ms)));
+        const int x = int((drive.x + (drive.toX - drive.x) * t) * k), y = int((drive.y + (drive.toY - drive.y) * t) * k);
+        if (!drive.down) ui.pointerDown(x, y), drive.down = true;
+        else if (t < 1) ui.pointerMove(x, y);
+        else ui.pointerUp(x, y), drive.touch = false;
+    }
+    if (at < drive.ms + drive.watch) return true;
+    const auto told = screen::stats();
+    ESP_LOGI(TAG, "bench: %-22s %4.1f frames/s, %2d late, %4.1f ms each (max %4.1f), longest wait %u ms, first half %.1f (max %.1f), now %s", drive.name,
+             told.frames * 1000.f / at, told.missed, told.paint, told.slowest, unsigned(drive.gap),
+             drive.think / 1000.f / std::max<uint32_t>(1, drive.frames), drive.thinkMost / 1000.f, robot->screenType().c_str());
+    drive.on = false;
+    return true;
+}
 // Walks through the UI by itself, then through every expression, and logs how smooth
 // each part was.
 static void bench(uint32_t now) {
@@ -358,7 +496,8 @@ static void bench(uint32_t now) {
                  {"open an app", A::Select, 390}, {"lift the app", A::Up, 700}, {"open it again", A::Select, 390}, {"next app", A::Next, 440},   {"another app", A::Next, 440},
                  {"close the app", A::Back, 300}, {"close the menu", A::Back, 355}};
     constexpr int walk = int(std::size(moves));
-    static uint32_t next = 5000, began;
+    if (driven(now)) return;
+    static uint32_t next = 20000, began;
     static int step;
     static bool running;
     // The swipe up from the rim takes a finger: up in 400 ms, and it lets go.
@@ -370,24 +509,27 @@ static void bench(uint32_t now) {
         else ui.pointerUp(int(202 * k), int(y * k)), finger = false;
     }
     if (now < next) return;
-    const int mood = step - walk;
+    // The walk goes twice, with each menu, and then come the expressions.
+    const int mood = step - 2 * walk, at = step % walk;
+    ui.menuList = mood < 0 && step >= walk;
     const auto told = screen::stats();
     if (!running) {
-        if (mood < 0 && !std::strcmp(moves[step].name, "lift the app")) {
+        if (mood < 0 && !std::strcmp(moves[at].name, "lift the app")) {
             const int64_t start = esp_timer_get_time();
             ui.pointerDown(int(202 * k), int(388 * k));
             ESP_LOGI(TAG, "picture of the app: %.1f ms", (esp_timer_get_time() - start) / 1000.);
             finger = true;
-        } else if (mood < 0) ui.action(moves[step].action);
+        } else if (mood < 0) ui.action(moves[at].action);
         else ui.express(Ui::expressionName(mood));
         began = now;
-        next = now + (mood < 0 ? moves[step].length : std::clamp(Ui::duration(mood), 500, 1800));
+        next = now + (mood < 0 ? moves[at].length : std::clamp(Ui::duration(mood), 500, 1800));
     } else {
         ESP_LOGI(TAG, "%-15s %4.1f frames/s, %2d late, %4.1f ms each (max %4.1f), %2.0f%% sent",
-                 mood < 0 ? moves[step].name : Ui::expressionName(mood), told.frames * 1000.f / (now - began),
+                 mood < 0 ? moves[at].name : Ui::expressionName(mood), told.frames * 1000.f / (now - began),
                  told.missed, told.paint, told.slowest, told.sent * 100);
         next = now + (mood < 0 ? 1200 : 300);
-        if (++step == walk + Ui::expressionCount()) {
+        if (step == 0 || step == walk) ESP_LOGI(TAG, "menu: %s", step ? "list" : "icons");
+        if (++step == 2 * walk + Ui::expressionCount()) {
             step = 0;
             ESP_LOGI(TAG, "free %u KB internal, never under %u",
                      unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
@@ -412,18 +554,31 @@ static void frame(lv_timer_t *) {
     if (!leaving) talk(now);
     if (woken && !buttons::big() && !buttons::small() && !touched()) woken = false;
     listen(now);
+    startAgain();
+    const auto start = esp_timer_get_time();
     robot->update(now);
+    if (const auto took = esp_timer_get_time() - start; took > 10000) ESP_LOGW(TAG, "slow: update, %.1f ms", took / 1000.);
     motion::update(ui);
-    if (aloud::on()) ui.use();
+    followVoice();
     if (!leaving && fallAsleep(now)) return;
+#ifdef FREDO_BENCH
+    const auto thinks = esp_timer_get_time();
+    const bool draws = ui.update(now);
+    const auto thought = uint32_t(esp_timer_get_time() - thinks);
+    drive.think += thought, ++drive.frames, drive.thinkMost = std::max(drive.thinkMost, thought);
+    if (draws) screen::present();
+#else
     if (ui.update(now)) screen::present();
+#endif
 #ifndef FREDO_BENCH
     static uint32_t since;
     if (now - since < 10000) return;
     const auto s = screen::stats();
-    ESP_LOGI(TAG, "%.1f frames/s (%d late), %.1f ms each (max %.1f), %.0f%% sent, free %u KB internal, %u KB PSRAM, stack %u",
+    ESP_LOGI(TAG, "%.1f frames/s (%d late), %.1f ms each (max %.1f), %.0f%% sent, free %u KB internal (largest %u, never under %u), %u KB PSRAM, stack %u",
              s.frames * 1000.f / (now - since), s.missed, s.paint, s.slowest, s.sent * 100,
              unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+             unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
              unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), unsigned(uxTaskGetStackHighWaterMark(nullptr)));
     const auto heat = power::heat();
     ESP_LOGI(TAG, "processor %.0f C, power chip %.0f C, battery %d %%%s", heat.processor, heat.charger,
@@ -469,10 +624,9 @@ static void startDisplay() {
 }
 
 extern "C" void app_main() {
-    setenv("TZ", FREDO_TZ, 1);
-    tzset();
     ui.device = true;
     loadSettings();
+    loadZone();
     care::start();
     startDisplay();
     power::start();

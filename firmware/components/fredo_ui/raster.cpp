@@ -1,6 +1,8 @@
 #include "raster.hpp"
+#include <cstring>
 
 // The shapes that paint most of the pixels.
+LV_FONT_DECLARE(fredo22);
 namespace fredo {
 const Corners corners;
 Corners::Corners() {
@@ -46,6 +48,66 @@ FREDO_HOT void Raster::circle(float x, float y, float r, Color c, float opacity)
         }
         for (; i < end; ++i)
             fringe(i);
+    }
+}
+std::string readable(const std::string &text) {
+    std::string out;
+    out.reserve(text.size());
+    bool gone = false;
+    for (uint32_t at = 0; at < text.size();) {
+        const uint32_t from = at;
+        const auto letter = lv_text_encoded_next(text.c_str(), &at);
+        if (at <= from) break;
+        if (letter < 0x80) {
+            const auto ends = [&](const char *end, size_t n) { return out.size() >= n && !out.compare(out.size() - n, n, end); };
+            if (!(letter == ' ' && gone && (out.empty() || ends(" ", 1) || ends("\"", 1) || ends("\n", 1) || ends("\\n", 2))))
+            {
+                if (gone && ends(" ", 1) && std::strchr(".,;:!?)", int(letter))) out.pop_back();
+                out += char(letter);
+            }
+            gone = false;
+            continue;
+        }
+        lv_font_glyph_dsc_t g{};
+        if (letter == 0xa0 || letter == 0x202f || (letter >= 0x2000 && letter <= 0x200a)) out += ' ';
+        else if (letter == 0x2011) out += '-';
+        else if (lv_font_get_glyph_dsc(&fredo22, &g, letter, 0) && !g.is_placeholder) out.append(text, from, at - from);
+        else gone = true;
+    }
+    return out;
+}
+FREDO_HOT void Raster::sprite(const Ui::Pixel *picture, int side, float full, float x, float y, float r) {
+    x *= k;
+    y *= k;
+    r *= k;
+    full *= k;
+    if (r < 1 || !covers(x - r - 2, y - r - 2, x + r + 2, y + r + 2))
+        return;
+    const bool plain = std::abs(r - full) < .3f; // at its own size its pixels are copied as they are
+    if (plain) x = std::round(x), y = std::round(y), r = full;
+    const int middle = side / 2, step = plain ? 65536 : int(full / r * 65536);
+    const float each = step / 65536.f;
+    for (int j = std::max(clip.y0, int(std::ceil(y - r - 1))); j < clip.y1 && j <= y + r + 1; ++j) {
+        const float dy = j - y, dy2 = dy * dy;
+        const auto *row = picture + std::clamp(int(std::floor(dy * each + middle + .5f)), 0, side - 1) * side;
+        const float outer = (r + .5f) * (r + .5f) - dy2, inner = (r - .5f) * (r - .5f) - dy2;
+        if (outer <= 0) continue;
+        const float reach = std::sqrt(outer), sure = inner > 0 ? std::sqrt(inner) : -1;
+        const int a = std::max(clip.x0, int(std::ceil(x - reach))), b = std::min(clip.x1, int(std::floor(x + reach)) + 1);
+        const int from = sure < 0 ? b : std::clamp(int(std::ceil(x - sure)), a, std::max(a, b));
+        const int to = sure < 0 ? b : std::clamp(int(std::floor(x + sure)) + 1, from, std::max(from, b));
+        int u = int(((a - x) * each + middle + .5f) * 65536);
+        auto at = [&]() { return row[std::clamp(u >> 16, 0, side - 1)]; };
+        auto fringe = [&](int i) { pixel(i, j, unpack(at()), sat(r + .5f - std::sqrt((i - x) * (i - x) + dy2))); };
+        int i = a;
+        for (; i < from; ++i, u += step) fringe(i);
+        if (masked()) for (; i < to; ++i, u += step) blend(i, j, unpack(at()), 1);
+        else if (plain && i < to) {
+            std::memcpy(data + j * stride + i, row + (u >> 16), (to - i) * sizeof(Ui::Pixel));
+            u += (to - i) * step;
+            i = to;
+        } else for (auto *out = data + j * stride + i; i < to; ++i, u += step) *out++ = at();
+        for (; i < b; ++i, u += step) fringe(i);
     }
 }
 // A row of dots about a pixel apart: what all of them add up to, from 0 to 256, at a pixel
@@ -180,7 +242,7 @@ FREDO_HOT void Raster::arc(float x, float y, float r, float start, float end, fl
         }
     }
 }
-FREDO_HOT void Raster::mask(const uint8_t *alpha, float x, float y, float side, Color c, float opacity) {
+FREDO_HOT void Raster::mask(const uint8_t *alpha, float x, float y, float side, Color c, float opacity, int n) {
     // Map pixel centers to the mask without rounding the animated center or size.
     // Fixed-point bilinear weights keep the inner loop integer-only until blending.
     x *= k;
@@ -188,7 +250,7 @@ FREDO_HOT void Raster::mask(const uint8_t *alpha, float x, float y, float side, 
     side *= k;
     if (side < 1 || !covers(x - side * .5f, y - side * .5f, x + side * .5f, y + side * .5f))
         return;
-    constexpr int n = Ui::iconSize, unit = 256;
+    constexpr int unit = 256;
     const float scale = n * unit / side;
     const int step = int(scale + .5f);
     const auto strength = unsigned(sat(opacity) * 256);

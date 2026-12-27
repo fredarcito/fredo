@@ -2,6 +2,7 @@
 #include "view.hpp"
 #include "raster.hpp"
 #include "write.hpp"
+#include "pulse.hpp"
 #include <src/libs/thorvg/rapidjson/document.h>
 #include <src/libs/qrcode/qrcodegen.h>
 #include <cstdio>
@@ -13,6 +14,8 @@ LV_FONT_DECLARE(fredo34)
 LV_FONT_DECLARE(fredo48)
 LV_FONT_DECLARE(fredo68)
 LV_FONT_DECLARE(fredo86) // digits and a colon
+LV_FONT_DECLARE(fredo108)
+LV_FONT_DECLARE(fredo184) // the temperature: digits and a minus
 }
 namespace fredo {
 namespace {
@@ -51,8 +54,13 @@ int count(const Json &a) {
 }
 // "wide": a lone button as wide as two.
 float buttonWidth(const Json &p, float w, int n) {
-    return std::min(flag(p, "wide") ? columnWidth : 124.f, (w - 9 * (n - 1)) / n);
+    return std::min(flag(p, "wide") ? columnWidth : 134.f, (w - 9 * (n - 1)) / n);
 }
+// A finger needs 7 mm: 64 of these units. Buttons answer in all their height.
+constexpr float buttonRoom = 68, buttonLeast = 49;
+float buttonHeight(float room) { return std::min(56.f, room - 9); }
+// A timer's round buttons, from its middle.
+constexpr float sideStep = 98, sideRadius = 31, mainRadius = 40;
 constexpr Color white = paper, grey = 0x96c9e6, cyan = popAqua, mint = 0x58e5b4, coral = popCoral,
                 purple = 0xb7b0db, gold = popGold, track = 0x294251;
 constexpr Color palette[] = {cyan, mint, 0x678fb0, purple, gold, coral};
@@ -142,8 +150,8 @@ Box swatch(const Box &b, int i) {
 // A slider with an icon at its left: its track, and how far from the middle.
 constexpr struct { float span, shift; } thick{180, 14};
 constexpr int qrBytes = qrcodegen_BUFFER_LEN_FOR_VERSION(6);
-constexpr int heights[] = {0,   0,   244, 0,  37,  26, 48, 70,  29,  77,  32,  49,  48,  48,  65,
-                           174, 126, 170, 91, 158, 60, 78, 150, 172, 221, 182, 165, 188, 182, 109, 78,  230};
+constexpr int heights[] = {0,   0,   244, 0,  37,  26, 48, 70,  29,  77,  32,  68,  48,  48,  65,
+                           174, 126, 170, 91, 168, 60, 78, 150, 172, 221, 182, 165, 188, 182, 109, 78,  230};
 static_assert(std::size(types) == std::size(heights));
 } // namespace
 } // namespace fredo
@@ -170,6 +178,7 @@ struct Painter {
     float alpha, progress;
     uint32_t now;
     float clipTop = 0, clipBottom = 404;
+    float below = 0; // how far under its place a page still is, as it comes in
     Color ink(Color c) { return mix(0, c, alpha); }
     // Whether a row this tall shows in the stripe. The dry run visits them all.
     bool shows(float y, float half) const {
@@ -191,7 +200,9 @@ struct Painter {
     // A rounded rectangle (a pill when the radius is half the height).
     void box(float x, float y, float w, float h, float radius, Color c) {
         radius = std::min(radius, h / 2);
-        const float x0 = x - w / 2, x1 = x + w / 2, y0 = y - h / 2, y1 = y + h / 2;
+        // On whole pixels, so its corners and its sides meet.
+        auto snap = [](float v) { return std::floor(v * k + .5f) / k; };
+        const float x0 = snap(x - w / 2), x1 = snap(x + w / 2), y0 = snap(y - h / 2), y1 = snap(y + h / 2);
         for (float cx : {x0 + radius, x1 - radius})
             for (float cy : {y0 + radius, y1 - radius})
                 r.circle(cx, cy, radius, ink(c));
@@ -282,14 +293,26 @@ struct Painter {
         if (cut && known)
             Write(buf + fit.n, sizeof(buf) - fit.n) << tail;
         else if (cut) {
-            do {
-                do {
-                    --n;
-                } while (n > 0 && (buf[n] & 0xc0) == 0x80);
-                while (n > 0 && buf[n - 1] == ' ')
-                    --n;
-                Write(buf + n, sizeof(buf) - n) << tail;
-            } while (n > 0 && !fits());
+            // The longest beginning that fits with its tail. Halving: letter by letter, a long
+            // answer took the board most of a second.
+            auto whole = [&](int at) {
+                while (at > 0 && (buf[at] & 0xc0) == 0x80) --at;
+                while (at > 0 && buf[at - 1] == ' ') --at;
+                return at;
+            };
+            int low = 0, high = n; // low fits, high does not
+            while (high - low > 1) {
+                const int middle = (low + high) / 2, at = whole(middle);
+                char under[sizeof tail];
+                const size_t room = std::min(sizeof under, sizeof(buf) - size_t(at));
+                std::memcpy(under, buf + at, room);
+                Write(buf + at, sizeof(buf) - at) << tail;
+                (fits() ? low : high) = middle;
+                std::memcpy(buf + at, under, room);
+            }
+            n = whole(low);
+            Write(buf + n, sizeof(buf) - n) << tail;
+            fits();
         }
         // Stripes only read what the dry run fitted: both cores paint them.
         const bool plain = known ? fit.plain : !recolor && plainText(buf, font);
@@ -382,6 +405,135 @@ void skyNumber(Painter &g, float x, float y, float w, const char *sky, const cha
     g.text(value,x-42,y,w-84,white,68,LV_TEXT_ALIGN_LEFT);
 }
 
+// The weather fills the round screen: the sky of that moment, two hills and the temperature,
+// very large (design/clima-propuestas.png, B).
+struct Weather {
+    const char *place = "", *sky = "", *condition = "", *range = "", *source = "";
+    double value = 0;
+};
+// How far down each hill begins at every column, in 1/64 of a pixel.
+FREDO_LARGE uint16_t hills[2][Ui::size];
+void raiseHills() {
+    if (hills[0][0]) return;
+    // As drawn, on 466: a hill of two curves and the one in front, of one.
+    constexpr Point far[] = {{0, 352}, {90, 300}, {170, 332}, {250, 356}, {330, 378}, {400, 330}, {466, 340}};
+    constexpr Point near[] = {{0, 398}, {120, 352}, {260, 372}, {466, 408}};
+    auto raise = [](uint16_t *to, const Point *p, int curves) {
+        constexpr int steps = 48;
+        int column = 0;
+        Point last = p[0];
+        for (int c = 0; c < curves; ++c, p += 3)
+            for (int s = 1; s <= steps; ++s) {
+                const float t = float(s) / steps, u = 1 - t;
+                const float a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t;
+                const Point at{a * p[0].x + b * p[1].x + d * p[2].x + e * p[3].x, a * p[0].y + b * p[1].y + d * p[2].y + e * p[3].y};
+                for (constexpr float scale = Ui::size / 466.f; column < Ui::size && column <= at.x * scale; ++column)
+                    to[column] = uint16_t(lerp(last.y, at.y, sat((column / scale - last.x) / std::max(.01f, at.x - last.x))) * scale * 64);
+                last = at;
+            }
+        for (; column < Ui::size; ++column) to[column] = uint16_t(last.y * Ui::size / 466 * 64);
+    };
+    raise(hills[1], near, 1);
+    raise(hills[0], far, 2);
+}
+FREDO_HOT void paintHills(Raster &r, Color back, Color front) {
+    const auto far = pack(back), near = pack(front);
+    for (int j = std::max(r.clip.y0, int(300 * Ui::size / 466)); j < r.clip.y1; ++j) {
+        const int pad = corners.pad[j], low = (j + 1) * 64;
+        auto *row = r.data + j * r.stride;
+        for (int i = std::max(pad, r.clip.x0), end = std::min(Ui::size - pad, r.clip.x1); i < end; ++i) {
+            const int b = low - hills[1][i];
+            if (b >= 64) { row[i] = near; continue; }
+            const int a = low - hills[0][i];
+            if (a >= 64) row[i] = far;
+            else if (a > 0) r.blend256(i, j, back, unsigned(a) * 4);
+            if (b > 0) r.blend256(i, j, front, unsigned(b) * 4);
+        }
+    }
+}
+void crescent(Raster &r, float x, float y, float radius, Color c) {
+    if (!r.covers((x - radius) * k, (y - radius) * k, (x + radius) * k, (y + radius) * k)) return;
+    x *= k, y *= k, radius *= k;
+    const float cx = x + radius * .52f, cy = y - radius * .3f, cut = radius * .86f;
+    for (int j = std::max(r.clip.y0, int(y - radius)); j < std::min(r.clip.y1, int(y + radius) + 2); ++j)
+        for (int i = std::max(r.clip.x0, int(x - radius)); i < std::min(r.clip.x1, int(x + radius) + 2); ++i)
+            r.pixel(i, j, c, sat(radius + .5f - std::hypot(i - x, j - y)) * sat(std::hypot(i - cx, j - cy) - cut + .5f));
+}
+void cloud(Painter &g, float x, float y, float size, Color c) {
+    g.dot(x - 22 * size, y + 5 * size, 17 * size, c);
+    g.dot(x + 2 * size, y - 9 * size, 24 * size, c);
+    g.dot(x + 28 * size, y + 5 * size, 16 * size, c);
+    g.box(x + 3 * size, y + 10 * size, 50 * size, 23.6f * size, 1, c);
+}
+void paintWeather(Painter &g, const Weather &w) {
+    auto &r = g.r;
+    struct Tones { Color air, back, front; };
+    const bool sun = eq(w.sky, "sun"), moon = eq(w.sky, "moon"), rain = eq(w.sky, "rain");
+    const Tones tones = sun ? Tones{0x1b6f9e, 0x2f9e7f, 0x1f7a66} : moon ? Tones{0x0b1c3a, 0x123150, 0x0a2138}
+                      : rain ? Tones{0x22415a, 0x1c5a63, 0x123f49} : Tones{0x3d6680, 0x2f7377, 0x20595e};
+    const float up = 34 * (1 - g.progress); // the sun and the moon rise as it opens
+    if (!r.dry)
+        for (int j = r.clip.y0; j < r.clip.y1; ++j)
+            r.span(j, corners.pad[j], Ui::size - corners.pad[j], pack(g.ink(tones.air)));
+    if (sun) g.dot(305, 276 + up, 54, popGold);
+    else if (moon) {
+        constexpr float stars[][3] = {{80, 130, 2.6f}, {336, 153, 3}, {57, 205, 2.1f}, {303, 104, 2.1f}, {102, 260, 2.3f}, {349, 217, 1.9f}};
+        for (auto &s : stars) g.dot(s[0], s[1], s[2], 0xcfe4ff);
+        crescent(r, 309, 253 + up, 37, g.ink(0xffe9a8));
+    } else if (rain) {
+        const Color drop = g.ink(mix(tones.air, 0x6fc6dd, .55f));
+        for (int i = 0; i < 22; ++i) {
+            const float x = float(i * 72 % 381 + 14), y = float(95 + i * 119 % 208);
+            r.line(x, y, x - 5, y + 17, 2.1f, drop);
+        }
+        cloud(g, 303, 260, 1.1f, 0x5d8299);
+    } else {
+        cloud(g, 303, 262, 1.25f, 0x7d9fb2);
+        cloud(g, 92, 276, .8f, 0x5f879d);
+    }
+    if (!r.dry) paintHills(r, g.ink(tones.back), g.ink(tones.front));
+    g.text(w.place, 202, 99, 250, 0xffffff, 34);
+    g.text(w.condition, 202, 333, 290, 0xffffff, 34);
+    // How old it is, when it is: an old one must not pass for a new one.
+    const char *old = std::strstr(w.source, "hace ");
+    char range[96];
+    Write(range) << w.range << (old && *w.range ? " · " : "") << (old ? old : "");
+    g.text(range, 202, 361, 250, 0xffffff, 22);
+    // The number, and its degree as a ring.
+    char digits[12];
+    Write(digits) << int(std::lround(std::clamp(w.value, -999., 999.)));
+    float em = 184 * Ui::size / 466.f / k, tight = em * .035f;
+    const lv_font_t *font = &fredo184;
+    auto advance = [&](const char *c) { return lv_font_get_glyph_width(font, uint8_t(*c), 0) / k - tight; };
+    auto measure = [&] { float all = 0; for (const char *c = digits; *c; ++c) all += advance(c); return all; };
+    float wide = measure();
+    if (wide > 282) // -100, or a kelvin
+        em *= 108 / 184.f, tight = em * .035f, font = &fredo108, wide = measure();
+    const float middle = 190, x = 202 - em * .06f;
+    if (r.dry) return;
+    // Its digits, not its line, in the middle: they are .7 em tall.
+    const int top = int((middle + em * .35f) * k) - (font->line_height - font->base_line);
+    float at = x - wide / 2;
+    for (const char *c = digits; *c; at += advance(c++)) {
+        const char one[] = {*c, 0};
+        lv_draw_label_dsc_t d;
+        lv_draw_label_dsc_init(&d);
+        d.text = one;
+        d.font = font;
+        d.color = lv_color_hex(g.ink(0xffffff));
+        const lv_area_t area{int(at * k), top, int(at * k) + int(em * k), top + font->line_height - 1};
+#ifndef FREDO_FLOATING
+        if (plainText(one, font)) {
+            inkText(r, d, area, 0, Ui::size);
+            continue;
+        }
+#endif
+        TextLayer layer(r, g.canvas);
+        lv_draw_label(&layer.layer, &d, &area);
+    }
+    r.ring(x + wide / 2 + em * .12f, middle - em * .27f, em * .078f, em * .056f, g.ink(0xffffff));
+}
+
 // Group quantities from four digits (7.400). Calendar years use their own formatter.
 void formatNumber(char *out, size_t size, double v, int decimals, bool trim) {
     char raw[48];
@@ -425,10 +577,15 @@ struct View::Impl {
     rapidjson::Document doc{&pool};
     Node nodes[32]{};
     int used = 0, codes = 0, held = -1;
+    float buttons = buttonRoom; // less where a page is too full
     float pressX = 0, pressY = 0;
+    int pressed = 0; // which round button of a timer: -1, 1, or its middle
     uint8_t qr[2][qrBytes]{};
     uint32_t start = 0, last = 0;
     bool dirty = true, skyVisible = false;
+    int scene = -1; // the temperature of a weather that fills the screen
+    float lit = 0, risen = 0; // how far it is into opening
+    bool odd = false;
     Node *list = nullptr;
     float target = 0, limit = 0, lastY = 0, velocity = 0;
     uint32_t moved = 0;
@@ -474,6 +631,8 @@ struct View::Impl {
                     return -1;
                 node.child[i] = uint8_t(child);
                 if (scrollable) nodes[child].height = 58;
+                if (horizontal && nodes[child].type == Progress && !flag(*nodes[child].props, "goal"))
+                    nodes[child].height = 110; // a small ring and its words
 
                 if (!horizontal && type != Ring && !eq(str(p, "align"), "center"))
                     nodes[child].alignStart = true;
@@ -483,6 +642,10 @@ struct View::Impl {
                     node.height = horizontal ? std::max(node.height, nodes[child].height)
                                              : node.height + nodes[child].height + (i ? gap(p) : 0);
             }
+            // A timer draws along the rim: what goes with it stays in the middle.
+            for (int i = 0; i < node.n; ++i)
+                if (nodes[node.child[i]].type == Timer)
+                    for (int j = 0; j < node.n; ++j) nodes[node.child[j]].alignStart = false;
             if (scrollable && node.n > 3) {
                 if (list) return -1;
                 list = &node;
@@ -572,7 +735,9 @@ struct View::Impl {
             node.value = std::clamp(node.value, lo, hi);
         }
         if (type == Progress && flag(p, "goal")) node.height = 186;
-        if (type == Buttons && flag(p, "round")) node.height = 98;
+        if (type == Buttons) node.height = flag(p, "round") ? 98 : buttons;
+        if (type == Timer && num(p, "of")) node.height += 18;
+        if (type == Timer && !*str(p, "left")) node.height += 26;
         if (type == Slider && *str(p, "icon")) node.height = 44;
         if (type == Progress && flag(p, "battery")) node.height = flag(p, "big") ? 172 : 86;
         if (type == Toggle)
@@ -610,6 +775,29 @@ struct View::Impl {
         }
         return index;
     }
+    // A place, its temperature with a sky and what goes with them: nothing else, or it is a card.
+    int findScene() const {
+        int found = -1;
+        for (int i = 0; i < used; ++i) {
+            const auto &n = nodes[i];
+            if (n.type == Number && *str(*n.props, "sky") && found < 0) found = i;
+            else if (i ? n.type != Title && n.type != Tag && n.type != Text && n.type != Label : n.type != Center) return -1;
+        }
+        return used <= 6 ? found : -1;
+    }
+    Weather weather() const {
+        Weather w;
+        const auto &number = *nodes[scene].props;
+        w.sky = str(number, "sky"), w.value = nodes[scene].value, w.range = str(number, "range");
+        for (int i = 1; i < used; ++i) {
+            const char *words = str(*nodes[i].props, "text");
+            if (nodes[i].type == Title) w.place = words;
+            else if (nodes[i].type == Tag) w.condition = words;
+            else if (nodes[i].type == Text && !*w.range) w.range = words;
+            else if (nodes[i].type == Text) w.source = words;
+        }
+        return w;
+    }
     void paint(Painter &g, int id, Box b);
 };
 View::~View() {
@@ -626,13 +814,30 @@ bool View::load(const char *json, uint32_t now) {
         return false;
     candidate->start = now;
     auto &doc = candidate->doc;
-    doc.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag>(json);
+    // A QR code's text is not to be read: it stays as it is.
+    const std::string shown = strstr(json, "\"qrCode\"") ? json : readable(json);
+    doc.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag>(shown.c_str());
     auto &elements = get(doc, "elements");
-    if (doc.HasParseError() || !elements.IsObject() || elements.MemberCount() > 32 ||
-        candidate->add(str(doc, "root"), 1) != 0 || candidate->nodes[0].height > 300) {
+    auto place = [&] { return candidate->add(str(doc, "root"), 1) == 0; };
+    bool good = !doc.HasParseError() && elements.IsObject() && elements.MemberCount() <= 32 && place();
+    if (float over = good ? candidate->nodes[0].height - 300 : 0; over > 0) {
+        // Too tall: its buttons give what it takes, down to the least.
+        int rows = 0;
+        for (int i = 0; i < candidate->used; ++i) rows += candidate->nodes[i].type == Buttons;
+        if (rows) {
+            candidate->buttons = std::max(buttonLeast, buttonRoom - std::ceil(over / rows));
+            std::fill(std::begin(candidate->nodes), std::end(candidate->nodes), Node{});
+            candidate->used = candidate->codes = 0;
+            candidate->list = nullptr;
+            candidate->skyVisible = false;
+            good = place();
+        }
+    }
+    if (!good || candidate->nodes[0].height > 300) {
         delete candidate;
         return false;
     }
+    if ((candidate->scene = candidate->findScene()) >= 0) raiseHills();
     delete impl;
     impl = candidate;
     navigation = 0;
@@ -740,6 +945,20 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             g.clipBottom = top + h;
             top -= val;
         }
+        // The screen is round: every line gets the room of the narrowest, for one left edge.
+        auto room = [&](float cy, float ch) {
+            return std::min(w, std::max(158.f, 2 * std::sqrt(std::max(0.f, 194 * 194 - std::pow(std::abs(cy - g.below - 202) + ch / 2, 2.f)))));
+        };
+        float common = w;
+        if (!row && !g.r.layout && !eq(str(p, "align"), "center")) {
+            float at = top;
+            for (int j = 0; j < node.n; j++) {
+                const float ch = nodes[node.child[j]].height;
+                common = std::min(common, room(at + ch / 2, ch));
+                at += ch + space;
+            }
+            common = std::max(common, 236.f);
+        }
         for (int j = 0; j < node.n; j++) {
             int id2 = node.child[j];
             float ch = nodes[id2].height;
@@ -749,9 +968,7 @@ void View::Impl::paint(Painter &g, int id, Box b) {
                 continue;
             }
             float cy = row ? y : top + ch / 2;
-            const float safe =
-                2 * std::sqrt(std::max(0.f, 194 * 194 - std::pow(std::abs(cy - 202) + ch / 2, 2.f)));
-            float cw = row ? each : g.r.layout ? w : std::min(w, std::max(158.f, safe));
+            float cw = row ? each : g.r.layout ? w : std::min(common, room(cy, ch));
             float cx = row ? x - w / 2 + each / 2 + j * (each + space) : x;
             if (scrolling) cw = w - 16;
             if (node.type == List && j && !flag(*nodes[id2].props, "rail") && top - space / 2 > g.clipTop)
@@ -897,12 +1114,18 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             auto name = str(a, "icon"), s = str(a, "label");
             Color color = tone(a, accent);
             const bool full = node.value == j || (node.value < 0 && flag(a, "solid")); // "solid": the main one
-            g.box(cx, y, *s ? bw : 40, 40, *s ? 13 : 20, full ? color : mix(surface, color, .16f));
-            Color fg = full ? 0x08101b : color;
+            const float bh = buttonHeight(h);
+            const bool plain = eq(str(a, "tone"), "neutral");
+            g.box(cx, y, *s ? bw : bh, bh, *s ? 18 : bh / 2, full ? color : plain ? track : mix(surface, color, .22f));
+            Color fg = full ? 0x08101b : plain ? white : color;
             if (*name)
                 g.icon(name, cx - (*s ? bw / 2 - 19 : 0), y, 23, fg);
             if (*s)
-                g.text(s, cx + (*name ? 12 : 0), y, bw - (*name ? 30 : 8), fg);
+                g.text(s, cx + (*name ? 12 : flag(a, "opens") ? -11 : 0), y, bw - (*name || flag(a, "opens") ? 30 : 8), fg);
+            if (flag(a, "opens")) { // a list, below
+                g.line(cx + bw / 2 - 25, y - 3, cx + bw / 2 - 19, y + 3, 1.3f, fg);
+                g.line(cx + bw / 2 - 19, y + 3, cx + bw / 2 - 13, y - 3, 1.3f, fg);
+            }
         }
         break;
     }
@@ -1021,10 +1244,10 @@ void View::Impl::paint(Painter &g, int id, Box b) {
     case Counter: {
         for (int sign : {-1, 1}) {
             float cx = x + sign * std::min(w * .37f, 101.f);
-            g.dot(cx, y, 20, track);
-            g.line(cx - 9, y, cx + 9, y, 1.7f, accent);
+            g.dot(cx, y, 29, track);
+            g.line(cx - 11, y, cx + 11, y, 2, white);
             if (sign > 0)
-                g.line(cx, y - 9, cx, y + 9, 1.7f, accent);
+                g.line(cx, y - 11, cx, y + 11, 2, white);
         }
         fmt(node.value, integer(p, "decimals"));
         g.text(buf, x, y, w * .46f, white, 68);
@@ -1039,23 +1262,33 @@ void View::Impl::paint(Painter &g, int id, Box b) {
         }
         int sec = int(std::ceil(node.value));
         (Write(buf).digits(sec / 60, 2) << ':').digits(sec % 60, 2);
-        const float left=x-w/2, right=x+w/2, end=left+w*node.value/num(p,"seconds");
-        g.text(buf,x,y-32,w,white,68,LV_TEXT_ALIGN_LEFT);
-        g.line(left,y+14,right,y+14,2,track);
-        g.line(left,y+14,end,y+14,2,accent);
-        g.dot(end,y+14,4,accent);
-        const int total=integer(p,"seconds");
-        Write(buf) << str(p,"ofLabel","de") << ' ' << (total%60 ? total : total/60) << ' ' << (total%60 ? "s" : "min");
-        g.text(sec ? buf : str(p,"restartLabel","Reiniciar"),x-25,y+57,w-50,grey,22,LV_TEXT_ALIGN_LEFT);
-        g.dot(right-21,y+57,20,track);
-        g.icon(node.running ? "pause" : "play",right-21,y+57,21,white);
+        float top = y - h / 2;
+        if (const int of = integer(p, "of")) { // the blocks of a pomodoro
+            for (int i = 0; i < of; ++i) g.dot(x + (i - (of - 1) * .5f) * 21, top + 6, 5.5f, i < integer(p, "done") ? accent : track);
+            top += 18;
+        }
+        g.text(buf, x, top + 41, w, white, 86);
+        const float at = y + h / 2 - mainRadius;
+        const char *left = str(p, "left"), *right = str(p, "right");
+        if (!*left) {
+            const int total = integer(p, "seconds");
+            Write(buf) << str(p, "ofLabel", "de") << ' ' << (total % 60 ? total : total / 60) << ' ' << (total % 60 ? "s" : "min");
+            g.text(sec ? buf : str(p, "restartLabel", "Reiniciar"), x, at - mainRadius - 17, w, grey);
+        }
+        for (int side : {-1, 1})
+            if (const char *name = side < 0 ? left : right; *name) {
+                g.dot(x + side * sideStep, at, sideRadius, held == id && pressed == side ? surfaceEdge : track);
+                g.icon(name, x + side * sideStep, at, 28, white);
+            }
+        g.dot(x, at, mainRadius, accent);
+        g.icon(node.running ? "pause" : "play", x, at, 34, 0x08101b);
         break;
     }
     case Toggle: {
-        g.text(str(p, "label"), x - 42, y, w - 98, white, 22, LV_TEXT_ALIGN_LEFT);
-        float cx = x + w / 2 - 40;
-        g.pill(cx, y, 50, 28, val ? accent : track);
-        g.dot(cx + (val ? 11 : -11), y, 11, val ? 0x081624 : white);
+        g.text(str(p, "label"), x - 33, y, w - 90, white, 22, LV_TEXT_ALIGN_LEFT);
+        float cx = x + w / 2 - 42;
+        g.pill(cx, y, 62, 34, val ? accent : track);
+        g.dot(cx + (val ? 14 : -14), y, 13, val ? 0x081624 : white);
         break;
     }
     case Slider: {
@@ -1067,13 +1300,20 @@ void View::Impl::paint(Painter &g, int id, Box b) {
             g.dot(at, y, 13, white);
             break;
         }
-        float span = w - 36, at = x - span / 2 + pct * span;
-        g.text(str(p, "label"), x - 38, y - 18, w - 103, white, 22, LV_TEXT_ALIGN_LEFT);
+        // Its name and value over a bar as thick as a finger can hold.
+        const float span = w - 36, left = x - span / 2, at = left + pct * span;
         fmt(node.value, integer(p, "decimals"));
-        g.text(buf, x + w / 2 - 51, y - 18, 76, accent, 22, LV_TEXT_ALIGN_RIGHT);
-        g.line(x - span / 2, y + 16, x + span / 2, y + 16, 2, track);
-        g.line(x - span / 2, y + 16, at, y + 16, 2, accent);
-        g.dot(at, y + 16, 6, white);
+        const float name = textWidth(str(p, "label")), number = textWidth(buf), all = name + 9 + number;
+        if (all < w) {
+            g.text(str(p, "label"), x - all / 2 + name / 2, y - 21, name + 4, grey);
+            g.text(buf, x + all / 2 - number / 2, y - 21, number + 4, white);
+        } else {
+            g.text(str(p, "label"), x - 38, y - 21, w - 86, grey, 22, LV_TEXT_ALIGN_LEFT);
+            g.text(buf, x + w / 2 - 40, y - 21, 76, white, 22, LV_TEXT_ALIGN_RIGHT);
+        }
+        g.line(left, y + 17, left + span, y + 17, 8, track);
+        g.line(left, y + 17, at, y + 17, 8, accent);
+        g.dot(at, y + 17, 14, white);
         break;
     }
     case Sparkline:
@@ -1277,7 +1517,14 @@ void View::measure(float &width, float &height) const {
 #endif
 // face.json components.*.expand.panel, in the 404-unit design space.
 namespace panel {
-constexpr float left = 66, right = 66, top = 70, bottom = 58, padX = 18, padY = 16, hintGap = 12, lineHeight = 1.45f;
+#ifdef FREDO_FLOATING
+constexpr float left = 66, right = 66, top = 70, bottom = 58, padX = 18, padY = 16;
+#else
+// The round screen: as wide as the text can go, up to where it meets the rim.
+constexpr float left = 60, right = 60, top = 72, bottom = 50, padX = 0, padY = 8;
+#endif
+constexpr float hintGap = 12, lineHeight = 1.45f;
+constexpr float fade = 34; // the text goes out before the edge, where more is waiting
 constexpr Color text = 0xf3f8ff, hint = 0x8b909c;
 // No box: the text sits on the head. A thin bar on the right shows the scroll.
 constexpr float barWidth = 3, barInset = 8, barTrack = .18f;
@@ -1309,11 +1556,19 @@ void View::draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity) {
     if (r.layout && !open_) {
         const float width=std::min(304.f,r.layout->width-68);
         v.paint(g, 0, {202, 217 + 6 * (1-t), width, v.nodes[0].height});
+    } else if (!open_ && v.scene >= 0) {
+        // Like an app's background: a whole new screen on every frame is more than the board can send.
+        if (r.dry && ((v.odd = !v.odd) || (opacity >= 1 && t >= 1))) v.lit = opacity, v.risen = t;
+        g.alpha = v.lit, g.progress = v.risen;
+        paintWeather(g, v.weather());
     } else if (!open_) {
         for (int i = 0; i < v.used; ++i)
-            if (v.nodes[i].type == Clock) g.dial(int(v.nodes[i].value), pages > 1, tone(*v.nodes[i].props));
+            if (v.nodes[i].type == Timer) // what is left of it, along the rim
+                Pulse{}.paintWhole(r, surface, opacity, sat(float(v.nodes[i].value / num(*v.nodes[i].props, "seconds"))), tone(*v.nodes[i].props));
+            else if (v.nodes[i].type == Clock) g.dial(int(v.nodes[i].value), pages > 1, tone(*v.nodes[i].props));
         // Centered, but never under the head: a tall view moves down into the free space.
-        v.paint(g, 0, {202, std::max(207.f, 66 + v.nodes[0].height / 2) + 9 * (1 - t), 304, v.nodes[0].height});
+        g.below = 9 * (1 - t); // its widths are the ones it ends with: it must not widen on the way
+        v.paint(g, 0, {202, std::max(207.f, 66 + v.nodes[0].height / 2) + g.below, 304, v.nodes[0].height});
     }
     if (pages > 1 && r.layout) {
         float y = 202 + r.layout->height/2 - 32;
@@ -1350,7 +1605,7 @@ void View::expand(const char *text, bool keepScroll) {
         lines_.push_back({at, length});
         at += length;
     }
-    back_ = "Tocá para volver";
+    back_ = "Toca para volver";
     for (int i = 0; impl && i < impl->used; ++i)
         if (const char *label = str(*impl->nodes[i].props, "backLabel"); *label) {
             back_ = label;
@@ -1381,7 +1636,10 @@ void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
     using namespace panel;
     const float x0 = left, x1 = Ui::size / k - right, y0 = top, y1 = Ui::size / k - bottom;
     // The full text, then the hint, scrolled inside the padding.
-    const int tall = fredo22.line_height, x = int((x0 + padX) * k), start = innerTop - int(scroll_ * k);
+    const int tall = fredo22.line_height, x = int((x0 + padX) * k);
+    // A short one stays in the middle.
+    const int spare = innerBottom - innerTop - int(lines_.size()) * pitch() - int(hintGap * k) - tall;
+    const int start = innerTop + std::max(0, spare / 2) - int(scroll_ * k);
     auto line = [&](const char *words, uint32_t length, int y, Color color, lv_text_align_t align) {
         const int from = std::max(innerTop, y), to = std::min(innerBottom, y + tall);
         if (from >= to || from >= r.clip.y1 || to <= r.clip.y0) return;
@@ -1390,7 +1648,11 @@ void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
         lv_draw_label_dsc_init(&d);
         d.font = &fredo22;
         d.align = align;
-        d.color = lv_color_hex(mix(0, color, opacity));
+        const float middle = (y + tall * .5f) / k;
+        const float shown = std::min(1 - sat(scroll_ / 12) * (1 - sat((middle - innerTop / k) / fade)),
+                                     1 - sat((maxScroll_ - scroll_) / 12) * (1 - sat((innerBottom / k - middle) / fade)));
+        if (shown <= 0) return;
+        d.color = lv_color_hex(mix(0, mix(surface, color, shown), opacity));
         d.text = one.c_str();
         const lv_area_t area{x, y, x + width - 1, y + tall - 1};
 #ifndef FREDO_FLOATING
@@ -1406,6 +1668,16 @@ void View::drawPanel(Raster &r, lv_obj_t *canvas, float opacity) {
         line(full_.c_str() + lines_[i].at, lines_[i].length, y, text, LV_TEXT_ALIGN_LEFT);
     }
     line(back_.c_str(), back_.size(), start + int(lines_.size()) * pitch() + int(hintGap * k), hint, LV_TEXT_ALIGN_CENTER);
+#ifndef FREDO_FLOATING
+    if (maxScroll_ > 0) { // the scroll, along the rim
+        constexpr float reach = .42f;
+        const float view = (innerBottom - innerTop) / k, thumb = std::max(.12f, 2 * reach * view / (view + maxScroll_));
+        const float at = -reach + (2 * reach - thumb) * scroll_ / maxScroll_;
+        r.arc(202, 202, 189, -reach, reach, 1.5f, mix(0, track, opacity));
+        r.arc(202, 202, 189, at, at + thumb, 2.5f, mix(0, bar, opacity));
+    }
+    return;
+#endif
     if (maxScroll_ > 0) {
         const float bx = x1 - barInset, top = y0 + padY, span = y1 - padY - top;
         const float visible = span / (span + maxScroll_), thumb = std::max(18.f, span * visible);
@@ -1454,11 +1726,16 @@ int View::find(float x, float y) const {
         if (n.type == Slider && n.box.w > 0 && std::abs(x - n.box.x) < n.box.w / 2 + 30 && std::abs(y - n.box.y) < n.box.h / 2 + 16)
             return i;
     }
+    // And beside a small link, that link.
+    for (int i = v.used - 1; i >= 0; --i) {
+        const auto &n = v.nodes[i];
+        if (n.type == Label && flag(*n.props, "press") && std::abs(x - n.box.x) < n.box.w / 2 && std::abs(y - n.box.y) < n.box.h / 2 + 14)
+            return i;
+    }
     return -1;
 }
-bool View::responds(float x, float y) const {
-    return impl && (open_ || (impl->list && impl->list->box.contains(x, y)) || find(x, y) >= 0);
-}
+int View::side() const { return impl && impl->held >= 0 ? impl->pressed : 0; }
+void View::letGo() { if (impl) impl->held = -1; }
 bool View::touch(Touch event, float x, float y, uint32_t now) {
     if (!impl)
         return false;
@@ -1500,6 +1777,14 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
         v.pressX = x;
         v.pressY = y;
         v.held = find(x, y);
+        v.pressed = 0;
+        if (v.held >= 0 && v.nodes[v.held].type == Timer) {
+            const auto &n = v.nodes[v.held];
+            const float dx = x - n.box.x, dy = y - (n.box.y + n.box.h / 2 - mainRadius);
+            for (int side : {-1, 1})
+                if (*str(*n.props, side < 0 ? "left" : "right") && dx * side > sideStep / 2 && std::abs(dy) < 46) v.pressed = side;
+            v.dirty |= v.pressed != 0;
+        }
     }
     if (v.tracking && event != Touch::Down) {
         v.dragging |= std::abs(y - v.pressY) > 7;
@@ -1531,7 +1816,7 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
             y = b.y;
         }
     }
-    if (n.type != Slider && (event != Touch::Up || !b.contains(x, y)))
+    if (n.type != Slider && (event != Touch::Up || (n.type == Label ? std::abs(y - b.y) > b.h / 2 + 14 : !b.contains(x, y))))
         return true;
     double lo = num(p, "min"), hi = num(p, "max", 100), step = num(p, "step", 1);
     int len = count(get(p, "items")), index = 0;
@@ -1559,6 +1844,10 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
         n.value = n.running;
         break;
     case Timer:
+        if (v.pressed) { // the ones at its sides are the app's
+            index = v.pressed < 0 ? 1 : 2;
+            break;
+        }
         if (n.value <= 0)
             n.value = num(p, "seconds");
         if (n.running)
@@ -1578,7 +1867,7 @@ bool View::touch(Touch event, float x, float y, uint32_t now) {
             float bw = buttonWidth(p, b.w, len);
             float cx = b.x + (index-(len-1)*.5f)*(bw+9);
             if (std::abs(x-cx)>bw/2 || std::abs(v.pressX-cx)>bw/2 ||
-                std::abs(y-b.y)>23 || std::abs(v.pressY-b.y)>23) return true;
+                std::abs(y-b.y)>b.h/2 || std::abs(v.pressY-b.y)>b.h/2) return true;
         }
         n.value = index;
         break;

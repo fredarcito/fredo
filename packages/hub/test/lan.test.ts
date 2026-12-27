@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { connect as tcpConnect } from 'node:net';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { assistant } from '../src/assistant.ts';
@@ -123,6 +124,34 @@ describe('paired boards on the local network', () => {
     await waitFor(() => asked.length === 3);
     fourth.ws.send(JSON.stringify({ type: 'talk', state: 'stop' }));
     await waitFor(() => asked[2]!.signal.aborted);
+  });
+
+  it('gives a board the time zone, and a new version only when the person says so', async () => {
+    await hub.close();
+    const bytes = Buffer.alloc(30_000);
+    bytes[0] = 0xe9;
+    bytes.writeUInt32LE(0xabcd5432, 32);
+    bytes.write('0.2.0', 48);
+    bytes.write('fredo', 80);
+    writeFileSync(join(dir, 'fredo.bin'), bytes);
+    hub = await startHub({ port: 0, appKey: 'k', updates: { image: join(dir, 'fredo.bin') }, lan: { file, port: 0, announce: false, pairTimeoutMs: 400 } });
+    const { key, board: old } = await pairBoard();
+    await waitFor(() => old.messages.some(m => m.type === 'clock'));
+    const look = async () => (await fetch(`${hub.url}/update/settings`, { headers: { authorization: 'Bearer k' } })).json();
+    expect(await look()).toMatchObject({ state: 'cable' });
+    old.ws.close();
+    await waitFor(() => hub.dispatcher.robotCount === 0);
+    const board = dial('fredo-1', key);
+    await board.opened;
+    board.ws.send(JSON.stringify({ type: 'hello', protocol: 1, robot: { kind: 'device', name: 'Fredo', version: '0.1.0', build: 'a'.repeat(16) } }));
+    await waitFor(() => board.messages.some(m => m.type === 'inbox' && JSON.stringify(m).includes('versión nueva')));
+    expect((await fetch(`${hub.url}/update/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status).toBe(403);
+    board.ws.send(JSON.stringify({ type: 'answer', id: 'fredo-update', approved: true }));
+    await waitFor(() => board.messages.some(m => m.type === 'update'));
+    board.ws.send(JSON.stringify({ type: 'update', state: 'more', from: 24 * 1024 }));
+    await waitFor(() => board.messages.some(m => m.data));
+    expect(Buffer.from(String(board.messages.find(m => m.data)!.data), 'base64')).toHaveLength(30_000 - 24 * 1024);
+    expect(await look()).toMatchObject({ state: 'going' });
   });
 
   it('rejects a wrong code, a wrong key, a spent code and plain connections', async () => {

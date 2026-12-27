@@ -151,7 +151,7 @@ it('says it is a reminder when it calls the phone', async () => {
   void inbox.ask({ id: `${REMINDER}1`, source: 'Recordatorio', title: 'Secreto' } as never);
   watch.tick(0);
   watch.tick(60_000);
-  expect(call.mock.calls[0]?.[1]).toBe('Hola, soy Fredo. Tenés un recordatorio.');
+  expect(call.mock.calls[0]?.[1]).toBe('Hola, soy Fredo. Tienes un recordatorio.');
 });
 
 it('gives a board the next ones, as many as it can keep', () => {
@@ -270,7 +270,7 @@ it('keeps waiting for the person while a reminder nobody came for is put off by 
   watch.tick(8 * 60_000);
   expect(call).not.toHaveBeenCalled();
   watch.tick(60_000);
-  expect(call.mock.calls.map(c => c[1])).toEqual(['Hola, soy Fredo. Tenés un recordatorio.']);
+  expect(call.mock.calls.map(c => c[1])).toEqual(['Hola, soy Fredo. Tienes un recordatorio.']);
   // Put off by the person, it starts again.
   await settled();
   notes.settle(id, at('2026-12-24T14:30:00') / 1000);
@@ -289,7 +289,7 @@ it('calls their phone when they ask, and shows what really happened', async () =
   const shown = await asked(phone, { call: true });
   expect(shown).toContain('Te estoy llamando');
   expect(shown).not.toContain('No tengo');
-  expect(phone.mock.calls[0]![0]).toBe('Hola, soy Fredo. Acá está tu teléfono.');
+  expect(phone.mock.calls[0]![0]).toBe('Hola, soy Fredo. Aquí está tu teléfono.');
   for (const why of ['busy', 'unset', 'unable'] as const) expect(await asked(() => why, { call: true })).not.toContain('Te estoy llamando');
   await asked(phone, {});
   await asked(phone, { call: 'sip:eve@example.org' });

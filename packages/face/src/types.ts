@@ -444,10 +444,11 @@ export interface ExpandSpec {
     bottom: number;
     padX: number;
     padY: number;
-    radius: number;
+    /** How far from its top and bottom a text that goes on fades out. */
+    fade: number;
     background?: Hex;
     lineHeight: number;
-    /** A thin bar at the right edge when the text scrolls. */
+    /** A thin bar along the right rim when the text scrolls. */
     scrollbar?: { width: number; inset: number; color: Hex; trackOpacity: number };
     style: TextStyle;
   };

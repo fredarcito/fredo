@@ -13,7 +13,7 @@ interface Group { matcher?: string; hooks: Hook[] }
 type Hooks = Record<string, Group[]>;
 
 /** A hook command is Fredo's when it runs one of these files. */
-const OURS = /packages[\\/]hooks[\\/]src[\\/](permission-request|ask-user-question|busy|withdraw|notify)\.(?:ts|js)"?(?: --codex)?\s*$/;
+const OURS = /packages[\\/]hooks[\\/]src[\\/](permission-request|ask-user-question|ask-back|told|busy|withdraw|notify)\.(?:ts|js)"?(?: --codex)?\s*$/;
 
 // Installed builds mirror the checkout layout. Keep the TypeScript flags
 // exclusively for development via npm link.
@@ -34,6 +34,12 @@ function command(root: string, file: string): string {
   return [process.env.FREDO_APP ? quote(node()) : node(), ...args, quote(path)].join(' ');
 }
 
+/** What the person says to an agent while it works (told.ts). Asked after every step, so without anything waiting it does not even start Node. */
+function told(root: string): string {
+  const run = command(root, 'told');
+  return process.platform === 'win32' ? run : `[ ! -e "$HOME/.fredo/told" ] || ${run}`;
+}
+
 /** The tools worth telling on the screen while it works. Never every tool: a hook on AskUserQuestion can keep its dialog from showing. */
 const STEP_TOOLS = 'Bash|Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob|WebFetch|WebSearch|Agent|Task|mcp__.*';
 
@@ -41,14 +47,13 @@ const STEP_TOOLS = 'Bash|Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob|WebFet
 export function fredoHooks(root: string): Hooks {
   const withdraw: Hook = { type: 'command', command: command(root, 'withdraw'), async: true, timeout: 10 };
   const notify: Hook = { type: 'command', command: command(root, 'notify'), async: true, timeout: 10 };
+  const hear: Hook = { type: 'command', command: told(root), timeout: 10 };
   return {
     PermissionRequest: [{ matcher: '*', hooks: [{ type: 'command', command: command(root, 'permission-request'), timeout: 86400 }] }],
-    // Only these: a hook on every tool can keep a question's dialog from showing.
-    PreToolUse: [{ matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: command(root, 'ask-user-question'), timeout: 86400 }] },
-      { matcher: STEP_TOOLS, hooks: [{ type: 'command', command: command(root, 'busy'), async: true, timeout: 10 }] }],
-    PostToolUse: [{ matcher: '*', hooks: [withdraw] }],
-    PostToolUseFailure: [{ matcher: '*', hooks: [withdraw] }],
-    Stop: [{ hooks: [withdraw, notify] }],
+    PreToolUse: [{ matcher: STEP_TOOLS, hooks: [{ type: 'command', command: command(root, 'busy'), async: true, timeout: 10 }] }],
+    PostToolUse: [{ matcher: '*', hooks: [withdraw, hear] }],
+    PostToolUseFailure: [{ matcher: '*', hooks: [withdraw, hear] }],
+    Stop: [{ hooks: [withdraw, notify, { type: 'command', command: command(root, 'ask-back'), timeout: 10 }, hear] }],
     UserPromptSubmit: [{ hooks: [withdraw, notify] }],
     Notification: [{ matcher: 'elicitation_dialog|agent_needs_input', hooks: [notify] }],
   };
@@ -74,13 +79,15 @@ export function codexHooks(root: string): Hooks {
   const hook = (file: string, timeout: number): Hook => ({
     type: 'command', command: command(root, file) + ' --codex', timeout,
   });
+  const hear: Hook = { type: 'command', command: `${told(root)} --codex`, timeout: 5 };
   // Codex waits for PermissionRequest before offering its own native prompt.
   // Run the short start/stop hooks in order, even for very short turns.
   return {
     PermissionRequest: [{ hooks: [hook('permission-request', 70)] }],
     UserPromptSubmit: [{ hooks: [hook('notify', 5)] }],
     PreToolUse: [{ hooks: [hook('busy', 5)] }],
-    Stop: [{ hooks: [hook('notify', 5)] }],
+    PostToolUse: [{ hooks: [hear] }],
+    Stop: [{ hooks: [hook('notify', 5), hear] }],
   };
 }
 

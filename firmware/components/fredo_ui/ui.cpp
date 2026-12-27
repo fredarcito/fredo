@@ -3,6 +3,7 @@
 #include "robot.hpp"
 #include "raster.hpp"
 #include "write.hpp"
+#include <atomic>
 #include <cstdio>
 #include <utility>
 
@@ -35,6 +36,7 @@ LV_FONT_DECLARE(fredo34)
 LV_FONT_DECLARE(fredo48)
 LV_FONT_DECLARE(fredo68)
 LV_FONT_DECLARE(fredo86)
+LV_FONT_DECLARE(fredo108) // the clock's digits
 }
 namespace fredo {
 static_assert(Ui::size == displaySize);
@@ -42,12 +44,22 @@ static_assert((Ui::size * sizeof(Ui::Pixel)) % LV_DRAW_BUF_STRIDE_ALIGN == 0,
               "Fredo requires tightly packed canvas rows");
 constexpr int count = sizeof(apps) / sizeof(*apps);
 constexpr int moods = sizeof(expressions) / sizeof(*expressions);
-constexpr int step = 82;
+constexpr const char *appNames[] = {"Calendario", "Reloj", "Temporizador", "Configuración", "Pomodoro",
+                                    "Laberinto", "Papa caliente", "ORBIT", "Wi-Fi", "Grabar"};
+static_assert(std::size(appNames) == count);
 bool Ui::showingSky() const {
     return screen_ == Screen::App && view_ && view_->hasSky();
 }
 int Ui::menuCount() const { return appCount() + (robot_ ? int(robot_->saved()) : 0); }
-float Ui::scrollLimit() const { return std::max(0, (menuCount()+2)/3 - 3) * step; }
+// The menu: three columns of icons or, if the person prefers it, a list with their names.
+struct Grid { int columns, rows; float step, x, y; bool list; };
+static Grid menuGrid(const Ui &ui) {
+    return ui.adaptive() ? Grid{3, 3, 82, 202, 213, false} : ui.menuList ? Grid{1, 4, 84, 116, 202, true} : Grid{3, 3, 82, 214, 202, false};
+}
+float Ui::scrollLimit() const {
+    const auto g = menuGrid(*this);
+    return std::max(0, (menuCount() + g.columns - 1) / g.columns - g.rows) * g.step;
+}
 const uint8_t *iconMask(const char *name) {
     for (const auto &app : apps)
         if (!std::strcmp(name, app.icon))
@@ -83,17 +95,23 @@ int Ui::expressionCount() {
 const char *Ui::expressionName(int i) {
     return i >= 0 && i < moods ? expressions[i].name : "";
 }
-static Point slot(int i, float offset, int total, bool floating) {
-    constexpr int across = 3;
-    const int row = i / across, cols = std::min(across, total - row * across);
-    const float middle = std::min(2, (total - 1) / across) * .5f;
-    const float y = (floating ? 213 : 202) + (row - middle) * step - offset;
-    return {(floating ? 202.f : 214.f) + (i % across - (cols - 1) * .5f) * 96, y};
+static Point slot(int i, float offset, int total, const Grid &g) {
+    const int row = i / g.columns, cols = std::min(g.columns, total - row * g.columns);
+    const float middle = std::min(g.rows - 1, (total - 1) / g.columns) * .5f;
+    const float y = g.y + (row - middle) * g.step - offset;
+    // The list follows the round screen: what is near the top or the bottom moves in.
+    if (g.list) return {g.x + std::max(0.f, std::abs(y - g.y) - g.step * .5f) * .2f, y};
+    return {g.x + (i % g.columns - (cols - 1) * .5f) * 96, y};
 }
 // Touch, keyboard and the eyes use the same grid, including partial rows.
-static float slotScale(float y, bool floating) {
-    const float distance = std::abs(y - (floating ? 213 : 202));
-    return smooth((step * 1.5f - distance) / (step * .5f));
+static float slotScale(float y, const Grid &g) {
+    return smooth((g.step * g.rows * .5f - std::abs(y - g.y)) / (g.step * .5f));
+}
+// A finger on an app: its disc or, in the list, its whole row.
+static bool touches(float x, float y, Point p, const Grid &g) {
+    const float scale = slotScale(p.y, g);
+    return std::hypot(x - p.x, y - p.y) < 40 * scale ||
+           (g.list && scale > .6f && x > p.x && std::abs(y - p.y) < g.step * .5f);
 }
 
 int Ui::menuFocus() const {
@@ -104,15 +122,21 @@ int Ui::menuFocus() const {
     if (!down_) return kept;
     if (dragging_) return scrollLimit() > 0 ? -1 : kept;
     for (int i = 0; i < total; ++i) {
-        const auto p = slot(i, offset_, total, adaptive());
-        if (std::hypot(downX_ - p.x, downY_ - p.y) < 39 * slotScale(p.y, adaptive())) return i;
+        const auto p = slot(i, offset_, total, menuGrid(*this));
+        if (touches(downX_, downY_, p, menuGrid(*this))) return i;
     }
     return kept;
 }
 
+// The app in the middle of what is on the screen.
+void Ui::selectShown() {
+    const auto g = menuGrid(*this);
+    selected_ = std::min(menuCount() - 1, int(std::round(target_ / g.step)) * g.columns + (g.list ? 1 : 4));
+}
 void Ui::revealSelection() {
-    const int row = selected_ / 3;
-    constexpr int last = 2;
+    const auto grid = menuGrid(*this);
+    const float step = grid.step;
+    const int row = selected_ / grid.columns, last = grid.rows - 1;
     target_ = std::clamp(target_, float(std::max(0, row - last) * step),
                          std::min(scrollLimit(), float(row * step)));
 }
@@ -453,7 +477,8 @@ void Ui::action(Action a) {
         return;
     }
     if (a == Action::Back && view_ == &local_ && section_ != Section::Main) {
-        section_ = section_ == Section::Color ? Section::Character : section_ >= Section::Wifi ? Section::Network : Section::Main;
+        section_ = section_ == Section::Color ? Section::Character :
+                   section_ == Section::SleepBattery || section_ == Section::SleepCable ? Section::Screen : section_ >= Section::Wifi ? Section::Network : Section::Main;
         refreshLocal();
         return;
     }
@@ -487,8 +512,8 @@ void Ui::action(Action a) {
         }
         int d = a == Action::Next       ? 1
                 : a == Action::Previous ? -1
-                : a == Action::Down     ? 3
-                : a == Action::Up       ? -3
+                : a == Action::Down     ? menuGrid(*this).columns
+                : a == Action::Up       ? -menuGrid(*this).columns
                                         : 0;
         selected_ = std::clamp(selected_ + d, 0, menuCount() - 1);
         revealSelection();
@@ -592,11 +617,18 @@ bool Ui::inApp() const {
     if (screen_ != Screen::App || playing() || flying() || (robot_ && robot_->reading())) return false;
     return !view_ || view_ == &local_ || (robot_ && view_ == &robot_->content && !view_->expanded() && robot_->inModule());
 }
+bool Ui::backArrow() const { return inApp() || ((answering() || (robot_ && robot_->onTask())) && view_ == &robot_->content && !view_->expanded()); }
+constexpr float slideSpan = Ui::size + 24; // between the centers of two tasks
 #ifdef FREDO_FLOATING // the pet has no rim
 void Ui::takePicture() {}
 void Ui::liftCard() {}
 void Ui::moveCard(float) {}
 void Ui::drawCard(Raster &) const {}
+void Ui::takeSlide(bool) {}
+bool Ui::beginSlide(int) { return false; }
+void Ui::moveSlide(float) {}
+void Ui::endSlide() {}
+void Ui::drawSlide(Raster &) const {}
 #else
 static FREDO_LARGE Ui::Pixel picture[Ui::pixels];
 // Every pixel becomes the average of itself and the three to its right and below, once:
@@ -613,6 +645,84 @@ static FREDO_HOT void soften(int from, int to) {
             left = right;
         }
     }
+}
+static FREDO_LARGE Ui::Pixel arrival[Ui::pixels];
+// One of the two screens, as it is now.
+void Ui::takeSlide(bool arrives) {
+    const Box painted = painted_, area = area_;
+    withoutDots_ = true;
+    Raster r{};
+    r.dry = true;
+    paint(r, false); // it works out what the stripes paint
+    struct Job {
+        Ui *ui;
+        Pixel *to;
+        std::atomic<int> next;
+    } job{this, arrives ? arrival : picture, {0}};
+    auto stripes = [](void *with) {
+        auto &job = *static_cast<Job *>(with);
+        lv_draw_buf_t buffer;
+        lv_draw_buf_init(&buffer, size, size, format, size * sizeof(Pixel), job.to, sizeof picture);
+        for (int y; (y = job.next.fetch_add(Crossings::rows)) < size;) {
+            lv_layer_t layer;
+            lv_layer_init(&layer);
+            layer.draw_buf = &buffer;
+            layer.color_format = format;
+            layer.buf_area = {0, 0, size - 1, size - 1};
+            layer._clip_area = layer.phy_clip_area = {0, y, size - 1, std::min(size, y + Crossings::rows) - 1};
+            job.ui->paint(&layer);
+        }
+    };
+    both ? both(stripes, &job) : stripes(&job);
+    painted_ = painted, area_ = area;
+    withoutDots_ = false;
+}
+bool Ui::beginSlide(int dir) {
+    if (slide_.dir || !robot_ || !robot_->slides()) return false;
+    if (!pictured_) takeSlide(false);
+    pictured_ = false;
+    const bool down = down_; // a page that opens lets go of the finger, and it is still there
+    robot_->turnTask(dir);
+    down_ = down;
+    takeSlide(true);
+    slide_ = {dir, true, screen_ == Screen::App, 0, 0};
+    dragging_ = true;
+    settled_ = false;
+    dirty_ = true;
+    return true;
+}
+// It stays where the finger left it; not far enough, it goes back.
+void Ui::endSlide() {
+    const bool down = down_;
+    if (slide_.dir && slide_.aim == 0 && robot_ && robot_->slides()) robot_->turnTask(-slide_.dir);
+    down_ = down;
+    slide_ = {};
+    settled_ = false;
+    dirty_ = true;
+}
+void Ui::moveSlide(float dt) {
+    if (!slide_.dir) return;
+    settled_ = false;
+    // Something took the screen meanwhile.
+    if (slide_.page != (screen_ == Screen::App) || !robot_ || !robot_->slides()) {
+        slide_ = {};
+        return;
+    }
+    slide_.x = lerp(slide_.x, slide_.aim, 1 - std::exp(-dt / (slide_.held ? 16.f : 62.f)));
+    if (!slide_.held && std::abs(slide_.x - slide_.aim) < 2) endSlide();
+}
+FREDO_HOT void Ui::drawSlide(Raster &r) const {
+    const int at = int(std::lround(slide_.x));
+    for (int y = r.clip.y0; y < r.clip.y1; ++y) {
+        Pixel *row = r.data + y * r.stride;
+        flood(row + r.clip.x0, r.clip.x1 - r.clip.x0, 0);
+        for (const auto &[from, x] : {std::pair<const Pixel *, int>{picture, at}, {arrival, at + slide_.dir * int(slideSpan)}}) {
+            const int x0 = std::max(r.clip.x0, x), x1 = std::min(r.clip.x1, x + size);
+            if (x1 > x0) std::memcpy(row + x0, from + y * size + x0 - x, sizeof(Pixel) * size_t(x1 - x0));
+        }
+    }
+    // They say which one it is: past the middle, the one that comes.
+    robot_->drawSlideDots(r, std::abs(slide_.x) > slideSpan / 2 ? 0 : -slide_.dir);
 }
 void Ui::takePicture() {
     lv_draw_buf_t buffer;
@@ -650,8 +760,8 @@ void Ui::moveCard(float dt) {
     }
     const Place up{202 + sway_ * .35f, 202 - lift_ * .35f, 1 - .5f * (1 - std::exp(-lift_ / 95)), 1};
     const float t = 1 - (1 - sat(fly_)) * (1 - sat(fly_));
-    const auto icon = slot(selected_, offset_, menuCount(), false);
-    cardPose_ = {lerp(up.x, icon.x, t), lerp(up.y, icon.y, t), lerp(up.scale, 35 / 202.f, t), 1 - smooth((fly_ - .4f) / .6f)};
+    const auto icon = slot(selected_, offset_, menuCount(), menuGrid(*this));
+    cardPose_ = {lerp(up.x, icon.x, t), lerp(up.y, icon.y, t), lerp(up.scale, 37 / 202.f, t), 1 - smooth((fly_ - .4f) / .6f)};
 }
 FREDO_HOT void Ui::drawCard(Raster &r) const {
     const auto &p = cardPose_;
@@ -679,7 +789,11 @@ FREDO_HOT void Ui::drawCard(Raster &r) const {
         r.arc(p.x, p.y, 202 * p.scale, -pi / 2, pi * 1.5f, 1.2f, mix(0, surfaceEdge, shown));
 }
 #endif
-bool Ui::responds(int x, int y) const { return view_ && view_->responds(x / k, y / k); }
+int Ui::tone() const { return robot_ ? robot_->taskTone(color) : color; }
+bool Ui::answering() const { return robot_ && robot_->mode == "view"; }
+bool Ui::robotReading() const { return robot_->reading(); }
+// The button that pauses the voice: below what an answer shows.
+constexpr float aloudX = 202, aloudY = 364, aloudRadius = 24;
 void Ui::pointerDown(int x, int y) {
     if (x < 0 || y < 0 || x >= size || y >= size)
         return;
@@ -692,6 +806,12 @@ void Ui::pointerDown(int x, int y) {
         if (events & Orbit::Boost) sound(Sound::Touch);
         return;
     }
+    if (aloudButton() && std::hypot(x / k - aloudX, y / k - aloudY) < aloudRadius + 10) {
+        aloudPressed_ = true;
+        used_ = now_;
+        return;
+    }
+    if (slide_.dir) endSlide();
     settled_ = false;
     down_ = true;
     dragging_ = false;
@@ -700,6 +820,7 @@ void Ui::pointerDown(int x, int y) {
     // About 6 mm along the lower rim.
     edge_ = !adaptive() && inApp() && y / k > 290 && std::hypot(x / k - 202, y / k - 202) > 148;
     if (edge_) takePicture(); // now, while the finger is still
+    pictured_ = false;
     if (view_ && !edge_)
         view_->touch(View::Touch::Down, x / k, y / k, now_);
     downX_ = rubX_ = x / k;
@@ -721,9 +842,24 @@ void Ui::pointerMove(int x, int y) {
         aimX_ = std::clamp((px - 202) / half, -1.f, 1.f);
         aimY_ = std::clamp((py - (adaptive() ? 202 : 188)) / half, -1.f, 1.f);
     }
-    if (screen_ == Screen::Face && !sleeping_) rub(px, py);
+    const bool slides = robot_ && robot_->slides(); // then a finger to the side is for them, not to tickle him
+    if ((screen_ == Screen::Face || slide_.dir) && !sleeping_) rub(px, py);
     if (!down_)
         return;
+    if (slides && !edge_ && strokes_ > 2) { // to and fro: they pet him
+        if (slide_.dir) slide_.aim = 0, endSlide();
+    } else if (slides && !edge_) {
+        const float dx = px - downX_;
+        // Painting it takes a few frames' time: a tap does not pay for it.
+        if (!pictured_ && !slide_.dir && std::abs(dx) > 4 && std::abs(dx) <= 12) takeSlide(false), pictured_ = true;
+        if (slide_.dir && dx * slide_.dir > 12) slide_.aim = 0, endSlide(); // the other way
+        if (!slide_.dir && std::abs(dx) > 12 && std::abs(dx) > 1.4f * std::abs(py - downY_)) beginSlide(dx < 0 ? 1 : -1);
+        if (slide_.dir) {
+            slide_.aim = std::clamp(dx * k, slide_.dir > 0 ? -slideSpan : 0.f, slide_.dir > 0 ? 0.f : slideSpan);
+            dirty_ = true;
+            return;
+        }
+    }
     if (edge_) {
         const float dx = std::abs(px - downX_), dy = std::abs(py - downY_);
         if (card_ == Card::Held) {
@@ -763,6 +899,7 @@ void Ui::pointerUp(int x, int y) {
     if (!down_)
         return;
     down_ = false;
+    if (holding_) return; // the minutes it was adding: not a long press
     if (playing()) {
         // Fingers touch the glass while they lean it: only a tap on him leaves.
         if (!dragging_ && now_ - pressed_ < 600 && std::hypot(downX_ - 202, downY_ - 202) < Maze::core)
@@ -770,6 +907,17 @@ void Ui::pointerUp(int x, int y) {
         return;
     }
     float px = x / k, py = y / k, dx = px - downX_, dy = py - downY_;
+    // Far enough, or a quick flick, also one too quick to have moved.
+    if (!edge_ && strokes_ < 3 && robot_ && robot_->slides() && (slide_.dir || (std::abs(dx) > 45 && std::abs(dx) > std::abs(dy)))) {
+        if (!slide_.dir) beginSlide(dx < 0 ? 1 : -1);
+        const float far = -dx * slide_.dir;
+        slide_.held = false;
+        slide_.aim = far > 90 || (far > 24 && now_ - pressed_ < 320) ? -slide_.dir * slideSpan : 0;
+        settled_ = false;
+        dirty_ = true;
+        return;
+    }
+    pictured_ = false;
     if (edge_) {
         edge_ = false;
         if (card_ == Card::Held) {
@@ -836,6 +984,7 @@ void Ui::pointerUp(int x, int y) {
         if (dy < -48 || (!dragging_ && py < 72))
             action(Action::Back);
     } else if (screen_ == Screen::App) {
+        if (robot_ && view_ == &robot_->content && dy < -48 && -dy > std::abs(dx) && robot_->turnMap(true)) return;
         if (dy > 48 || (!adaptive() && !dragging_ && py < 72))
             action(Action::Back);
         else if (std::abs(dx) > 45 && (adaptive() ? builtin() != Settings : !inApp())) // apps change along the rim
@@ -843,22 +992,22 @@ void Ui::pointerUp(int x, int y) {
     } else if (dragging_) {
         const float v = now_ - moved_ > 90 ? 0 : std::clamp(speed_, -2.5f, 2.5f);
         offset_ = std::clamp(startOffset_ - dy, 0.f, scrollLimit()); // a quick one may end without a move
-        const float from = std::round(startOffset_ / step);
+        const float step = menuGrid(*this).step, from = std::round(startOffset_ / step);
         float row = std::round((offset_ + v * 155) / step);
         // A short swipe still moves a row: going back to where it was looks like it was missed.
         if (row == from && std::abs(dy) > 20) row -= std::copysign(1.f, dy);
         target_ = std::clamp(row * step, 0.f, scrollLimit());
         scrolled_ = now_;
         if (scrollLimit() > 0) {
-            selected_ = int(target_ / step) * 3 + 4; // where the keys start from
+            selectShown(); // where the keys start from
             released_ = true;
         }
     } else if (!adaptive() && px < 58 && std::abs(py - 202) < 45)
         action(Action::Back);
     else
         for (int i = 0; i < menuCount(); i++) {
-            auto p = slot(i, offset_, menuCount(), adaptive());
-            if (std::hypot(px - p.x, py - p.y) < 40 * slotScale(p.y, adaptive())) {
+            auto p = slot(i, offset_, menuCount(), menuGrid(*this));
+            if (touches(px, py, p, menuGrid(*this))) {
                 open(i);
                 return;
             }
@@ -876,7 +1025,7 @@ void Ui::scroll(float delta) {
     target_ = std::clamp(target_ + delta / k, 0.f, scrollLimit());
     scrolled_ = now_;
     aimY_ = delta > 0 ? .6f : -.6f;
-    selected_ = int(std::round(target_ / step)) * 3 + 4;
+    selectShown();
     released_ = true;
 }
 bool Ui::resting(uint32_t now) const {
@@ -902,7 +1051,7 @@ bool Ui::update(uint32_t now) {
     if (leaning() || hot() || thinking_ || listening || connecting()) used_ = now;
     // A clip may already have ended while its eyes and lighting still return to neutral.
     const bool settling = previous_ != mood_ && now - started_ < 260;
-    bool active = settling || card_ != Card::None || (view_ && view_->scrolling()) || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
+    bool active = settling || card_ != Card::None || slide_.dir || (view_ && view_->scrolling()) || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
                   orbit_ != (screen_ == Screen::App ? 1 : 0) || std::abs(target_ - offset_) > .05f ||
                   playing() || inOrbit() || hot() || down_ || now - scrolled_ < 800 || now - paged_ < 1000 || micro_ != Micro::None || mood_ || attending_ || thinking_ || listening || restingBlink() > 0 ||
                   std::abs(gazeX_ - aimX_) + std::abs(gazeY_ - aimY_) > .02f;
@@ -941,6 +1090,11 @@ bool Ui::update(uint32_t now) {
     }
     orbit_ = advance(orbit_, screen_ == Screen::App, 280);
     moveCard(dt);
+    moveSlide(dt);
+    if (const float to = aloudButton(); aloudShown_ != to) {
+        aloudShown_ = advance(aloudShown_, aloudButton(), 180);
+        settled_ = false;
+    }
     if (const bool held = edge_ && dragging_ && card_ == Card::None; held || rim_ || rimLit_) {
         const float follow = 1 - std::exp(-dt / 45);
         rim_ = lerp(rim_, held ? rimAim_ : 0.f, follow);
@@ -949,7 +1103,7 @@ bool Ui::update(uint32_t now) {
         settled_ = false;
     }
     if (!down_ && now - scrolled_ > 110)
-        target_ = std::round(target_ / step) * step;
+        target_ = std::round(target_ / menuGrid(*this).step) * menuGrid(*this).step;
     offset_ = lerp(offset_, target_, 1 - std::exp(-dt / 48));
     if (std::abs(offset_ - target_) < .05f)
         offset_ = target_;
@@ -991,7 +1145,7 @@ bool Ui::update(uint32_t now) {
             settled_ = false;
         }
         if (focus >= 0) {
-            const auto p = slot(focus, offset_, menuCount(), adaptive());
+            const auto p = slot(focus, offset_, menuCount(), menuGrid(*this));
             aimX_ = adaptive() ? (p.x - 202) / 110 : .8f;
             aimY_ = adaptive() ? .65f : std::clamp((p.y - 202) / 135, -.8f, .8f);
         } else if (!down_ && now - scrolled_ > 480) { // back to looking at the whole grid
@@ -2159,8 +2313,78 @@ static void label(Raster &r, lv_obj_t *canvas, const char *text, const lv_font_t
     lv_draw_label(&ink.layer, &d, &area);
 }
 
-void Ui::write(Raster &r, const char *text, float x, float y, uint32_t color) const {
-    label(r, canvas_, text, &fredo22, x, y, color, 1);
+static const Art *artOf(const char *icon) {
+    char word[40];
+    Write(word) << ' ' << icon << ' ';
+    for (const auto &art : appArt)
+        if (*icon && std::strstr(art.icons, word)) return &art;
+    return nullptr;
+}
+// What goes on a menu disc. The clock's hands and the calendar's day are today's.
+constexpr const Art &calendarArt = appArt[0], &clockArt = appArt[1];
+static void paintArt(Raster &r, const Art &art, const std::tm &date, float x, float y, float radius) {
+    const float unit = radius / 32, u = unit * artScale;
+    const bool known = date.tm_year > 120;
+    if (art.main) r.mask(art.main, x, y, 2 * radius, 0xffffff, 1, artSize);
+    if (art.extra) r.mask(art.extra, x, y, 2 * radius, art.second, 1, artSize);
+    if (&art == &clockArt) {
+        constexpr Color ink = 0x10202c;
+        const float minutes = known ? date.tm_min : 10, hours = (known ? date.tm_hour % 12 : 10) + minutes / 60;
+        auto hand = [&](float turn, float length, float width) {
+            const float a = turn * 2 * pi;
+            r.line(x, y, x + std::sin(a) * length * u, y - std::cos(a) * length * u, width * u, ink);
+        };
+        hand(hours / 12, 9, 1.8f);
+        hand(minutes / 60, 15, 1.2f);
+        r.circle(x, y, 2.8f * u, art.second);
+    } else if (&art == &calendarArt) {
+        if (!known) return r.mask(iconMask("calendar-days"), x, y, 38 * unit, art.second);
+        const float side = 32 * u;
+        r.mask(weekdays[std::clamp(date.tm_wday, 0, 6)], x, y - 13 * u, side, art.second, 1, dayMaskSize);
+        const int tens = date.tm_mday / 10, ones = date.tm_mday % 10;
+        auto digit = [&](int n, float left) { // from the left edge of its ink
+            r.mask(dayDigits[n], x + (left + 16 - dayInk[n][0]) * u, y + 8.5f * u, side, 0x16202c, 1, dayMaskSize);
+            return dayInk[n][1] - dayInk[n][0];
+        };
+        auto wide = [](int n) { return dayInk[n][1] - dayInk[n][0]; };
+        constexpr float gap = 2.4f;
+        const float total = wide(ones) + (tens ? wide(tens) + gap : 0);
+        const float left = tens ? -total / 2 + digit(tens, -total / 2) + gap : -total / 2;
+        digit(ones, left);
+    }
+}
+// Each disc is painted once, with what is on it, and then copied: the menu moves whole.
+constexpr float discRadius = 37;
+constexpr int discSide = int(discRadius * k) * 2 + 5; // odd, with a margin for its edge
+static const Ui::Pixel *discPicture(int i, Color top, Color bottom, const Art *art, const uint8_t *mask, const std::tm &date) {
+    constexpr int kept = 16; // more than fit on the screen
+    struct Key {
+        Color top, bottom;
+        const void *drawing;
+        int moment;
+        bool operator==(const Key &o) const { return top == o.top && bottom == o.bottom && drawing == o.drawing && moment == o.moment; }
+    };
+    static Key keys[kept];
+    static FREDO_LARGE Ui::Pixel pictures[kept][discSide * discSide];
+    const int moment = art == &clockArt ? 1 + date.tm_hour * 60 + date.tm_min :
+                       art == &calendarArt ? 1 + date.tm_year * 400 + date.tm_yday : 1;
+    const Key key{top, bottom, art ? static_cast<const void *>(art) : mask, moment};
+    auto *picture = pictures[i % kept];
+    if (keys[i % kept] == key) return picture;
+    keys[i % kept] = key;
+    Raster r{};
+    r.data = picture;
+    r.stride = discSide;
+    r.clip = {0, 0, discSide, discSide};
+    constexpr int middle = discSide / 2;
+    for (int y = 0; y < discSide; ++y)
+        flood(picture + y * discSide, discSide, pack(mix(top, bottom, sat(((y - middle) / (discRadius * k) + 1) * .5f))));
+    if (art) paintArt(r, *art, date, middle / k, middle / k, discRadius);
+    else if (mask) r.mask(mask, middle / k, middle / k, 40, 0xffffff, 1);
+    return picture;
+}
+void Ui::write(Raster &r, const char *text, float x, float y, uint32_t color, bool large) const {
+    label(r, canvas_, text, large ? &fredo34 : &fredo22, x, y, color, 1);
 }
 
 void Ui::paintOrbit(Raster &r, float shown) {
@@ -2172,27 +2396,17 @@ void Ui::paintOrbit(Raster &r, float shown) {
 
 // Only ten large glyphs are stored in flash. Draw the accent separator separately.
 static void clockCard(Raster &r, lv_obj_t *canvas, const std::tm &date, float x, float opacity) {
-    char hours[8], minutes[8], day[32];
+    static constexpr const char *days[] = {"domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"};
+    static constexpr const char *months[] = {"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+                                             "agosto", "septiembre", "octubre", "noviembre", "diciembre"};
+    char hours[8], minutes[8], day[48];
     Write(hours).digits(date.tm_hour, 2);
     Write(minutes).digits(date.tm_min, 2);
-    (Write(day).digits(date.tm_mday, 2) << " / ").digits(date.tm_mon + 1, 2) << " / " << date.tm_year + 1900;
-    {
-        label(r, canvas, "R E L O J", &fredo22, x, 129, popAqua, opacity);
-        label(r, canvas, hours, &fredo86, x-62, 191, paper, opacity);
-        label(r, canvas, minutes, &fredo86, x+62, 191, paper, opacity);
-        label(r, canvas, day, &fredo34, x, 249, paper, opacity);
-    }
-    for (int side : {-1, 1}) {
-        r.circle(x, 191 + side * 13, 8, popCoral, opacity);
-        for (int tick = 1; tick <= 4; ++tick) {
-            const float px = x + side * tick * 23;
-            r.line(px, 278, px, 286, 2, popGold, opacity);
-        }
-    }
-    for (int j = 0; j < 14; ++j) {
-        const float half = (14 - j) * .62f;
-        r.line(x-half, 276+j, x+half, 276+j, .85f, popCoral, opacity);
-    }
+    Write(day) << days[std::clamp(date.tm_wday, 0, 6)] << ' ' << date.tm_mday << " de " << months[std::clamp(date.tm_mon, 0, 11)];
+    label(r, canvas, hours, &fredo108, x - 77, 192, paper, opacity);
+    label(r, canvas, minutes, &fredo108, x + 77, 192, paper, opacity);
+    label(r, canvas, day, &fredo34, x, 268, 0x96c9e6, opacity);
+    for (int side : {-1, 1}) r.circle(x, 192 + side * 17, 9, popCoral, opacity);
 }
 
 #ifdef FREDO_FLOATING
@@ -2267,6 +2481,16 @@ static void dim(Raster &r, float light) {
 // The whole scene, clipped to the raster. The pet keeps its content while only the
 // head moves (staticContent); stripes always hold everything they cover.
 void Ui::paint(Raster &r, bool staticContent) {
+#ifndef FREDO_FLOATING
+    if (sliding()) {
+        if (r.dry) { r.box = {0, 0, size, size}; return; }
+        drawSlide(r);
+        r.finishCircle();
+        if (!dimsPanel && light() < 1) dim(r, light());
+        return;
+    }
+#endif
+    const int color = tone();
     constexpr int band = 72;
     const bool top = screen_ == Screen::App;
     // Behind an open app. While it fades in, the board follows it on every other frame:
@@ -2340,44 +2564,82 @@ void Ui::paint(Raster &r, bool staticContent) {
                  color ? mix(tone[0], tone[1], .36f) : gel, color ? tone[3] : gelEdge);
         if (r.dry || r.layout)
             features_ = features;
+        // In an app, a touch on the head goes back: an arrow beside the eyes says so.
+        const float back = backArrow() ? smooth((o - .75f) / .25f) : 0; // once the head is up there
+        if (back > 0) {
+            const float x = (r.layout ? r.layout->x : 202) - 37, y = r.layout ? r.layout->eyesY : 27;
+            for (const float tip : {-6.5f, 6.5f}) r.line(x + 4, y + tip, x - 3, y, 1.4f, paper, back);
+        }
     };
     // The menu's discs, worked out once per frame.
     struct Disc {
-        float x, y, zoom, radius;
-        Color fill, glyph;
+        float x, y, zoom, radius, lit, nameX;
+        const Art *art;
+        Color top, bottom;
         const uint8_t *mask;
         const char *initials;
+        const Pixel *picture;
+        char name[48];
     };
     static Disc discs[15]; // five rows show at most
     static int discCount;
     const bool grid = !staticContent && menu > 0;
+    const auto shape = menuGrid(*this);
     auto placeIcons = [&] {
         discCount = 0;
         for (int i = 0; i < menuCount() && discCount < int(std::size(discs)); i++) {
-            auto p = slot(i, offset_, menuCount(), r.layout);
+            const auto p = slot(i, offset_, menuCount(), shape);
             if (p.y < -38 || p.y > 442)
                 continue;
-            const auto *saved = i<extra ? &robot_->modules[i] : nullptr;
-            const auto &app = apps[saved ? i%own : i-extra];
-            const auto mask = saved ? iconMask(saved->icon.c_str()) : app.mask;
-            const float scale = menu * slotScale(p.y, r.layout);
+            const float scale = menu * slotScale(p.y, shape);
             if (scale < .025f)
                 continue;
-            const float zoom = scale * (1 + .04f * smooth(1 - std::abs(p.y - 202) / step));
-            const float active = focus == i ? highlight : 0.f;
-            discs[discCount++] = {p.x + (1 - menu) * 20, p.y, zoom, (35 + 2 * active) * zoom, mix(iconDisc, app.fg, active),
-                                  mix(app.fg, inkBlack, smooth((active - .48f) / .2f)), mask,
-                                  mask ? nullptr : saved->initials.c_str()};
+            const auto *saved = i<extra ? &robot_->modules[i] : nullptr;
+            const char *icon = saved ? saved->icon.c_str() : apps[i-extra].icon;
+            const float lit = focus == i ? highlight : 0.f;
+            auto &d = discs[discCount++];
+            d = {p.x + (1 - menu) * 20, p.y, scale, discRadius * scale, lit, 0, artOf(icon), 0, 0, nullptr, nullptr, nullptr, {}};
+            if (d.art) d.top = d.art->top, d.bottom = d.art->bottom;
+            else {
+                unsigned sum = 0;
+                for (const char c : saved->name) sum = sum * 31 + uint8_t(c);
+                const auto &pair = otherDiscs[sum % std::size(otherDiscs)];
+                d.top = pair[0], d.bottom = pair[1];
+                d.mask = iconMask(icon);
+                d.initials = saved->initials.c_str();
+            }
+            d.picture = discPicture(i, d.top, d.bottom, d.art, d.mask, date_);
+            if (!shape.list) continue;
+            // Its name, up to where the round screen ends.
+            const float left = p.x + 46, dy = std::abs(p.y - 202) + 10;
+            const float room = (202 + std::sqrt(std::max(0.f, 200 * 200 - dy * dy)) - left) * k;
+            const char *full = saved ? saved->name.c_str() : appNames[i-extra];
+            lv_point_t wide;
+            size_t bytes = std::min(std::strlen(full), sizeof d.name - 4);
+            for (;;) {
+                while (bytes && (full[bytes] & 0xc0) == 0x80) --bytes; // whole letters
+                std::memcpy(d.name, full, bytes);
+                std::strcpy(d.name + bytes, full[bytes] ? "…" : "");
+                lv_text_get_size(&wide, d.name, &fredo34, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+                if (wide.x <= room || !bytes) break;
+                --bytes;
+            }
+            d.nameX = left + (1 - menu) * 20 + wide.x / k / 2;
         }
     };
     auto icons = [&] {
         for (int i = 0; i < discCount; ++i) {
             const auto &d = discs[i];
-            if (!r.layout && ((d.y + d.radius) * k + 2 < r.clip.y0 || (d.y - d.radius) * k - 2 > r.clip.y1))
+            if (!r.layout && ((d.y + d.radius + 6) * k + 2 < r.clip.y0 || (d.y - d.radius - 6) * k - 2 > r.clip.y1))
                 continue;
-            r.circle(d.x, d.y, d.radius, d.fill);
-            if (d.mask) r.mask(d.mask, d.x, d.y, 40 * d.zoom, d.glyph, 1);
-            else if (d.zoom > .5f) label(r, canvas_, d.initials, &fredo34, d.x, d.y, d.glyph, d.zoom);
+            if (d.lit > 0 && r.layout) r.ring(d.x, d.y, d.radius + 3.2f * d.zoom, 2 * d.zoom, paper, d.lit);
+            else if (d.lit > 0) { // on black, two discs are cheaper than a ring
+                r.circle(d.x, d.y, d.radius + 4.2f * d.zoom, mix(0, paper, d.lit));
+                r.circle(d.x, d.y, d.radius + 2.2f * d.zoom, 0);
+            }
+            r.sprite(d.picture, discSide, discRadius, d.x, d.y, d.radius);
+            if (!d.art && !d.mask && d.zoom > .5f) label(r, canvas_, d.initials, &fredo34, d.x, d.y, 0xffffff, d.zoom);
+            if (shape.list && d.zoom > .5f) label(r, canvas_, d.name, &fredo34, d.nameX, d.y, paper, sat((d.zoom - .5f) / .4f));
         }
     };
     clear();
@@ -2406,7 +2668,8 @@ void Ui::paint(Raster &r, bool staticContent) {
         drawCard(r);
     } else if (!staticContent && view_ && appAlpha > 0) {
         const float shown = appAlpha * smooth((now_ - paged_) / 195.f);
-        view_->draw(r, canvas_, now_, shown);
+        if (robot_ && robot_->onMap() && view_ == &robot_->content && !r.layout) robot_->drawMap(r, shown);
+        else view_->draw(r, canvas_, now_, shown);
         if (!r.layout) paintPulse(r, surface, shown);
     } else if (!staticContent && appAlpha > 0 && sample==Clock) {
         clockCard(r, canvas_, date_, 202 + direction_ * 300 * (1-page), appAlpha * (direction_ ? page : 1.f));
@@ -2437,6 +2700,12 @@ void Ui::paint(Raster &r, bool staticContent) {
         constexpr float half = 11 * pi / 180;
         const float at = pi / 2 - rim_;
         r.arc(202, 202, 189, at - half, at + half, 2.5f + .5f * rimLit_, mix(backdrop ? surface : 0, mix(0x4a6677, paper, rimLit_), appAlpha));
+    }
+    if (!r.dry && !r.layout && !staticContent && !carried && aloudShown_ > 0) {
+        const bool paused = aloud_ == Aloud::Paused;
+        const float grown = smooth(aloudShown_);
+        r.circle(aloudX, aloudY, aloudRadius * grown, paused ? 0x13e6df : 0x2a3f52);
+        r.mask(iconMask(paused ? "play" : "pause"), aloudX, aloudY, 30 * grown, paused ? 0x08101b : paper);
     }
     // The panel's handle: it closes upwards.
     if (!r.dry && showing(Over::Quick) && appAlpha > 0) r.line(182, 356, 222, 356, 2.5f, mix(0, 0x294251, appAlpha));

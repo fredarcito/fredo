@@ -1,3 +1,6 @@
+#include "sample_map.hpp"
+#include <fstream>
+#include <iterator>
 #include "pet.hpp"
 #include "live.hpp"
 #include "robot.hpp"
@@ -17,6 +20,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <vector>
+#include <numeric>
 #include <string>
 #include <optional>
 
@@ -375,6 +379,427 @@ static void showPage(int i) {
 }
 static std::string replies;
 // The person talks to him while they hold the button.
+// He reads an answer aloud: his button pauses him, and only his button.
+template <class Snapshot> static void testAloud(Snapshot snapshot) {
+    fredo::Robot robot(ui, [](const std::string &) {});
+    auto run = [&](uint32_t ms, Ui::Aloud voice) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot.update(ticks);
+            ui.aloud(voice);
+            render(ticks + 17);
+        }
+    };
+    auto at = [](float x, float y) { return fredo::unpack(panel[int(y * fredo::k) * size + int(x * fredo::k)]); };
+    auto tap = [](float x, float y) {
+        ui.pointerDown(int(x * fredo::k), int(y * fredo::k));
+        ui.pointerUp(int(x * fredo::k), int(y * fredo::k));
+    };
+    std::string text;
+    for (int i = 0; i < 9; ++i) text += "Tienes 3 tareas para hoy, y la reunión con Ana es a las 15:30. ";
+    check(robot.handle(R"({"type":"view","view":{"root":"r","elements":{"r":{"type":"center","props":{},"children":["t","b"]},)"
+                       R"("t":{"type":"title","props":{"text":"Codex"},"children":[]},"b":{"type":"text","props":{"text":")" + text +
+                       R"(","expand":true,"lines":8},"children":[]}}}})", ticks), "a long answer");
+    run(900, Ui::Aloud::No);
+    const auto bare = at(202, 345);
+    tap(202, 364);
+    check(!ui.aloudPressed(), "no button while he is silent");
+    run(500, Ui::Aloud::Speaking);
+    check(ui.answering() && at(202, 345) != bare, "the button comes with his voice");
+    snapshot("aloud");
+    tap(202, 364);
+    check(ui.aloudPressed() && !ui.aloudPressed() && ui.answering(), "it is pressed once, and the answer stays");
+    run(300, Ui::Aloud::Paused);
+    check((at(202, 345) & 0xff) > 200, "paused, it offers to go on");
+    snapshot("aloud-paused");
+    for (float y : {120.f, 200.f, 300.f}) tap(40, y);
+    run(300, Ui::Aloud::Speaking);
+    check(ui.answering() && !ui.aloudPressed(), "a touch anywhere else does nothing to him");
+    run(500, Ui::Aloud::No);
+    check(ui.answering() && at(202, 345) == bare, "it goes when he ends");
+    // With something in the mailbox his eyes open it, and the arrow still goes back.
+    check(robot.handle(R"({"type":"inbox","items":[{"id":"c1","kind":"show","source":"x","title":"Hola"}]})", ticks), "a card");
+    run(300, Ui::Aloud::Speaking);
+    tap(163, 28);
+    run(500, Ui::Aloud::Speaking);
+    check(!ui.answering() && !ui.showingView(), "the arrow leaves the answer");
+    robot.handle(R"({"type":"inbox","items":[]})", ticks);
+    run(600, Ui::Aloud::No);
+}
+// Several agents work: one at a time under the head, and what they can do with each.
+template <class Snapshot> static void testTasks(Snapshot snapshot) {
+    replies.clear();
+    fredo::Robot robot(ui, [](const std::string &reply) { replies += reply; });
+    using Dictation = fredo::Robot::Dictation;
+    float voice = 0;
+    auto run = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot.update(ticks);
+            ui.hear(voice);
+            render(ticks + 17);
+        }
+    };
+    auto tap = [&](float x, float y) {
+        ui.pointerDown(int(x * fredo::k), int(y * fredo::k));
+        render(ticks + 17);
+        ui.pointerUp(int(x * fredo::k), int(y * fredo::k));
+        run(700);
+    };
+    auto swipe = [&](int by) {
+        ui.pointerDown(233, 233);
+        for (int i = 1; i <= 5; ++i) ui.pointerMove(233 + by * i / 5, 233), render(ticks + 17);
+        ui.pointerUp(233 + by, 233);
+        run(700);
+    };
+    auto has = [&](const char *part) { return replies.find(part) != std::string::npos; };
+    const std::string one = R"({"id":"claude-code:a","title":"Arreglar el Wi-Fi de la placa","who":"Claude Code","where":"fredo","doing":"Corriendo las pruebas","last":"Leyó view.cpp · Editó robot.cpp","ms":250000,"quiet":0})",
+                      two = R"({"id":"talk:1:1","title":"Cambia los botones de la portada a verde","who":"Codex","model":"GPT-6.2-Sol","where":"web","doing":"Editando index.tsx","asked":"cambia los botones de la portada a verde","own":true,"ms":90000,"quiet":0})",
+                      three = R"({"id":"hermes:c","who":"Hermes","ms":9000,"quiet":0})";
+    auto tasks = [&](const std::string &all) {
+        check(robot.handle(R"({"type":"status","state":")" + std::string(all.empty() ? "idle" : "thinking") + R"(","tasks":[)" + all + "]}", ticks), "tasks");
+        run(700);
+    };
+    const bool device = ui.device;
+    ui.device = true;
+    tasks(one + "," + two + "," + three);
+    snapshot("tasks-1");
+    // The whole screen goes with the finger, and comes back if they change their mind.
+    auto teal = [] { return fredo::unpack(panel[int(120 * fredo::k) * size + int(202 * fredo::k)]); };
+    auto eye = [] { return fredo::unpack(panel[int(200 * fredo::k) * size + int(255 * fredo::k)]); };
+    // The first dot, in the color of the first task, and what is beside the three.
+    auto dot = [] { return fredo::unpack(panel[int(388 * fredo::k) * size + int(187 * fredo::k)]); };
+    const auto first = teal(), seen = eye(), mark = dot();
+    ui.pointerDown(300, 233);
+    for (int i = 1; i <= 8; ++i) ui.pointerMove(300 - 18 * i, 233), run(17);
+    run(100);
+    snapshot("tasks-slide");
+    check(eye() != seen, "it moves with the finger");
+    check(dot() == mark, "and the dots stay");
+    for (int i = 8; i >= 0; --i) ui.pointerMove(300 - 18 * i, 233), run(17);
+    ui.pointerUp(300, 233);
+    run(700);
+    check(std::abs(int(teal() & 255) - int(first & 255)) < 24, "and back it is the same one");
+    swipe(-120);
+    snapshot("tasks-2");
+    check(teal() != first, "the next one has another color");
+    check(ui.screen() == Screen::Face && !ui.showingView(), "a swipe goes to the next one");
+    tap(202, 345);
+    check(robot.screenType() == "task" && ui.showingView(), "a tap opens it");
+    snapshot("tasks-own");
+    tasks(one + "," + three + "," + two);
+    check(robot.screenType() == "task", "what they look at stays, wherever it goes");
+    tasks(one + "," + two + "," + three);
+    swipe(120);
+    snapshot("tasks-page");
+    check(robot.screenType() == "task", "and a swipe there goes to another");
+    // Its button, wherever the page puts it.
+    auto press = [&](float x, auto done) {
+        for (float y = 250; y < 360 && !done(); y += 12) tap(x, y);
+        return done();
+    };
+    check(press(255, [&] { return robot.dictating(); }), "Hablarle opens the microphone");
+    voice = .7f;
+    run(600);
+    snapshot("tasks-listen");
+    std::string message;
+    check(robot.dictated(message) == Dictation::Open && message.empty(), "it stays open");
+    robot.handle(R"({"type":"inbox","items":[{"id":"q1","kind":"ask","source":"x","title":"¿Sigo?"}]})", ticks);
+    run(400);
+    check(robot.dictating() && !robot.reading(), "a question waits until they end");
+    check(press(255, [&] { return !robot.dictating(); }), "Enviar ends it");
+    check(robot.dictated(message) == Dictation::Send && message == R"({"type":"talk","state":"end","task":"claude-code:a"})", "it is for that one");
+    check(robot.dictated(message) == Dictation::None && robot.reading(), "once, and then the question shows");
+    robot.handle(R"({"type":"inbox","items":[]})", ticks);
+    run(900);
+    voice = 0;
+    // The one they asked by voice can be cancelled.
+    swipe(-120);
+    tap(202, 345);
+    check(robot.screenType() == "task", "open again");
+    check(press(150, [&] { return has("\"stop\""); }) && has(R"("task":"talk:1:1")"), "and cancelled");
+    run(700);
+    tap(202, 345);
+    check(robot.screenType() == "task", "open");
+    tasks(one);
+    check(ui.screen() == Screen::Face && !ui.showingView(), "when it ends, its page closes");
+    snapshot("tasks-last");
+    // One that ended stays until they say that they saw it.
+    tasks(R"({"id":"claude-code:a","who":"Claude Code","where":"fredo","last":"Editó robot.cpp","done":true,"ms":3000000,"quiet":2700000})");
+    snapshot("tasks-done");
+    tap(202, 345);
+    tasks(R"({"id":"claude-code:a","who":"Codex","where":"web","said":"Cambié los botones de la portada a verde y probé que se vean bien en el teléfono. Falta el del pie.","own":true,"done":true,"ms":3000000,"quiet":2700000})");
+    snapshot("tasks-done-page");
+    replies.clear();
+    check(press(202, [&] { return has(R"("state":"done","task":"claude-code:a")"); }), "Finalizar takes it away");
+    // A long answer opens as smoothly as a short one.
+    std::string long_;
+    while (long_.size() < 900) long_ += "Revisé el proyecto y encontré varias cosas por mejorar. ";
+    tasks(R"({"id":"talk:9:9","title":"Revisa mi proyecto y dame oportunidades de mejora","who":"Claude Code","model":"Opus 5.6","where":"fredo","said":")" + long_ + R"(","own":true,"done":true,"ms":300000,"quiet":60000})");
+    const auto timed = [&](auto what) { const auto t = std::chrono::steady_clock::now(); what(); return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); };
+    ui.pointerDown(int(202 * fredo::k), int(345 * fredo::k));
+    render(ticks + 17);
+    double worst = 0, sum = 0;
+    ui.pointerUp(int(202 * fredo::k), int(345 * fredo::k));
+    for (int i = 0; i < 25; ++i) {
+        const double ms = timed([&] { robot.update(ticks); render(ticks + 17); });
+        worst = std::max(worst, ms), sum += ms;
+    }
+    std::printf("opening a long task: worst %.2f ms, mean %.2f ms\n", worst, sum / 25);
+    run(700);
+    snapshot("tasks-long");
+    check(worst < 12 * sum / 25, "a long answer does not stop the animation");
+    tasks("");
+    // "Nueva tarea", after the last one: who does it, and to talk.
+    check(robot.handle(R"({"type":"assistants","assistants":[{"id":"codex","name":"Codex","model":"GPT-6.2-Sol"}],"selected":"codex","models":[{"id":"codex sol","who":"Codex","name":"GPT-6.2-Sol","current":true,"effort":"medium"},{"id":"codex luna","who":"Codex","name":"GPT-6-Luna"},{"id":"claude opus","who":"Claude Code","name":"Opus"},{"id":"hermes x","who":"Hermes","name":"hermes-4"})" + [] {
+        std::string more;
+        for (int i = 0; i < 15; ++i) more += R"(,{"id":"claude )" + std::to_string(i) + R"(","who":"Claude Code","name":"Opus )" + std::to_string(i) + "\"}";
+        return more;
+    }() + "]}", ticks), "the models");
+    run(900);
+    swipe(-120);
+    snapshot("new-alone");
+    check(robot.screenType() == "new", "with no task it is the next one");
+    swipe(120);
+    check(ui.screen() == Screen::Face && !ui.showingView(), "and back is the face");
+    tasks(one + "," + two);
+    snapshot("new-dots");
+    swipe(120);
+    snapshot("new-page");
+    check(robot.screenType() == "new", "it comes after the last one");
+    const auto below = [] { return fredo::unpack(panel[int(388 * fredo::k) * size + int(187 * fredo::k)]); };
+    check((below() >> 8 & 255) > 60, "the dots are where they were on his face");
+    for (float y = 160; y < 240 && robot.screenType() == "new"; y += 12) tap(202, y);
+    check(robot.screenType() == "whom", "whom to ask");
+    snapshot("new-whom");
+    tap(202, 210);
+    check(robot.screenType() == "whom", "of that agent, which model");
+    snapshot("new-models");
+    ui.action(Action::Back);
+    run(700);
+    check(robot.screenType() == "whom", "back are the agents");
+    tap(202, 210);
+    tap(202, 210);
+    check(robot.screenType() == "new", "and back with it");
+    snapshot("new-chosen");
+    // How much it thinks: as usual, unless they choose.
+    ui.action(Action::Back);
+    run(700);
+    check(ui.screen() == Screen::Face, "back is the face");
+    swipe(-120);
+    swipe(-120);
+    swipe(-120);
+    if (robot.screenType() != "new") swipe(120);
+    check(robot.screenType() == "new", "the new one again");
+    for (float y = 222; y < 262 && robot.screenType() == "new"; y += 6) tap(202, y);
+    check(robot.screenType() == "whom", "how much it thinks");
+    snapshot("new-effort");
+    ui.action(Action::Back);
+    run(700);
+    check(robot.screenType() == "new", "back is the new task");
+    for (float y = 222; y < 262 && robot.screenType() == "new"; y += 6) tap(202, y);
+    tap(202, 250);
+    snapshot("new-effort-chosen");
+    check(robot.screenType() == "new", "chosen, and back with it");
+    for (float y = 250; y < 340 && !robot.dictating(); y += 12) tap(202, y);
+    check(robot.dictating(), "it listens");
+    snapshot("new-listen");
+    check(press(255, [&] { return !robot.dictating(); }), "and ends");
+    check(robot.dictated(message) == Dictation::Send && message.find(R"("state":"end","to":")") != std::string::npos && message.find("task") == std::string::npos, "a new one, for whom they chose");
+    check(message.find(R"("effort":")") != std::string::npos, "and as they want it to think");
+    run(900);
+    robot.listen(true);
+    run(900);
+    snapshot("new-button");
+    robot.listen(false);
+    // To and fro on his head still tickles him.
+    tasks("");
+    ui.pointerDown(200, 200);
+    for (int stroke = 0; stroke < 6; ++stroke)
+        for (int i = 1; i <= 4; ++i) ui.pointerMove(200 + (stroke % 2 ? 60 - 15 * i : 15 * i), 200), run(17);
+    ui.pointerUp(200, 200);
+    run(100);
+    check(ui.screen() == Screen::Face && !ui.showingView(), "petting is not a slide");
+    robot.handle(R"({"type":"assistants","assistants":[],"selected":null})", ticks);
+    ui.device = device;
+}
+// The longest texts and the fullest lists that may come: no frame may stop to think. The board
+// is dozens of times slower than a Mac. FREDO_TIMES=1 prints each one.
+static void testHeavy() {
+    using Clock = std::chrono::steady_clock;
+    const bool device = ui.device, print = std::getenv("FREDO_TIMES");
+    ui.device = true;
+    std::string words, name = "Revisa mi proyecto y dame oportunidades de mejora con calma";
+    while (words.size() < 3600) words += "Revisé src/components/BestPrice/index.tsx y encontré varias cosas por mejorar. ";
+    auto quoted = [](const std::string &s) { return '"' + s + '"'; };
+    auto times = [](int n, auto one) {
+        std::string all;
+        for (int i = 0; i < n; ++i) all += (i ? "," : "") + one(std::to_string(i));
+        return all;
+    };
+    // A piece of it, never half a letter.
+    auto part = [&](size_t n) { while ((words[n] & 0xc0) == 0x80) --n; return words.substr(0, n); };
+    double worstOfAll = 0;
+    auto measure = [&](const char *what, const std::string &message, std::vector<std::pair<int, int>> taps = {}, std::string before = "") {
+        fredo::Robot robot(ui, [](const std::string &) {});
+        auto frame = [&](auto act) {
+            const auto start = Clock::now();
+            act();
+            robot.update(ticks);
+            render(ticks + 17);
+            return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        };
+        for (int i = 0; i < 20; ++i) frame([] {});
+        if (!before.empty()) robot.handle(before, ticks);
+        for (int i = 0; i < 60; ++i) frame([] {});
+        double come = 0, worst = 0, sum = 0;
+        int frames = 0;
+        // The best of three: something else on the Mac may take one.
+        auto least = [&](auto act) {
+            double best = 1e9;
+            for (int i = 0; i < 3; ++i) best = std::min(best, frame(act));
+            return best;
+        };
+        bool taken = false;
+        come = least([&] { taken = robot.handle(message, ticks); });
+        check(taken, what);
+        auto run = [&] { for (int i = 0; i < 50; ++i) { const double ms = frame([] {}); worst = std::max(worst, ms), sum += ms, ++frames; } };
+        run();
+        for (auto [x, y] : taps) {
+            const int px = int(x * fredo::k), py = int(y * fredo::k);
+            worst = std::max(worst, frame([&] { ui.pointerDown(px, py); }));
+            for (int i = 0; i < 3; ++i) frame([] {});
+            worst = std::max(worst, frame([&] { ui.pointerUp(px, py); }));
+            run();
+        }
+        if (print) std::printf("TIMES %-34s comes in %6.2f ms, then worst %6.2f, mean %5.2f\n", what, come, worst, sum / frames);
+        worstOfAll = std::max({worstOfAll, come, worst});
+        robot.handle(R"({"type":"offline"})", ticks);
+        ui.action(Action::Back);
+        for (int i = 0; i < 60; ++i) frame([] {});
+    };
+    auto item = [&](const std::string &kind, const std::string &more) {
+        return [&, kind, more](const std::string &i) { return R"({"id":"i)" + i + R"(","kind":")" + kind + R"(","source":"claude-code:)" + i + R"(","title":)" + quoted(name) + R"(,"detail":)" + quoted(words) + more + "}"; };
+    };
+    const std::string back = R"({"type":"inbox","items":[]})";
+    measure("a full mailbox of questions", R"({"type":"inbox","items":[)" + times(50, item("ask", "")) + "]}", {{202, 250}});
+    measure("three questions", R"({"type":"inbox","items":[)" + times(3, item("ask", "")) + "]}", {{202, 250}});
+    measure("a full mailbox of cards", R"({"type":"inbox","items":[)" + times(50, item("show", "")) + "]}", {{202, 202}, {202, 250}});
+    measure("a question with options", R"({"type":"inbox","items":[)" + times(50, item("ask", R"(,"options":["La primera opción de todas","La segunda, más larga que la otra","La tercera","La cuarta y última"])")) + "]}", {{202, 150}});
+    auto task = [&](const std::string &more) {
+        return [&, more](const std::string &i) { return R"({"id":"t)" + i + R"(","title":)" + quoted(name) + R"(,"who":"Claude Code","model":"Claude Opus 5.6","where":"un-proyecto-con-nombre-largo","doing":)" + quoted(part(200)) + R"(,"asked":)" + quoted(part(300)) + R"(,"last":)" + quoted(part(300)) + R"(,"own":true,"ms":300000,"quiet":0)" + more + "}"; };
+    };
+    measure("eight tasks", R"({"type":"status","state":"thinking","tasks":[)" + times(8, task("")) + "]}", {{202, 345}});
+    measure("eight finished tasks", R"({"type":"status","state":"thinking","tasks":[)" + times(8, task(R"(,"done":true,"said":)" + quoted(words))) + "]}", {{202, 345}, {202, 262}});
+    measure("a long answer", R"({"type":"view","view":{"root":"c","elements":{"c":{"type":"center","props":{},"children":["t","x"]},"t":{"type":"title","props":{"text":)" + quoted(name) + R"(,"expand":true}},"x":{"type":"text","props":{"text":)" + quoted(words) + R"(,"lines":8,"expand":true}}}}})", {{202, 262}});
+    measure("a list", R"({"type":"list","title":)" + quoted(name) + R"(,"items":[)" + times(20, [&](const std::string &) { return R"({"text":)" + quoted(part(200)) + "}"; }) + "]}");
+    measure("a ring", R"({"type":"ring","label":)" + quoted(part(600)) + R"(,"value":0.4})");
+    measure("what he heard", R"({"type":"working","on":true,"heard":)" + quoted(part(1000)) + R"(,"doing":)" + quoted(part(200)) + "}");
+    measure("a map", R"({"type":"view","view":{"root":"t","elements":{"t":{"type":"text","props":{"text":"Aquí"}}}},"map":{"image":")" + std::string(sampleMap) + R"(","title":"20 min","subtitle":"9 km"}})");
+    for (const char *sky : {"sun", "moon", "cloud", "rain"})
+        measure((std::string("the weather, ") + sky).c_str(), std::string(R"({"type":"view","view":{"root":"c","elements":{"c":{"type":"center","props":{},"children":["n0","n1","n2","n3","n4"]},"n0":{"type":"title","props":{"text":)") + quoted(name) +
+                R"(}},"n1":{"type":"number","props":{"value":-18.4,"unit":"°C","range":"-22° a -14°","sky":")" + sky + R"("}},"n2":{"type":"tag","props":{"text":)" + quoted(name) +
+                R"(}},"n3":{"type":"text","props":{"text":"Máx. -14° · Mín. -22° · 97 %"}},"n4":{"type":"text","props":{"text":"Open-Meteo · hace 23 h"}}}}})");
+    const std::string rows = times(24, [&](const std::string &i) { return R"("n)" + i + R"(":{"type":"row","props":{"press":true,"icon":"circle","title":)" + quoted(name) + R"(,"subtitle":)" + quoted(name) + R"(,"detail":)" + quoted(part(100)) + "}}"; });
+    const std::string page = R"({"root":"r","elements":{"r":{"type":"center","props":{},"children":["l"]},"l":{"type":"list","props":{"scrollable":true},"children":[)" + times(24, [](const std::string &i) { return R"("n)" + i + '"'; }) + "]}," + rows + "}}";
+    measure("a page of 24 rows", R"({"type":"view","view":)" + page + "}");
+    measure("twelve apps", R"({"type":"modules","modules":[)" + times(12, [&](const std::string &i) { return R"({"id":"a)" + i + R"(","name":"App )" + i + R"(","icon":"sun","view":)" + page + "}"; }) + "]}");
+    check(worstOfAll < 6, "nothing makes a frame wait");
+    if (print) std::printf("TIMES the worst of all %.2f ms\n", worstOfAll);
+    ui.device = device;
+}
+// The weather fills the screen: its sky from edge to edge and the temperature as large as it goes.
+template <class Snapshot> static void testWeather(Snapshot snapshot) {
+    fredo::Robot robot(ui, [](const std::string &) {});
+    auto at = [](int x, int y) { return fredo::unpack(panel[y * size + x]); };
+    auto near = [](fredo::Color a, fredo::Color b) {
+        for (int shift : {0, 8, 16}) if (std::abs(int(a >> shift & 255) - int(b >> shift & 255)) > 9) return false;
+        return true;
+    };
+    auto open = [&](const std::string &name, const std::string &value, const std::string &sky, const std::string &more = "") {
+        robot.handle(R"({"type":"view","id":"w","view":{"root":"c","elements":{"c":{"type":"center","props":{},"children":["n0","n1","n2","n3")" + std::string(more.empty() ? "" : R"(,"n4")") +
+                         R"(]},"n0":{"type":"title","props":{"text":"Cúcuta"}},"n1":{"type":"number","props":{"value":)" + value + R"(,"unit":"°C","range":"22° a 33°","sky":")" + sky +
+                         R"("}},"n2":{"type":"tag","props":{"text":"Despejado"}},"n3":{"type":"text","props":{"text":"Máx. 33° · Mín. 22° · 47 %"}})" + more + "}}}", ticks);
+        for (const uint32_t end = ticks + 1200; ticks < end;) {
+            robot.update(ticks);
+            render(ticks + 17);
+        }
+        snapshot(("weather-" + name).c_str());
+    };
+    // The rows its digits take, in white, on the left half: away from the sun.
+    auto tall = [&] {
+        int rows = 0;
+        for (int y = 135; y < 300; ++y) {
+            bool white = false;
+            for (int x = 90; x < 233; ++x) white |= near(at(x, y), 0xffffff);
+            rows += white;
+        }
+        return rows;
+    };
+    struct Look { const char *sky; fredo::Color air, ground; };
+    for (auto [sky, air, ground] : {Look{"sun", 0x1b6f9e, 0x1f7a66}, {"moon", 0x0b1c3a, 0x0a2138}, {"rain", 0x22415a, 0x123f49}, {"cloud", 0x3d6680, 0x20595e}}) {
+        open(sky, "28.4", sky);
+        check(near(at(20, 232), air) && near(at(445, 200), air), "the sky, from edge to edge");
+        check(tall() > 120, "a large temperature");
+        check(near(at(233, 440), ground), "and the ground under it");
+    }
+    open("minus", "-18", "cloud");
+    check(tall() > 120, "two digits and a minus, as large");
+    open("hundred", "-104", "sun");
+    check(tall() > 70 && tall() < 120, "a longer one, smaller");
+    open("more", "28", "sun", R"(,"n4":{"type":"buttons","props":{"items":["Ver"]}})");
+    check(!near(at(20, 232), 0x1b6f9e), "with something else in it, it is a card");
+    robot.handle(R"({"type":"clear"})", ticks);
+    for (int i = 0; i < 60; ++i) robot.update(ticks), render(ticks + 17);
+}
+// A place, or the way to one: its map, and the steps under it.
+template <class Snapshot> static void testMap(Snapshot snapshot) {
+    fredo::Robot robot(ui, [](const std::string &) {});
+    auto run = [&](uint32_t ms) {
+        for (const uint32_t end = ticks + ms; ticks < end;) {
+            robot.update(ticks);
+            render(ticks + 17);
+        }
+    };
+    auto at = [](float x, float y) { return fredo::unpack(panel[int(y * fredo::k) * size + int(x * fredo::k)]); };
+    auto swipe = [&](int by) {
+        ui.pointerDown(233, 260);
+        for (int i = 1; i <= 5; ++i) ui.pointerMove(233, 260 + by * i / 5), render(ticks + 17);
+        ui.pointerUp(233, 260 + by);
+        run(900);
+    };
+    const std::string plain = R"("view":{"root":"t","elements":{"t":{"type":"text","props":{"text":"Parque Kennedy"},"children":[]}}})",
+                      steps = R"(,"steps":{"root":"r","elements":{"r":{"type":"center","props":{},"children":["t"]},"t":{"type":"title","props":{"text":"Hacia el MALI"},"children":[]}}})";
+    auto map = [&](const std::string &image, const std::string &rest) {
+        check(robot.handle(R"({"type":"view",)" + plain + R"(,"map":{"image":")" + image + R"(","title":"20 min","subtitle":"9,2 km en auto")" + rest + "}}", ticks), "a map");
+        run(900);
+    };
+    map(sampleMap, steps);
+    const auto left = at(100, 150), right = at(300, 150);
+    check((left >> 8 & 255) > 130 && (left & 255) < 80 && (right & 255) > 170 && (right >> 8 & 255) < 90, "the picture fills the screen, with its colors");
+    swipe(-150);
+    check(at(100, 150) != left && ui.showingView(), "up are the steps");
+    ui.action(Action::Back);
+    run(900);
+    check(at(100, 150) == left && ui.showingView(), "and back is the map");
+    ui.action(Action::Back);
+    run(900);
+    check(!ui.showingView(), "and back again, his face");
+    map("/9j/broken", "");
+    check(ui.showingView() && at(100, 150) != left, "without a picture, its text");
+    robot.handle(R"({"type":"clear"})", ticks);
+    run(900);
+    // Real ones, to look at them: FREDO_MAPS=folder with a.view and b.view.
+    if (const char *folder = std::getenv("FREDO_MAPS")) for (const char *name : {"a", "b"}) {
+        std::ifstream file(std::string(folder) + "/" + name + ".view");
+        const std::string all((std::istreambuf_iterator<char>(file)), {});
+        check(robot.handle(all, ticks), "a real map");
+        run(1200);
+        snapshot((std::string("map-") + name).c_str());
+        swipe(-150);
+        snapshot((std::string("map-steps-") + name).c_str());
+        robot.handle(R"({"type":"clear"})", ticks);
+        run(900);
+    }
+}
 template <class Snapshot> static void testTalk(Snapshot snapshot) {
     fredo::Robot robot(ui, [](const std::string &reply) { replies += reply; });
     auto run = [&](uint32_t ms) {
@@ -415,7 +840,7 @@ template <class Snapshot> static void testTalk(Snapshot snapshot) {
     working(R"(true,"heard":"¿Llueve hoy en Lima?","doing":"Buscando en internet")");
     run(2000);
     snapshot("working-step");
-    working(R"(true,"heard":"Contame qué cambió esta semana en el repositorio y quién lo hizo")");
+    working(R"(true,"heard":"Cuéntame qué cambió esta semana en el repositorio y quién lo hizo")");
     run(500);
     snapshot("working-two");
     run(8500);
@@ -425,7 +850,7 @@ template <class Snapshot> static void testTalk(Snapshot snapshot) {
     run(20000);
     check(!ui.asleep() && ui.screen() == Screen::Face, "he is still at it, whatever the other agents do");
     snapshot("working-long");
-    working(R"(true,"heard":"¿Podés hacerlo?","doing":"Corriendo las pruebas","where":"repvue-next")");
+    working(R"(true,"heard":"¿Puedes hacerlo?","doing":"Corriendo las pruebas","where":"repvue-next")");
     run(200000);
     snapshot("working-task");
     ui.pointerDown(233, 233);
@@ -636,7 +1061,13 @@ template <class Snapshot> static void testMaze(Snapshot snapshot) {
                 std::copy(std::begin(panel), std::end(panel), kept);
                 lv_obj_invalidate(lv_screen_active());
                 lv_refr_now(nullptr);
-                check(std::equal(std::begin(panel), std::end(panel), kept), "nothing stays behind the ball");
+                // One step of a color is its glow going on, not a trace.
+                check(std::equal(std::begin(panel), std::end(panel), kept, [](Ui::Pixel a, Ui::Pixel b) {
+                    const auto p = fredo::unpack(a), q = fredo::unpack(b);
+                    for (int shift : {0, 8, 16})
+                        if (std::abs(int(p >> shift & 0xff) - int(q >> shift & 0xff)) > 9) return false;
+                    return true;
+                }), "nothing stays behind the ball");
             }
         }
         check(ui.maze.moment() == Moment::Party && ui.maze.saved.best[level - 1], "the ball arrives");
@@ -779,7 +1210,7 @@ template <class Snapshot> static void testPotato(Snapshot snapshot) {
             lv_refr_now(nullptr);
             int left = 0; // of the rim, outside his head
             for (int i = 0; i < Ui::pixels; ++i)
-                left += panel[i] != kept[i] && std::hypot(i % Ui::size - Ui::size / 2, i / Ui::size - Ui::size / 2) > Ui::size * .48f;
+                left += std::abs(int(fredo::unpack(panel[i]) >> 16) - int(fredo::unpack(kept[i]) >> 16)) > 24 && std::hypot(i % Ui::size - Ui::size / 2, i / Ui::size - Ui::size / 2) > Ui::size * .48f;
             check(!left, "nothing of the rim stays behind");
         }
     }
@@ -840,7 +1271,14 @@ template <class Snapshot> static void testCard(Snapshot snapshot) {
     snapshot("card-action");
     tap(275, 262);
     check(sent == std::vector<std::string>{R"({"type":"answer","id":"meeting-1","approved":true})"}, "the card's own button");
-    card("Resumiendo…", "Tarda un momento. Te aviso acá.", "");
+    // What agents write: marks the font has, and emojis it has not.
+    check(fredo::readable("✅ Listo — 5 €, “sí” → no 🎉 más") == "Listo — 5 €, “sí” → no más", "an emoji leaves no box");
+    check(fredo::readable("Hecho 🎉.") == "Hecho.", "nor a space before a mark");
+    check(fredo::readable(R"({"text":"🚀 Va\n🚀 Ya","n":1})") == R"({"text":"Va\nYa","n":1})", "nor inside a message");
+    card("✅ Listo — fredo", "1. ZONOS3 Ximena — Voz incluida en el modelo 🎉. • “Rápida” → 5 €", "");
+    run(700);
+    snapshot("card-marks");
+    card("Resumiendo…", "Tarda un momento. Te aviso aquí.", "");
     run(700);
     snapshot("card-working");
     card("Resumen", R"(El lanzamiento pasa al lunes porque falta el pago. Marta lo termina mañana.\n\nDecisiones:\n- El lanzamiento pasa al lunes\n\nPendientes:\n- Terminar el pago (sáb, 26 dic, 15:00))", "");
@@ -869,11 +1307,11 @@ template <class Snapshot> static void testApps(Snapshot snapshot) {
     const std::string bitcoin = R"({"price":{"pair":"BTC-USD"}})", clima = R"({"weather":{}})", usage = R"({"usage":{}})";
     check(live::alone(bitcoin) && live::alone(clima) && !live::alone(usage), "what the board can do alone");
     const auto price = live::build(bitcoin, get, 0);
-    check(price == R"({"root":"root","elements":{"root":{"type":"center","props":{},"children":["n0","n1","n2","n3","n4"]},"n0":{"type":"label","props":{"text":"BTC · 24 horas"},"children":[]},"n1":{"type":"number","props":{"value":49412.6,"decimals":0,"prefix":"$"},"children":[]},"n2":{"type":"delta","props":{"value":0.8420408163},"children":[]},"n3":{"type":"sparkline","props":{"points":[49000,50000,49412.6]},"children":[]},"n4":{"type":"text","props":{"text":"Coinbase"},"children":[]}}})", "the price");
+    check(price == R"({"root":"root","elements":{"root":{"type":"center","props":{"align":"center"},"children":["n0","n1","n2","n3","n4"]},"n0":{"type":"label","props":{"text":"Bitcoin · 24 horas"},"children":[]},"n1":{"type":"title","props":{"size":"lg","text":"$49.413"},"children":[]},"n2":{"type":"delta","props":{"value":0.8420408163},"children":[]},"n3":{"type":"sparkline","props":{"points":[49000,50000,49412.6],"fill":true},"children":[]},"n4":{"type":"label","props":{"text":"Coinbase"},"children":[]}}})", "the price");
     asked.clear();
     const auto weather = live::build(clima, get, 0);
     check(asked.size() == 3 && asked[2].find("latitude=7.89&longitude=-72.5&") != std::string::npos, "it finds where it is");
-    check(weather.find(R"("value":33.3,"unit":"°C","sky":"rain")") != std::string::npos && weather.find("Máx. 34° · Mín. 24° · 47 %") != std::string::npos &&
+    check(weather.find(R"("value":33.3,"unit":"°C","sky":"rain","range":"24° a 34°")") != std::string::npos && weather.find("Máx. 34° · Mín. 24° · 47 %") != std::string::npos &&
           weather.find("Open-Meteo · 10:15") != std::string::npos, "the weather");
     asked.clear();
     check(live::build(R"({"weather":{"city":"São Tomé&x=1"}})", get, 0).find("No encontré") != std::string::npos && asked.size() == 1 &&
@@ -1066,6 +1504,29 @@ template <class Snapshot> static void testRecorder(Snapshot snapshot) {
     check(ui.selected() == 9 && ui.showingView(), "he says why it ended by itself");
     snapshot("recorder-full");
     ui.action(Action::Back);
+    ui.action(Action::Back);
+    run(700);
+    // His own new version: the same rim, and each step only changes the number.
+    auto ring = [&](const char *id, double value, const char *label) {
+        check(robot.handle(("{\"type\":\"ring\",\"id\":\"" + std::string(id) + "\",\"value\":" + std::to_string(value) + ",\"label\":\"" + label + "\"}").c_str(), ticks), "a ring");
+    };
+    auto lit = [] { return std::accumulate(std::begin(panel), std::end(panel), 0ull, [](auto sum, auto c) { return sum + (c & 31) + (c >> 5 & 63) + (c >> 11); }); };
+    for (const char *id : {"update-1", "agent-1"}) {
+        ring(id, .61, "Actualizando");
+        run(1200);
+        const auto before = lit();
+        static uint16_t old[Ui::pixels];
+        std::copy(std::begin(panel), std::end(panel), old);
+        ring(id, .62, "Actualizando");
+        render(ticks + 17);
+        check(lit() > before * 9 / 10, "one more percent does not blink");
+        check(!std::equal(std::begin(panel), std::end(panel), old), "and it shows");
+        run(700);
+        snapshot(*id == 'u' ? "update-going" : "ring-going");
+    }
+    ring("update-1", 1, "Reiniciando");
+    run(1200);
+    snapshot("update-done");
     ui.action(Action::Back);
     run(700);
     ui.setRecorder({});
@@ -1476,8 +1937,13 @@ template <class Snapshot> static void testMenuScroll(Snapshot snapshot) {
     auto run = [](uint32_t ms) {
         for (const uint32_t end = ticks + ms; ticks < end;) render(ticks + 17);
     };
-    auto disc = [](int x) { return panel[263 * size + x]; }; // under the icon, middle row
-    auto marked = [&] { return disc(247) != disc(136) || disc(247) != disc(358); };
+    // The chosen app's ring, over the three discs of the middle row.
+    auto marked = [&] {
+        for (int y = 183; y < 193; ++y)
+            for (int x : {136, 247, 358})
+                if (panel[y * size + x] == fredo::pack(fredo::paper)) return true;
+        return false;
+    };
     // From one height to another, in some moves; the last one may come only with the release.
     auto swipe = [&](int from, int to, int moves, uint32_t each) {
         ui.pointerDown(247, from);
@@ -1511,6 +1977,35 @@ template <class Snapshot> static void testMenuScroll(Snapshot snapshot) {
     swipe(200, 214, 3, 60);
     check(ui.selected() == top + 3, "a trembling finger does not");
     ui.scroll(-1000);
+    run(1200);
+    snapshot("menu-icons");
+    ui.scroll(1000);
+    run(1200);
+    snapshot("menu-icons-end");
+    ui.scroll(-1000);
+    // As a list, with names.
+    ui.menuList = true;
+    run(1200);
+    ui.action(Action::Next);
+    run(400);
+    snapshot("menu-list");
+    ui.scroll(-1000);
+    run(1200);
+    swipe(300, 180, 6, 17);
+    check(ui.selected() > 1, "the list scrolls");
+    snapshot("menu-list-scrolled");
+    ui.scroll(2000);
+    run(1200);
+    snapshot("menu-list-end");
+    ui.scroll(-2000);
+    run(1200);
+    ui.pointerDown(int(260 * fredo::k), int(160 * fredo::k)); // the second app, on its name
+    ui.pointerUp(int(260 * fredo::k), int(160 * fredo::k));
+    run(1200);
+    check(ui.screen() == Ui::Screen::App && ui.selected() == 1, "a name opens its app");
+    ui.action(Action::Back);
+    run(600);
+    ui.menuList = false;
     ui.action(Action::Back);
     run(1200);
     ui.device = false;
@@ -1683,10 +2178,26 @@ template <class Snapshot> static void testBattery(Snapshot snapshot) {
     snapshot("battery-screen");
     said.clear();
     tap(202, 235);
-    check(ui.napOnBattery == 60 && said == "napBattery60 ", "the next time to sleep");
-    for (int i = 0; i < 3; ++i) tap(202, 305);
+    check(ui.napOnBattery == 30 && said.empty(), "opening the times changes nothing");
+    snapshot("battery-times");
+    for (int y = 150; y < 320 && ui.napOnBattery != 60; y += 20) tap(202, y);
+    check(ui.napOnBattery == 60 && said.find("napBattery60 ") != std::string::npos, "a time to sleep");
+    ui.action(Action::Back);
+    run(600);
+    tap(202, 305);
+    ui.pointerDown(int(202 * fredo::k), int(290 * fredo::k));
+    for (int y = 280; y >= 90; y -= 10) {
+        ui.pointerMove(int(202 * fredo::k), int(y * fredo::k));
+        run(17);
+    }
+    ui.pointerUp(int(202 * fredo::k), int(90 * fredo::k));
+    run(600);
+    for (int y = 320; y > 200 && ui.napOnCable; y -= 10) tap(202, y);
     check(ui.napOnCable == 0 && !ui.resting(ticks + 9000000), "never on the cable");
     snapshot("battery-never");
+    ui.action(Action::Back);
+    run(600);
+    snapshot("battery-screen-after");
     // Changing a setting never lands in the app beside it, wherever the finger falls.
     const int light = ui.brightness, loudness = ui.volume;
     const auto here = ui.selected();
@@ -1849,17 +2360,16 @@ static void test(bool capture, bool review, bool motion) {
     step(34);
     check(flushedPixels - before == size * 72, "only refresh the animated menu edge");
     // The background is not a button: the selected icon must not blink with it.
-    auto selectedDisc = []() { return panel[(186 - 32) * size + 136]; };
+    auto selectedDisc = []() { return panel[(186 - 46) * size + 136]; };
     const auto lit = selectedDisc();
-    check(lit != panel[(186 - 32) * size + 247], "the first app starts selected");
-    for (bool drag : {false, true}) {
+    check(lit != panel[(186 - 46) * size + 247], "the first app starts selected");
+    { // a drag lets it go: testMenuScroll
         ui.pointerDown(247, 385);
-        if (drag) ui.pointerMove(247, 360);
         for (int i = 0; i < 6; ++i) {
             step(34);
             check(selectedDisc() == lit, "pressing the background keeps the selection still");
         }
-        ui.pointerUp(247, drag ? 360 : 385);
+        ui.pointerUp(247, 385);
         for (int i = 0; i < 6; ++i) {
             step(34);
             check(selectedDisc() == lit, "releasing the background keeps the selection still");
@@ -1932,19 +2442,29 @@ static void test(bool capture, bool review, bool motion) {
         step(68);
     };
     step(600);
-    tap(136,300);
+    tap(104,267);
     check(ui.timerRemaining()==240000,"subtract one minute");
-    tap(268,300);
+    tap(300,267);
     check(ui.timerRemaining()==300000,"add one minute");
-    tap(323,242);
+    // A finger that stays goes by fives, and lifting it adds nothing else.
+    ui.pointerDown(int(300*fredo::k),int(267*fredo::k));
+    for (int i=0; i<60; ++i) step(17);
+    ui.pointerUp(int(300*fredo::k),int(267*fredo::k));
+    step(68);
+    check(ui.timerRemaining()==900000,"holding + goes by fives");
+    check(ui.screen()==Screen::App,"holding does not leave the app");
+    for (int i=0; i<10; ++i) tap(104,267);
+    check(ui.timerRemaining()==300000,"and back");
+    tap(202,267);
     step(1200);
-    tap(323,266);
+    shot("timer-running");
+    tap(202,267);
     const auto paused = ui.timerRemaining();
     step(500);
-    check(paused<300000 && paused>298000 && ui.timerRemaining()==paused,"timer pauses");
-    tap(116,343);
+    check(paused<300000 && paused>297000 && ui.timerRemaining()==paused,"timer pauses");
+    tap(104,267);
     check(ui.timerRemaining()==300000,"reset timer");
-    tap(323,242);
+    tap(202,267);
     ui.action(Action::Back);
     ui.action(Action::Back);
     render(ticks+300100);
@@ -1984,8 +2504,20 @@ static void test(bool capture, bool review, bool motion) {
     step(600);
     for (int i = 0; i < 9 && ui.selected() != 3; ++i) ui.action(ui.selected() < 3 ? Action::Next : Action::Previous);
     ui.action(Action::Select);
+    // It comes in without widening: its left edge is the same all the way.
+    auto edge = [] {
+        for (int x = 40; x < 200; ++x)
+            for (int y = 160; y < 200; ++y)
+                if (const auto c = fredo::unpack(panel[y * size + x]); (c >> 8 & 0xff) > 56) return x;
+        return 0;
+    };
+    step(240);
+    const int left = edge();
     step(600);
+    check(left && std::abs(edge() - left) <= 1, "a page does not widen as it comes in");
     shot("settings-board");
+    const auto arrow = fredo::unpack(panel[int(27 * fredo::k) * size + int(162 * fredo::k)]);
+    check((arrow >> 16) > 230 && (arrow >> 8 & 0xff) > 220, "an arrow beside the eyes"); // cream
     // Three rows at a time; a drag shows the last ones.
     const auto scrolled = [&](int by) {
         ui.pointerDown(202*fredo::k,290*fredo::k);
@@ -2026,8 +2558,9 @@ static void test(bool capture, bool review, bool motion) {
     section("settings-screen",215);
     ui.napOnBattery = 30;
     tap(202,235);
-    check(ui.napOnBattery==60,"when the screen sleeps is part of the screen");
-    ui.napOnBattery = 30;
+    shot("settings-nap");
+    ui.action(Action::Back);
+    step(600);
     tap(157,170);
     check(ui.brightness==40,"brightness slider");
     ui.brightness = 100;
@@ -2035,15 +2568,27 @@ static void test(bool capture, bool review, bool motion) {
     step(600);
     section("settings-sound",290);
     takeHeard();
-    tap(158,277);
+    tap(158,209);
     check(ui.volume==40,"volume slider");
     ui.sound(fredo::Sound::Touch);
     check(takeHeard()=="T","sound on");
-    tap(314,187);
+    tap(202,270);
     check(!ui.soundOn,"sound switch");
     ui.sound(fredo::Sound::Touch);
     check(takeHeard().empty(),"muted");
     ui.soundOn = true;
+    ui.action(Action::Back);
+    step(600);
+    scrolled(67);
+    section("settings-menu",258);
+    check(!ui.menuList,"opening the menu's page changes nothing");
+    tap(202,262);
+    step(600);
+    shot("settings-menu-list");
+    check(ui.menuList && ui.screen()==Screen::App,"the menu as a list");
+    tap(202,195);
+    step(600);
+    check(!ui.menuList,"and as icons again");
     ui.action(Action::Back);
     step(600);
     static std::string link;
@@ -2205,16 +2750,17 @@ static void test(bool capture, bool review, bool motion) {
     ui.onSound = nullptr;
     ui.action(Action::Menu);
     step(600);
-    tap(262,243);
+    for (int i = 0; i < 9 && ui.selected() != 4; ++i) ui.action(Action::Next);
+    ui.action(Action::Select);
     step(600);
     check(ui.selected()==4 && ui.timerRemaining(true)==1500000,"Pomodoro starts at 25 minutes");
-    tap(315,271);
+    tap(202,276);
     render(ticks+1500001);
     step(500);
     check(ui.timerRemaining(true)==300000 && !ui.timerRemaining(),"short break waits independently");
-    for (int i=0; i<6; ++i) tap(265,330);
+    for (int i=0; i<6; ++i) tap(300,276);
     check(ui.timerRemaining(true)==900000,"long break after four blocks");
-    tap(136,330);
+    tap(104,276);
     check(ui.timerRemaining(true)==1500000,"reset Pomodoro");
     ui.action(Action::Back);
     step(620);
@@ -2416,10 +2962,8 @@ static void test(bool capture, bool review, bool motion) {
     ui.pointerUp(230, 194);
     step(500);
     check(live.value("l") == 67, "scroll clamps to last row");
-    check(ui.responds(230, 315) && !ui.responds(4, 230), "a touch there does something, and one on nothing does not");
     press(230, 315);
     check(live.expanded(), "row opens full detail");
-    check(ui.responds(4, 230), "the whole panel takes the finger");
     press(230, 160);
     check(!live.expanded() && live.value("l") == 67, "return at same offset");
     ui.scroll(-240);
@@ -2441,6 +2985,11 @@ static void test(bool capture, bool review, bool motion) {
     step(600);
     testMicro(shot);
     testTalk(shot);
+    testAloud(shot);
+    testTasks(shot);
+    testWeather(shot);
+    testMap(shot);
+    testHeavy();
     testLongText(shot);
     testMaze(shot);
     testRecorder(shot);

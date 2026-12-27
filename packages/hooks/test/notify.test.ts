@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { startHub, type Hub } from '@fredo/hub';
 import { connectFakeRobot, type FakeRobot } from '@fredo/hub/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { describeNotification, describeStop, plainText, statusFor } from '../src/index.ts';
+import { describeNotification, describeStop, endsAsking, plainText, statusFor } from '../src/index.ts';
 
 const NOTIFY = fileURLToPath(new URL('../src/notify.ts', import.meta.url));
 
@@ -69,7 +69,7 @@ describe('status on the head (experimental)', () => {
   it('thinks from the prompt, answers at the end of the turn and alerts on a question', () => {
     expect(statusFor(prompt)).toBe('thinking');
     expect(statusFor(stop())).toBe('answering');
-    expect(statusFor(stop({ stop_hook_active: true }))).toBeNull();
+    expect(statusFor(stop({ stop_hook_active: true }))).toBe('answering');
     expect(statusFor(notification('elicitation_dialog'))).toBe('alert');
     expect(statusFor(notification('permission_prompt'))).toBeNull();
     expect(statusFor({ hook_event_name: 'PreToolUse' })).toBeNull();
@@ -103,8 +103,6 @@ describe('fredo-notify (process)', () => {
     await notify(prompt);
     await notify(stop(), { FREDO_NOTIFY_MIN_MS: '30000' }); // the turn took ms, not 30 s
     await notify(stop()); // the start was used by the previous Stop
-    await notify(prompt);
-    await notify(stop({ stop_hook_active: true }));
     await sleep(100);
     expect(robot.received).toEqual([]);
     expect(robot.inbox).toEqual([]);
@@ -146,4 +144,42 @@ it('keeps concurrent completion cards separate by agent', async () => {
     expect.objectContaining({ title: 'Claude terminó', source: 'claude-code:sess-1' }),
     expect.objectContaining({ title: 'Codex terminó', source: 'codex:sess-1' }),
   ]));
+});
+
+describe('a reply that ends with a question', () => {
+  const asking = stop({ last_assistant_message: 'Quedó listo.\n\n**¿Lo instalo ahora?**' });
+  const askBack = (input: unknown, env: Record<string, string> = {}) => new Promise<string>(resolve => {
+    const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', fileURLToPath(new URL('../src/ask-back.ts', import.meta.url))],
+      { env: { ...process.env, FREDO_URL: hub.url, CLAUDE_CODE_ENTRYPOINT: 'cli', ...env } });
+    let out = '';
+    child.stdout.on('data', d => { out += d; });
+    child.on('close', () => resolve(out));
+    child.stdin.end(JSON.stringify(input));
+  });
+
+  it('is found in the last line only', () => {
+    for (const text of ['¿Sigo?', 'Listo. ¿Sigo?\n', '**¿Sigo?**', '(¿Sigo?)']) expect(endsAsking(text)).toBe(true);
+    for (const text of ['', '¿Por qué? Porque sí.', 'Listo.']) expect(endsAsking(text)).toBe(false);
+  });
+
+  it('goes back to Claude once, to ask it with buttons, and leaves no card', async () => {
+    expect(await askBack(asking)).toBe(''); // no robot to answer on
+    robot = await connectFakeRobot(hub);
+    expect(JSON.parse(await askBack(asking))).toMatchObject({ decision: 'block', reason: expect.stringContaining('AskUserQuestion') });
+    await notify(prompt);
+    await notify(asking, { CLAUDE_CODE_ENTRYPOINT: 'cli' });
+    await sleep(100);
+    expect(robot.inbox).toEqual([]);
+    // The second time it ends, and the card says so.
+    expect(await askBack({ ...asking, stop_hook_active: true })).toBe('');
+    await notify({ ...asking, stop_hook_active: true }, { CLAUDE_CODE_ENTRYPOINT: 'cli' });
+    await robot.waitInbox(items => items.length === 1);
+  });
+
+  it('leaves alone other replies, and those of Fredo\u2019s own voice', async () => {
+    robot = await connectFakeRobot(hub);
+    expect(await askBack(stop())).toBe('');
+    expect(await askBack(asking, { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' })).toBe('');
+    expect(await askBack(asking, { FREDO_URL: 'http://127.0.0.1:1' })).toBe('');
+  });
 });

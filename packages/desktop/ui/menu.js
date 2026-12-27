@@ -44,7 +44,7 @@ async function answer(id, approved, choice) {
     await invoke('answer', { id, approved, choice });
     failed = '';
   } catch {
-    failed = 'No se pudo. Probá de nuevo.';
+    failed = 'No se pudo. Prueba de nuevo.';
   }
   await look();
 }

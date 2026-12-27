@@ -66,11 +66,11 @@ it('builds the price of a pair: now, the last 24 hours and the line between', as
   vi.stubGlobal('fetch', fetch);
   const props = Object.values((await priceView('BTC-USD')).elements).map(e => e.props);
   expect(String((fetch.mock.calls[0] as unknown[])[0])).toContain('/products/BTC-USD/candles');
-  expect(props).toContainEqual({ value: 50_500, decimals: 0, prefix: '$' });
+  expect(props).toContainEqual({ size: 'lg', text: '$50.500' });
   expect(props).toContainEqual({ value: expect.closeTo(1, 5) });
   const { points } = props.find(p => p?.points) as { points: number[] };
   expect([points.length, points[0], points.at(-1)]).toEqual([25, 50_000, 50_500]);
-  expect(Object.values((await priceView('DOGE-EUR')).elements).map(e => e.props)).toContainEqual({ value: 50_500, decimals: 0, unit: 'EUR' });
+  expect(Object.values((await priceView('DOGE-EUR')).elements).map(e => e.props)).toContainEqual({ size: 'lg', text: '50.500 EUR' });
   fetch.mockResolvedValueOnce(new Response('', { status: 404 }));
   await expect(priceView('NOPE-USD')).rejects.toThrow('404');
 });
@@ -88,6 +88,6 @@ it('builds the weather view for the place of the IP address', async () => {
   expect(String(fetch.mock.calls[1]![0])).toContain('latitude=-34.5');
   const props = Object.values(view.elements).map(e => e.props);
   expect(props).toContainEqual({ text: 'González' });
-  expect(props).toContainEqual({ value: 29, unit: '°C', sky: 'sun' });
+  expect(props).toContainEqual({ value: 29, unit: '°C', sky: 'sun', range: '14° a 29°' });
   expect(props).toContainEqual({ text: 'Máx. 29° · Mín. 14° · 36 %' });
 });

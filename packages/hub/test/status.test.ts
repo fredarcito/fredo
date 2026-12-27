@@ -49,6 +49,50 @@ describe('StatusBoard (experimental)', () => {
     expect(b.state).toBe('idle');
   });
 
+  it('keeps the place of each one, and what it did before', () => {
+    vi.useFakeTimers();
+    const { b } = board(60_000);
+    b.set('talk:1:1', 'thinking', { who: 'Claude', own: true, asked: 'los botones' });
+    vi.advanceTimersByTime(10);
+    b.set('codex:2', 'thinking');
+    for (const doing of ['Leyendo a.ts', undefined, 'Editando a.ts', undefined, 'Corriendo las pruebas']) b.step('talk:1:1', doing, 'fredo');
+    expect(b.working()).toMatchObject([
+      { source: 'talk:1:1', own: true, asked: 'los botones', where: 'fredo', doing: 'Corriendo las pruebas', last: 'Leyendo a.ts · Editando a.ts' }, { source: 'codex:2', who: 'Codex' }]);
+    b.close();
+  });
+
+  it('takes a task away only when they say so, also when it is over or silent', () => {
+    vi.useFakeTimers();
+    const out: number[] = [], b = new StatusBoard((_, __, works) => out.push(works!.length), 60_000);
+    b.set('talk:1:1', 'thinking', { who: 'Claude', own: true });
+    vi.advanceTimersByTime(1);
+    b.set('codex:2', 'thinking');
+    vi.advanceTimersByTime(1);
+    b.set('claude-code:3', 'thinking');
+    b.step('claude-code:3', 'Leyendo a.ts');
+    b.set('claude-code:3', 'alert');
+    expect(b.shows.at(-1)).toMatchObject({ doing: 'Te espera' });
+    b.step('claude-code:3', 'Editando a.ts');
+    vi.advanceTimersByTime(20 * 60_000); // they went for lunch
+    expect(b.state).toBe('idle');
+    b.set('talk:1:1', 'idle', { said: 'Listo.' });
+    b.set('claude-code:3', 'answering');
+    expect(b.shows).toMatchObject([{ source: 'talk:1:1', done: true, said: 'Listo.' }, { source: 'codex:2', who: 'Codex' }, { source: 'claude-code:3', done: true, last: 'Leyendo a.ts · Editando a.ts' }]);
+    expect(out.at(-1)).toBe(3);
+    b.finish('talk:1:1');
+    b.finish('codex:2');
+    expect(out.at(-1)).toBe(1);
+    b.step('codex:2', 'Leyendo b.ts');
+    expect(b.shows).toHaveLength(1);
+    b.set('codex:2', 'thinking'); // another turn
+    expect(b.shows).toHaveLength(2);
+    b.set('codex:2', 'idle'); // a short one leaves no trace
+    expect(b.shows).toHaveLength(1);
+    vi.advanceTimersByTime(24 * 60 * 60_000);
+    expect(b.shows).toEqual([]);
+    b.close();
+  });
+
   it('news restarts the timeout', () => {
     vi.useFakeTimers();
     const { b } = board(1000);

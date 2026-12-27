@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const url = process.env.FREDO_URL ?? 'http://127.0.0.1:7777';
-if (!(await (await fetch(url + '/health')).json()).robots) throw new Error('Abrí Fredo primero.');
+if (!(await (await fetch(url + '/health')).json()).robots) throw new Error('Abre Fredo primero.');
 
 function emit(agent, event, fields = {}) {
   const file = event === 'PermissionRequest' ? 'permission-request' : 'notify';
@@ -26,7 +26,7 @@ function emit(agent, event, fields = {}) {
   });
 }
 
-console.log('Demo local. Podés aprobar o rechazar. No se ejecuta ningún comando.');
+console.log('Demo local. Puedes aprobar o rechazar. No se ejecuta ningún comando.');
 const agents = ['Claude Code', 'Codex'];
 await Promise.all(agents.map(agent => emit(agent, 'UserPromptSubmit')));
 await Promise.all(agents.map(agent => emit(agent, 'Stop', { last_assistant_message: 'Prueba de avisos de ' + agent })));

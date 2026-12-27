@@ -6,6 +6,7 @@ mod menu;
 mod pet;
 mod prefs;
 mod shell;
+mod updates;
 
 use std::{sync::Arc, thread, time::Duration};
 
@@ -78,6 +79,16 @@ fn voice(hub: HubState<'_>) -> Result<Value, String> {
 #[tauri::command(async)]
 fn set_voice(hub: HubState<'_>, change: Value) -> Result<(), String> {
     hub.person("voice/settings", change)
+}
+
+#[tauri::command(async)]
+fn mac_leave(hub: HubState<'_>) -> Result<Value, String> {
+    hub.settings("mac")
+}
+
+#[tauri::command(async)]
+fn set_mac_leave(hub: HubState<'_>, on: bool) -> Result<(), String> {
+    hub.person("mac/settings", json!({ "on": on }))
 }
 
 #[tauri::command(async)]
@@ -181,6 +192,17 @@ fn assistants(hub: HubState<'_>, change: Option<Value>) -> Result<Value, String>
 #[tauri::command(async)]
 fn models(hub: HubState<'_>, agent: String, profile: Option<String>) -> Result<Value, String> {
     hub.models(&agent, profile.as_deref())
+}
+
+/// Whether the robot's program is the one that goes with this app, and how its update goes.
+#[tauri::command(async)]
+fn robot_update(hub: HubState<'_>) -> Result<Value, String> {
+    hub.settings("update")
+}
+
+#[tauri::command(async)]
+fn update_robot(hub: HubState<'_>) -> Result<(), String> {
+    hub.person("update/start", json!({}))
 }
 
 #[tauri::command(async)]
@@ -295,6 +317,7 @@ fn label(state: State) -> String {
 
 fn main() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             let icon = app.tray_by_id(TRAY).and_then(|tray| tray.rect().ok().flatten());
             match icon {
@@ -304,8 +327,9 @@ fn main() {
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND])))
         .invoke_handler(tauri::generate_handler![
-            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, get_voices, notes, change_notes, memory, change_memory, meeting_list, meeting, meeting_sound, change_meeting, meetings, get_scribe, away, set_away, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
-            welcomed, menu_ready, open_window, close_menu, quit
+            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, get_voices, mac_leave, set_mac_leave, notes, change_notes, memory, change_memory, meeting_list, meeting, meeting_sound, change_meeting, meetings, get_scribe, away, set_away, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
+            welcomed, menu_ready, open_window, close_menu, quit,
+            robot_update, update_robot, updates::app_update, updates::update_app
         ])
         .setup(|app| {
             let hub = Arc::new(Hub::new(

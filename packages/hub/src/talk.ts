@@ -3,7 +3,7 @@
 // that robot. The sound only passes through: it is never written down.
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { TALK_PACKET_MS, type StatusState } from '@fredo/protocol';
+import { TALK_PACKET_MS, type Effort, type StatusState } from '@fredo/protocol';
 import { language } from './answers.ts';
 import { notice, type Card } from './assistant.ts';
 import type { Speech } from './voice.ts';
@@ -75,11 +75,11 @@ export function listen(): Listener {
   };
 }
 
-const NOTHING = notice('No te escuché', 'Mantené apretado el botón mientras me hablás.');
+const NOTHING = notice('No te escuché', 'Mantén apretado el botón mientras me hablas.');
 const REASONS: Record<Deaf['why'], Card> = {
   missing: notice('Todavía no te escucho', 'Para hablarme hace falta la app de Fredo para Mac.'),
   old: notice('Todavía no te escucho', 'Para entenderte, la Mac necesita macOS 26 o más nuevo.'),
-  learning: notice('Estoy aprendiendo tu idioma', 'Lo bajo de Apple una sola vez. Probá en un minuto.'),
+  learning: notice('Estoy aprendiendo tu idioma', 'Lo bajo de Apple una sola vez. Prueba en un minuto.'),
 };
 
 /** What he heard stays at least this long before what the agent is doing takes its place. */
@@ -95,15 +95,27 @@ export interface TalkOptions {
   answer: (said: string, along: Along) => Promise<Card>;
   /** On the robot they talked to. */
   show: (card: Card) => void;
+  /** They are at something else, talking or listening to another answer: it waits for them. */
+  later?: (card: Card, asked: string) => void;
+  /** What they asked, as a task among the others: its beginning, its news, its end (null). */
+  task?: (id: string, now: { who?: string; model?: string; asked?: string; doing?: string; where?: string } | null, said?: string) => void;
+  /** Begins the name of each task. */
+  name?: string;
   status: (state: StatusState) => void;
   /** On the robot they talked to. Null: over. */
   working?: (now: Working | null) => void;
   /** Reads an answer aloud on that robot, until it ends or is silenced. */
   say?: (speech: Speech, signal: AbortSignal) => Promise<void>;
+  /** They started to talk: an answer will be read aloud soon. */
+  warm?: () => void;
   listen?: () => Listener;
 }
 
 /** What the person says to one robot. */
+/** The words of an answer, without its title. */
+export const textOf = (card: Card): string =>
+  card.say?.text ?? Object.values(card.view.elements).map(({ props }) => (props as { text?: string }).text).filter(Boolean).slice(1).join('\n');
+
 export class Talk {
   private listener: Listener | undefined;
   private packets = 0;
@@ -111,6 +123,8 @@ export class Talk {
   private readonly answering = new Map<AbortController, Working>();
   private readonly since = new WeakMap<AbortController, number>();
   private saying: AbortController | undefined;
+  private count = 0;
+  private readonly ids = new Map<string, AbortController>();
   private readonly opts: TalkOptions;
 
   constructor(opts: TalkOptions) {
@@ -123,6 +137,7 @@ export class Talk {
     if (!this.listener) {
       this.hush();
       this.listener = (this.opts.listen ?? listen)();
+      this.opts.warm?.();
       this.packets = 0;
       this.tell();
     }
@@ -130,36 +145,43 @@ export class Talk {
   }
 
   /** They let the button go: the answer. */
-  async end(): Promise<void> {
+  async end(about?: string, to?: string, effort?: Effort): Promise<void> {
     const listener = this.listener;
     this.listener = undefined;
     if (!listener) return this.opts.show(NOTHING);
     const asking = new AbortController();
+    const id = `${this.opts.name ?? 'talk'}:${++this.count}`;
+    this.ids.set(id, asking);
     this.answering.set(asking, {});
     this.since.set(asking, Date.now());
     this.tell();
     this.now(asking, {});
-    let lang = 'es', meanwhile: Promise<void> | undefined;
+    let lang = 'es', asked = '', meanwhile: Promise<void> | undefined;
     const patience = setTimeout(() => {
       if (!this.listener && !this.saying) meanwhile = this.say({ text: MEANWHILE[lang] ?? MEANWHILE.es!, lang });
     }, PATIENCE_MS);
     const stopped = new Promise<null>(resolve => asking.signal.addEventListener('abort', () => resolve(null), { once: true }));
-    const card = await Promise.race([this.reply(listener, asking, said => { lang = language(said); }), stopped]);
+    const card = await Promise.race([this.reply(listener, asking, said => { asked = said; lang = language(said); }, id, about, to, effort), stopped]);
     clearTimeout(patience);
     this.answering.delete(asking);
+    this.ids.delete(id);
+    if (!about) this.opts.task?.(id, null, card ? textOf(card) : undefined);
     // An earlier one may still be under way: back to it.
-    this.opts.working?.([...this.answering.values()].at(-1) ?? null);
+    if (this.answering.size) this.again();
+    else this.opts.working?.(null);
     this.tell();
     if (meanwhile) this.hush();
     if (!card) return;
+    if (this.opts.later && asked && (this.listener || this.saying)) return this.opts.later(card, asked);
     this.opts.show(card);
     await meanwhile;
     // They may be talking again by now.
     if (card.say && !this.listener) await this.say(card.say);
   }
 
-  /** They do not want the answer any more. */
-  stop(): void {
+  /** They do not want the answer any more: of that task, or none. */
+  stop(id?: string): void {
+    if (id) return this.ids.get(id)?.abort();
     for (const asking of this.answering.keys()) asking.abort();
   }
 
@@ -202,7 +224,7 @@ export class Talk {
     this.tell();
   }
 
-  private async reply(listener: Listener, asking: AbortController, heard: (said: string) => void): Promise<Card> {
+  private async reply(listener: Listener, asking: AbortController, heard: (said: string) => void, id: string, about?: string, to?: string, effort?: Effort): Promise<Card> {
     const seconds = this.packets * TALK_PACKET_MS / 1000;
     const began = Date.now(), signal = asking.signal;
     try {
@@ -218,19 +240,20 @@ export class Talk {
       const step = (now: string, project?: string) => {
         doing = now;
         where = project ?? where;
+        if (!about) this.opts.task?.(id, { doing: now, ...(project && { where: project }) });
         next ??= setTimeout(() => {
           next = undefined;
           if (!signal.aborted) this.now(asking, { heard: said, doing, ...(where && { where }) });
         }, Math.max(0, shown + HEARD_MS - Date.now()));
       };
       try {
-        return await this.opts.answer(said, { step, signal });
+        return await this.opts.answer(said, { step, signal, id, ...(about && { about }), ...(to && { to }), ...(effort && { effort }), who: (who, model) => { if (!about) this.opts.task?.(id, { who, ...(model && { model }), asked: said }); } });
       } finally {
         clearTimeout(next);
       }
     } catch (err) {
       if (!signal.aborted) console.error('talk:', (err as Error).message);
-      return err instanceof Deaf ? REASONS[err.why] : notice('No pude escucharte', 'Probá de nuevo.');
+      return err instanceof Deaf ? REASONS[err.why] : notice('No pude escucharte', 'Prueba de nuevo.');
     }
   }
 

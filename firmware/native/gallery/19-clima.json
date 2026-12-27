@@ -22,7 +22,8 @@
       "props": {
         "value": 28,
         "unit": "°",
-        "sky": "sun"
+        "sky": "sun",
+        "range": "22° a 33°"
       }
     },
     "sky": {

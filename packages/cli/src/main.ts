@@ -20,7 +20,7 @@ const HELP = `Uso: fredo [comando]
   fredo unpair         Olvida los robots emparejados.
   fredo setup          Conecta Claude Code a Fredo en todos tus proyectos:
                        el MCP y los hooks (permisos, "terminé", "te necesito").
-  fredo setup --codex  Registra solo los hooks de Codex. Revisalos en /hooks.
+  fredo setup --codex  Registra solo los hooks de Codex. Revísalos en /hooks.
   fredo uninstall      Desconecta Claude Code. Con --codex desconecta solo Codex.
   fredo status         Hub, robot y Claude Code: qué está andando.
 `;

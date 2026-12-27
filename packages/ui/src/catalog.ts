@@ -80,6 +80,7 @@ export const PROPS = {
   }),
   number: z.object({
     sky: z.enum(['sun','moon','cloud','rain']).optional(),
+    range: z.string().max(24).optional(), // with sky: "22° a 33°"
     value: z.number(),
     prefix: z.string().max(4).optional().describe('e.g. "$".'),
     unit: z.string().max(8).optional().describe('e.g. "°C", "%", "BTC".'),

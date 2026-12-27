@@ -25,6 +25,9 @@ export const DEFAULTS = {
 } as const;
 
 const text = z.string().min(1);
+/** How much a model thinks before it answers: the levels that Claude Code, Codex and Hermes share. */
+export const Effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
+export type Effort = z.output<typeof Effort>;
 const source = z
   .string()
   .min(1)
@@ -243,6 +246,9 @@ export const StatusMessage = z
 /** For the agents' hooks: what a source that is already thinking does now; without `doing`, that ended. */
 export const StepMessage = z.object({ source: z.string().min(1).max(64), doing: task.doing });
 
+/** For the agents' hooks: what the person told that source by voice while it works. `peek`: leaves it there. */
+export const ToldMessage = z.object({ source: z.string().min(1).max(64), peek: z.boolean().optional() });
+
 export const CancelMessage = z.object({
   source,
   id: text.describe('Id of the ask to withdraw from the mailbox.'),
@@ -315,13 +321,22 @@ export const RobotCommand = z.discriminatedUnion('type', [
     type: z.literal('view'),
     ...envelope,
     fallback: ViewMessage.shape.view.optional().describe('Shown instead if the view does not fit the screen.'),
+    // From the hub alone: the view stays for whoever cannot show a picture.
+    map: z.object({
+      image: z.string().max(200_000).describe('A square JPEG of 466 pixels, in base64.'),
+      title: text, subtitle: text.optional(), steps: ViewMessage.shape.view.optional(),
+    }).optional(),
   }),
   z
     .object({
       type: z.literal('status'), ...envelope, state: z.enum(STATUS_STATES), ...task,
       ms: z.number().int().min(0).optional(), quiet: z.number().int().min(0).optional(), more: z.number().int().min(1).optional(),
+      tasks: z.array(z.object({
+        id: text, title: text.optional(), who: text, model: text.optional(), where: text.optional(), doing: text.optional(), asked: text.optional(), last: text.optional(),
+        own: z.literal(true).optional(), done: z.literal(true).optional(), said: text.optional(), ms: z.number().int().min(0), quiet: z.number().int().min(0),
+      })).max(8).optional(),
     })
-    .describe('EXPERIMENTAL. The combined status of every agent, sent on connect and whenever it changes. While one thinks: `who`, `where` and what it is `doing`, `ms` since it began, `quiet` since its last news and how many `more` think. Not a screen message.'),
+    .describe('EXPERIMENTAL. The combined status of every agent, sent on connect and whenever it changes. While one thinks: `who`, `where` and what it is `doing`, `ms` since it began, `quiet` since its last news and how many `more` think. `tasks`: each of them, the oldest first, with its `title`, the `model` that they chose for it, what it was `asked` (only what they said to Fredo, `own`) and what it did just before; one that is `done` stays, `quiet` since then, with what it `said`, until they take it away. Not a screen message.'),
   z
     .object({ type: z.literal('modules'), ...envelope, modules: z.array(Module) })
     .describe('EXPERIMENTAL. Every saved module, sent on connect and whenever they change. Not a screen message.'),
@@ -333,8 +348,9 @@ export const RobotCommand = z.discriminatedUnion('type', [
       type: z.literal('assistants'), ...envelope,
       assistants: z.array(z.object({ id: text, name: text, model: text.optional() })),
       selected: text.nullable(),
+      models: z.array(z.object({ id: text, who: text, name: text, current: z.literal(true).optional(), effort: Effort.optional(), efforts: z.array(Effort).optional() })).max(60).optional(),
     })
-    .describe('EXPERIMENTAL. Who can answer what the person says, by the name they gave each one and the name of its model (if known yet), and who does now. Sent on connect and whenever it changes. Not a screen message.'),
+    .describe('EXPERIMENTAL. Who can answer what the person says, by the name they gave each one and the name of its model (if known yet), and who does now. `models`: every one that a new task can go to, with whose it is; `current`, the one that answers now; `effort`, how much it thinks if they do not say, when it is known; `efforts`, the ones it takes, if not all. Sent on connect and whenever it changes. Not a screen message.'),
   z
     .object({ type: z.literal('working'), ...envelope, on: z.boolean(), heard: text.optional(), doing: text.optional(), where: text.optional(), ms: z.number().int().min(0).optional() })
     .describe('EXPERIMENTAL. While the answer to what the person said is on its way: what was heard, then what the agent is doing, and in which project, if it tells; `ms` since they asked, to a robot that was away. Only to the robot they talked to, until one with `on` false. Not a screen message.'),
@@ -354,13 +370,19 @@ export const RobotCommand = z.discriminatedUnion('type', [
     .object({ type: z.literal('backup'), ...envelope, give: z.literal(true).optional(), tag: backupTag.optional(), data: z.string().max(200_000).optional() })
     .describe('EXPERIMENTAL. About the copy of the memory and the notes that the board carries. With `tag` and `data`: keep this one instead. With `give`: send it. In any case the board says which one it has. Not a screen message.'),
   z
+    .object({ type: z.literal('update'), ...envelope, bytes: z.number().int().positive().optional(), from: z.number().int().min(0).optional(), data: z.string().max(64 * 1024).optional() })
+    .describe('EXPERIMENTAL. A new version of the board\'s own program. With `bytes`: the person wants it, and this is what it measures. With `from` and `data`: the piece the board asked for, in base64. Not a screen message.'),
+  z
+    .object({ type: z.literal('clock'), ...envelope, zone: z.string().max(60) })
+    .describe('EXPERIMENTAL. The time zone of this computer in POSIX form ("<-05>5"), for the clock of a board. Sent as it connects. Not a screen message.'),
+  z
     .object({ type: z.literal('voice'), ...envelope, state: z.enum(['start', 'end']) })
     .describe('EXPERIMENTAL. Fredo reads an answer aloud: its sound comes in binary messages between start and end, each one an Opus packet. Only to the robot someone talked to. Not a screen message.'),
 ]);
 export type RobotCommand = z.output<typeof RobotCommand>;
 export type RobotCommandOf<T extends MessageType> = Extract<RobotCommand, { type: T }>;
-/** Commands that change the screen (everything but `voice`, `working`, `relay`, `reminders`, `recording`, `backup` and the `modules`, `status`, `inbox` and `assistants` syncs). */
-export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' | 'voice' | 'working' | 'relay' | 'reminders' | 'recording' | 'backup' }>;
+/** Commands that change the screen (everything but `voice`, `working`, `relay`, `reminders`, `recording`, `backup`, `update`, `clock` and the `modules`, `status`, `inbox` and `assistants` syncs). */
+export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' | 'voice' | 'working' | 'relay' | 'reminders' | 'recording' | 'backup' | 'update' | 'clock' }>;
 
 // ── Robot → hub ───────────────────────────────────────────────────────────────
 
@@ -370,6 +392,9 @@ export const HelloEvent = z.object({
   robot: z.object({
     kind: z.enum(['virtual', 'device']),
     name: z.string().optional(),
+    /** A board's program: its version, and which build of it. */
+    version: z.string().max(32).optional(),
+    build: z.string().regex(/^[0-9a-f]{16}$/).optional(),
   }),
 });
 
@@ -390,8 +415,8 @@ export const DismissEvent = z.object({ type: z.literal('dismiss'), id: text });
 /** The person marked (or unmarked) a source as "always first" in the mailbox. */
 export const PriorityEvent = z.object({ type: z.literal('priority'), source: z.string(), on: z.boolean() });
 
-/** EXPERIMENTAL. The person finished talking: the hub answers. Or it was only a tap, and forgets it. `hush`: they silenced Fredo's voice. `stop`: they do not want the answer any more. */
-export const TalkEvent = z.object({ type: z.literal('talk'), state: z.enum(['end', 'cancel', 'hush', 'stop']) });
+/** EXPERIMENTAL. The person finished talking: the hub answers. Or it was only a tap, and forgets it. `hush`: they silenced Fredo's voice. `stop`: they do not want the answer any more. `done`: they take that task away from the robot. `task`: what they said, or stop, is only about that one (`tasks` of `status`). `to` and `effort`: which model does this new task, and how much it thinks; only for that one. */
+export const TalkEvent = z.object({ type: z.literal('talk'), state: z.enum(['end', 'cancel', 'hush', 'stop', 'done']), task: z.string().min(1).max(64).optional(), to: z.string().min(1).max(200).optional(), effort: Effort.optional() });
 
 /** EXPERIMENTAL. The person chose on the robot who answers what they say. */
 export const AssistantEvent = z.object({ type: z.literal('assistant'), id: text });
@@ -421,7 +446,13 @@ export const RestartedEvent = z.object({
 export const BackupEvent = z.object({ type: z.literal('backup'), tag: backupTag.or(z.literal('')), data: z.string().max(200_000).optional() });
 export type BackupEvent = z.output<typeof BackupEvent>;
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent, RecordingEvent, PieceEvent, RestartedEvent, BackupEvent]);
+/** EXPERIMENTAL. The board takes a new version of its program: it wants the piece at `from`, it has it all and starts again (`done`), or it cannot (`no`), and why. */
+export const UpdateEvent = z.object({
+  type: z.literal('update'), state: z.enum(['more', 'done', 'no']), from: z.number().int().min(0).optional(),
+  why: z.enum(['battery', 'recording', 'playing', 'signature', 'failed']).optional(),
+});
+
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent, RecordingEvent, PieceEvent, RestartedEvent, BackupEvent, UpdateEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────

@@ -1,126 +1,117 @@
 {
   "root": "root",
   "elements": {
-    "h0": {
-      "type": "label",
+    "e1": {
+      "type": "title",
       "props": {
-        "text": "Queda"
+        "text": "Te queda"
       },
       "children": []
     },
-    "h1": {
+    "e2": {
       "type": "label",
-      "props": {
-        "text": "5 horas"
-      },
-      "children": []
-    },
-    "h2": {
-      "type": "label",
-      "props": {
-        "text": "Semana"
-      },
-      "children": []
-    },
-    "head": {
-      "type": "stack",
-      "props": {
-        "direction": "row",
-        "gap": "sm"
-      },
-      "children": [
-        "h0",
-        "h1",
-        "h2"
-      ]
-    },
-    "n0": {
-      "type": "text",
       "props": {
         "text": "Claude"
       },
       "children": []
     },
-    "d0": {
-      "type": "progressRing",
-      "props": {
-        "value": 82,
-        "label": "16:40"
-      },
-      "children": []
-    },
-    "w0": {
-      "type": "progressRing",
-      "props": {
-        "value": 15,
-        "label": "lun 14",
-        "tone": "bad"
-      },
-      "children": []
-    },
-    "a0": {
-      "type": "stack",
-      "props": {
-        "direction": "row",
-        "gap": "sm"
-      },
-      "children": [
-        "n0",
-        "d0",
-        "w0"
-      ]
-    },
-    "n1": {
-      "type": "text",
+    "e3": {
+      "type": "label",
       "props": {
         "text": "Codex"
       },
       "children": []
     },
-    "d1": {
-      "type": "progressRing",
-      "props": {
-        "value": 100,
-        "label": " "
-      },
-      "children": []
-    },
-    "w1": {
-      "type": "progressRing",
-      "props": {
-        "value": 64,
-        "label": "mié 16"
-      },
-      "children": []
-    },
-    "a1": {
+    "e4": {
       "type": "stack",
       "props": {
         "direction": "row",
         "gap": "sm"
       },
       "children": [
-        "n1",
-        "d1",
-        "w1"
+        "e2",
+        "e3"
       ]
     },
-    "table": {
+    "e5": {
+      "type": "progressRing",
+      "props": {
+        "value": 86,
+        "label": "5 h · 12:00",
+        "tone": "good"
+      },
+      "children": []
+    },
+    "e6": {
+      "type": "progressRing",
+      "props": {
+        "value": 100,
+        "label": "5 h",
+        "tone": "good"
+      },
+      "children": []
+    },
+    "e7": {
       "type": "stack",
       "props": {
+        "direction": "row",
         "gap": "sm"
       },
       "children": [
-        "head",
-        "a0",
-        "a1"
+        "e5",
+        "e6"
+      ]
+    },
+    "e8": {
+      "type": "progressRing",
+      "props": {
+        "value": 75,
+        "label": "7 d · 18:00",
+        "tone": "good"
+      },
+      "children": []
+    },
+    "e9": {
+      "type": "progressRing",
+      "props": {
+        "value": 12,
+        "label": "7 d · vie 1",
+        "tone": "bad"
+      },
+      "children": []
+    },
+    "e10": {
+      "type": "stack",
+      "props": {
+        "direction": "row",
+        "gap": "sm"
+      },
+      "children": [
+        "e8",
+        "e9"
+      ]
+    },
+    "e11": {
+      "type": "stack",
+      "props": {
+        "gap": "sm",
+        "align": "center"
+      },
+      "children": [
+        "e1",
+        "e4",
+        "e7",
+        "e10"
       ]
     },
     "root": {
       "type": "center",
-      "props": {},
+      "props": {
+        "align": "center",
+        "gap": "sm"
+      },
       "children": [
-        "table"
+        "e11"
       ]
     }
   }

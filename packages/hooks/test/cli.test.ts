@@ -143,6 +143,25 @@ describe('fredo-withdraw (answered in the terminal)', () => {
     expect((await done).stdout).toBe('');
   });
 
+  it('asks a question with options on Fredo while the terminal does too: the first answer counts', async () => {
+    robot = await connectFakeRobot(hub);
+    const questions = [{ question: '¿Cuál?', header: 'Color', options: [{ label: 'Rojo' }, { label: 'Azul' }], multiSelect: false }];
+    const input = { ...INPUT, tool_name: 'AskUserQuestion', tool_input: { questions } };
+    const onFredo = runHook({}, input);
+    const first = await nextAsk();
+    robot.answer(first.id, true, 1);
+    expect(JSON.parse((await onFredo.done).stdout).hookSpecificOutput).toEqual({
+      hookEventName: 'PermissionRequest',
+      decision: { behavior: 'allow', updatedInput: { questions, answers: { '¿Cuál?': 'Azul' } } },
+    });
+    // In the terminal: the tool's input comes back with the answers.
+    const seen = robot.inboxes.length;
+    const inTerminal = runHook({}, input);
+    await waitFor(() => robot!.inboxes.slice(seen).some(list => list.some(i => i.id === first.id)));
+    await runWithdraw(postToolUse({ tool_name: 'AskUserQuestion', tool_input: { questions, answers: { '¿Cuál?': 'Rojo' } } }));
+    expect(await inTerminal.done).toEqual({ code: 0, stdout: '' });
+  });
+
   it('leaves the question if another tool ran (parallel calls)', async () => {
     robot = await connectFakeRobot(hub);
     const { done } = runHook();

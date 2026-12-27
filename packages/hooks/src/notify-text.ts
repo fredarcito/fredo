@@ -68,7 +68,7 @@ export function statusFor(input: NotifyInput): 'thinking' | 'answering' | 'alert
     case 'UserPromptSubmit':
       return 'thinking';
     case 'Stop':
-      return input.stop_hook_active ? null : 'answering';
+      return 'answering';
     case 'Notification':
       return input.notification_type && NOTIFY_TYPES.has(input.notification_type) ? 'alert' : null;
     default:

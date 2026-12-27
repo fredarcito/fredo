@@ -63,11 +63,15 @@ it('repairs the hooks of an app that moved, and leaves a terminal\'s alone', asy
   await agents('/r', ['repair'], actions, APP);
   expect(actions.connect.claude).not.toHaveBeenCalled(); // `node`, from a terminal
 
-  const moved = (await readFile(files.claude, 'utf8')).replaceAll('"node ', '"\\"/Downloads/Fredo.app/Contents/MacOS/fredo-hub\\" ');
+  const moved = (await readFile(files.claude, 'utf8')).replaceAll(/("|\|\| )node /g, '$1\\"/Downloads/Fredo.app/Contents/MacOS/fredo-hub\\" ');
   await writeFile(files.claude, moved);
   await agents('/r', ['repair'], actions, APP);
   expect(actions.connect.claude).toHaveBeenCalledOnce();
   await writeFile(files.claude, moved.replaceAll('/Downloads/', '/Applications/'));
   await agents('/r', ['repair'], actions, APP);
   expect(actions.connect.claude).toHaveBeenCalledOnce();
+  // Connected by a version that had no told.ts.
+  await writeFile(files.claude, moved.replaceAll('/Downloads/', '/Applications/').replaceAll('told.', 'busy.'));
+  await agents('/r', ['repair'], actions, APP);
+  expect(actions.connect.claude).toHaveBeenCalledTimes(2);
 });

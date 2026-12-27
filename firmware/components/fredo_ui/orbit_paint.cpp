@@ -151,7 +151,7 @@ void Orbit::paint(Raster &r, float shown, Text write, void *context) const {
     if (const Point p = place(ship), next = place(ship + .05f); !hidden(ship, p))
         arrow(r, p.x, p.y, std::atan2(next.y - p.y, next.x - p.x), 10, mix(0, white, shown));
     write(r, context, "ORBIT", 68, middle, 112, white, shown);
-    write(r, context, "Tocá para jugar", 34, middle, 288, white, shown);
+    write(r, context, "Toca para jugar", 34, middle, 288, white, shown);
     if (saved.record) {
         Write(text) << "Récord " << int(saved.record);
         write(r, context, text, 22, middle, 318, quiet, shown);
@@ -208,7 +208,7 @@ void Orbit::paintPlay(Raster &r, Text write, void *context) const {
         const int left = 3 - int(std::min<uint32_t>(1799, last_ - since_) / 600);
         Write(text) << left;
         write(r, context, text, 68, middle, middle, white, 1);
-        write(r, context, saved.touch ? "Tocá y cambiá" : "Quedate quieto", 22, middle, 320, quiet, 1);
+        write(r, context, saved.touch ? "Toca y cambia" : "Quédate quieto", 22, middle, 320, quiet, 1);
     } else if (empty) {
         write(r, context, "Sin energía", 22, middle, middle, white, 1);
     } else if (praise_ > 0) {

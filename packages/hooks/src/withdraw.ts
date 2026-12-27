@@ -39,7 +39,8 @@ async function main(): Promise<void> {
   let ids: string[];
   if (TOOL_EVENTS.has(event)) {
     const id = askIdFor(input);
-    ids = open.includes(id) ? [id] : [];
+    // A question's input comes back with its answers, so its id is another; a session has one at a time.
+    ids = input.tool_name === 'AskUserQuestion' ? open.filter(o => /-\d+$/.test(o)) : open.includes(id) ? [id] : [];
   } else if (SESSION_EVENTS.has(event)) {
     ids = open;
   } else {

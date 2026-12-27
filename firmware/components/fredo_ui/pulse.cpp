@@ -18,9 +18,9 @@ void Pulse::paintMinute(Raster &r, Color back, float alpha, int second, bool qui
         mark(r, i, quiet ? level * .2f : level, quiet, mix(back, i > now ? off : i == now ? paper : popCoral, alpha));
     }
 }
-void Pulse::paintWhole(Raster &r, Color back, float alpha, float done) const {
+void Pulse::paintWhole(Raster &r, Color back, float alpha, float done, Color color) const {
     for (int i = 0; i < marks; ++i)
-        mark(r, i, used_ ? whole_[i * used_ / marks] / 255.f : 0, false, mix(back, i < done * marks ? popAqua : off, alpha));
+        mark(r, i, used_ ? whole_[i * used_ / marks] / 255.f : 0, false, mix(back, i < done * marks ? color : off, alpha));
 }
 void Pulse::paintEmpty(Raster &r, Color back, float alpha) {
     for (int i = 0; i < marks; ++i) mark(r, i, 0, false, mix(back, off, alpha));

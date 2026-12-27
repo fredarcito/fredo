@@ -7,16 +7,17 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:f
 import { accessSync, constants } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { answerRule } from './answers.ts';
-import { type Along, type Answer, IDLE_MS, cleanEnv, ownModel, stepOf } from './warm.ts';
+import { answerRule, versionOf } from './answers.ts';
+import { Effort } from '@fredo/protocol';
+import { type Along, type Answer, IDLE_MS, cleanEnv, ownModel, ownSettings, stepOf } from './warm.ts';
 
 export const AGENTS = ['claude', 'codex', 'hermes'] as const;
 export type Agent = (typeof AGENTS)[number];
 export type State = 'ready' | 'login' | 'missing' | 'unknown';
 export const names: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex', hermes: 'Hermes' };
 
-/** One of a program's models: what the program calls it, its name for a person, and whose it is if it has several. */
-export interface Model { id: string; name: string; group?: string }
+/** One of a program's models: what the program calls it, its name for a person, and whose it is if it has several. `effort`: how much it thinks if nobody says, when it is known. `efforts`: the ones it takes, if not all of them. */
+export interface Model { id: string; name: string; group?: string; effort?: Effort; efforts?: Effort[] }
 /** `current`: the one the person uses in that program, which answers unless they chose another here. `effort`: how much it thinks, if they set it there and it has to be told. */
 export interface Models { models: Model[]; current?: string; effort?: string }
 
@@ -35,8 +36,12 @@ export function where(program: string): string {
 
 /** How long an answer may take: Claude may use tools and connectors. */
 export const ANSWER_MS = 5 * 60_000;
-/** Hermes only searches the web. With a model that is gone it would never finish. */
+/** With a model that is gone Hermes would never finish. */
 const HERMES_MS = 2 * 60_000;
+/** Once it works, how long one of its tools may take without a word. */
+const HERMES_TOOL_MS = 10 * 60_000;
+/** The longest task. */
+const HERMES_TASK_MS = 2 * 60 * 60_000;
 
 function run(agent: Agent, args: string[], cwd: string, input?: string, timeout = input ? ANSWER_MS : 8000, signal?: AbortSignal, line?: (line: string) => void) {
   return new Promise<string>((resolve, reject) => {
@@ -120,17 +125,24 @@ export const codexAsks = (...methods: string[]) => [
   ...methods.map((method, i) => ({ id: 2 + i, method, params: {} })),
 ].map(message => JSON.stringify(message));
 
+/** What a program says of a model's effort, in the levels they all share. */
+function thinks(takes: string[], usual: unknown): Pick<Model, 'effort' | 'efforts'> {
+  const efforts = Effort.options.filter(level => takes.includes(level)), effort = efforts.find(level => level === usual);
+  return { ...(effort && { effort }), ...(efforts.length < Effort.options.length && { efforts }) };
+}
+
 async function claudeModels(): Promise<Models | null> {
-  const own = await ownModel();
+  const settings = await ownSettings(), own = String(settings.model ?? 'default');
   return query('claude', ['-p', '--input-format', 'stream-json', ...BARE],
     [JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } })], line => {
       if (line.type !== 'control_response') return undefined;
-      const all = line.response.response.models as { value: string; displayName: string; resolvedModel?: string }[];
+      const all = line.response.response.models as { value: string; displayName: string; resolvedModel?: string; supportsEffort?: boolean; supportedEffortLevels?: string[] }[];
+      const tells = all.some(m => m.supportsEffort); // an older Claude Code does not
       const named = all.filter(m => m.value !== 'default');
       // "default", or a full name, is one of the others by its short one.
       const real = all.find(m => m.value === own)?.resolvedModel ?? own;
       const current = (named.find(m => m.value === own) ?? named.find(m => m.resolvedModel === real))?.value ?? own;
-      return { models: named.map((m): Model => ({ id: m.value, name: m.displayName })), current };
+      return { models: named.map((m): Model => ({ id: m.value, name: m.displayName, ...(tells && thinks(m.supportedEffortLevels ?? [], settings.modelSettings?.[m.resolvedModel ?? m.value]?.effortLevel ?? settings.effortLevel)) })), current };
     });
 }
 
@@ -139,9 +151,9 @@ function codexModels(): Promise<Models | null> {
   return query('codex', ['app-server'], codexAsks('model/list', 'config/read'), line => {
     if (line.id > 1) got[line.id] = line.result ?? {};
     if (!got[2] || !got[3]) return undefined;
-    const all = got[2].data as { model: string; displayName: string; hidden: boolean; isDefault?: boolean }[];
+    const all = got[2].data as { model: string; displayName: string; hidden: boolean; isDefault?: boolean; defaultReasoningEffort?: string; supportedReasoningEfforts?: { reasoningEffort: string }[] }[];
     const { model: current = all.find(m => m.isDefault)?.model, model_reasoning_effort: effort } = got[3].config ?? {};
-    return { models: all.filter(m => !m.hidden).map((m): Model => ({ id: m.model, name: m.displayName })), ...(current && { current }), ...(effort && { effort }) };
+    return { models: all.filter(m => !m.hidden).map((m): Model => ({ id: m.model, name: m.displayName, ...(m.supportedReasoningEfforts && thinks(m.supportedReasoningEfforts.map(e => e.reasoningEffort), effort ?? m.defaultReasoningEffort)) })), ...(current && { current }), ...(effort && { effort }) };
   });
 }
 
@@ -215,7 +227,7 @@ export const profiles = (root = process.env.HERMES_HOME ?? join(homedir(), '.her
     .then(all => all.filter(d => d.isDirectory() && PROFILE.test(d.name)).map(d => d.name).sort(), () => []);
 export const PROFILE = /^[a-z0-9][\w-]{0,63}$/i;
 
-const HERMES_STEPS: Record<string, string> = { web_search: 'WebSearch', web_extract: 'WebFetch' };
+const HERMES_STEPS: Record<string, string> = { web_search: 'WebSearch', web_extract: 'WebFetch', terminal: 'Bash', read_file: 'Read', search_files: 'Grep', write_file: 'Write', patch: 'Write' };
 /** What Hermes is doing, from one of the lines it prints. */
 function hermesStep(line: string): string | undefined {
   try {
@@ -224,15 +236,19 @@ function hermesStep(line: string): string | undefined {
   } catch { return undefined; } // not every line is JSON
 }
 
-/** Hermes, with a conversation for each profile and model: one keeps the model and the tools it started with. `home`: where they are kept, so they go on after the hub restarts. */
+const RULES = versionOf(answerRule);
+
+/** Hermes, with a conversation for each profile and model: one keeps the model and the tools it started with. `home`: where they are kept, so they go on after the hub restarts. It has the tools the person gave it, or `web` alone; what it finds dangerous it does not do, as nobody is at its terminal. */
 export class Hermes {
   private talks = new Map<string, { session: string; at: number }>();
   private readonly run: typeof run;
   private readonly now: () => number;
   private readonly file: string | undefined;
+  private readonly web: boolean;
   private loaded: Promise<void> | undefined;
 
-  constructor(start = run, now = Date.now, home?: string) {
+  constructor(start = run, now = Date.now, home?: string, web = false) {
+    this.web = web;
     this.run = start;
     this.now = now;
     this.file = home && join(home, 'hermes-sessions.json');
@@ -240,8 +256,9 @@ export class Hermes {
 
   private async load(): Promise<void> {
     const saved: unknown = this.file && await readFile(this.file, 'utf8').then(text => JSON.parse(text)).catch(() => null);
-    for (const [key, talk] of Object.entries((saved ?? {}) as Record<string, { session?: unknown; at?: unknown } | null>))
-      if (typeof talk?.session === 'string' && typeof talk.at === 'number') this.talks.set(key, { session: talk.session, at: talk.at });
+    for (const [key, talk] of Object.entries((saved ?? {}) as Record<string, { session?: unknown; at?: unknown; rules?: unknown } | null>))
+      // It was told the rules when it began: after an update that changes them, another one.
+      if (typeof talk?.session === 'string' && typeof talk.at === 'number' && talk.rules === RULES) this.talks.set(key, { session: talk.session, at: talk.at });
   }
 
   private async save(): Promise<void> {
@@ -249,24 +266,37 @@ export class Hermes {
     for (const [key, { at }] of this.talks) if (this.now() - at >= IDLE_MS) this.talks.delete(key);
     await mkdir(join(this.file, '..'), { recursive: true });
     const tmp = `${this.file}.${process.pid}`;
-    await writeFile(tmp, JSON.stringify(Object.fromEntries(this.talks)), { mode: 0o600 });
+    await writeFile(tmp, JSON.stringify(Object.fromEntries([...this.talks].map(([key, talk]) => [key, { ...talk, rules: RULES }]))), { mode: 0o600 });
     await rename(tmp, this.file);
   }
 
+  /** The next question starts another conversation, with any model. */
+  async renew(): Promise<void> {
+    await (this.loaded ??= this.load());
+    this.talks.clear();
+    await this.save();
+  }
+
   async ask(question: string, model?: string, profile?: string, along: Along = {}): Promise<Answer> {
+    const effort = along.effort ? ['--reasoning', along.effort] : [];
     await (this.loaded ??= this.load());
     const key = `${profile ?? ''} ${model ?? ''}`;
     const talk = this.talks.get(key);
     const session = talk && this.now() - talk.at < IDLE_MS ? talk.session : undefined;
     const [provider, ...name] = (model ?? '').split(':');
-    const args = [...inProfile(profile), 'chat', '--query-file', '-', '--format', 'stream-json', '--source', 'tool',
-      // Only the web: what they say is misheard at times, and its other tools change things.
-      ...(session ? ['--resume', session] : ['--toolsets', 'web', ...(model ? ['--provider', provider!, '--model', name.join(':')] : [])])];
+    const args = [...inProfile(profile), 'chat', '--query-file', '-', '--format', 'stream-json', '--source', 'tool', ...effort,
+      ...(session ? ['--resume', session] : [...(this.web ? ['--toolsets', 'web'] : []), ...(model ? ['--provider', provider!, '--model', name.join(':')] : [])])];
     const rule = session ? '[Fredo UI: only the JSON object, as before, in the language of this question.]' : answerRule;
+    const quiet = new AbortController();
+    let silence = setTimeout(() => quiet.abort(), HERMES_MS);
     try {
-      const result = resultOf(await this.run('hermes', args, homedir(), `${rule}\nQuestion: ${question}`, HERMES_MS, along.signal, line => {
-        const doing = along.step && hermesStep(line);
-        if (doing) along.step!(doing);
+      const signal = along.signal ? AbortSignal.any([along.signal, quiet.signal]) : quiet.signal;
+      const result = resultOf(await this.run('hermes', args, homedir(), `${rule}\nQuestion: ${question}`, HERMES_TASK_MS, signal, line => {
+        const doing = hermesStep(line);
+        if (!doing) return;
+        clearTimeout(silence);
+        silence = setTimeout(() => quiet.abort(), HERMES_TOOL_MS);
+        along.step?.(doing);
       }));
       if (!result || result.exit_code) throw Error(`hermes: ${result?.error ?? 'no answer'}`);
       this.talks.set(key, { session: result.session_id, at: this.now() });
@@ -276,8 +306,10 @@ export class Hermes {
       if (along.signal?.aborted) throw err; // the conversation goes on
       this.talks.delete(key);
       // The conversation is gone from Hermes: a new one.
-      if (session && !(err as { killed?: boolean }).killed) return this.ask(question, model, profile, along);
+      if (session && !quiet.signal.aborted && !(err as { killed?: boolean }).killed) return this.ask(question, model, profile, along);
       throw err;
+    } finally {
+      clearTimeout(silence);
     }
   }
 }

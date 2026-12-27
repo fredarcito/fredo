@@ -47,6 +47,10 @@ CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
 CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=6
 CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM=16
 CONFIG_ESP_WIFI_RX_BA_WIN=6
+# What arrives leaves the Wi-Fi's few buffers at once. Waiting there for a lost packet, a burst of
+# small ones took them all: nothing else came in, not even the lost one, and he stayed deaf.
+CONFIG_LWIP_L2_TO_L3_COPY=y
+CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=8
 CONFIG_ESP_WIFI_IRAM_OPT=n
 CONFIG_ESP_WIFI_RX_IRAM_OPT=n
 
@@ -57,3 +61,12 @@ CONFIG_MBEDTLS_CHACHAPOLY_C=y
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 # Only to look for the computer.
 CONFIG_MDNS_ENABLE_CONSOLE_CLI=n
+
+# New versions over the air (main/update.cpp): only signed with our key, and if one does not
+# start or finds no computer, the one before comes back. run.sh brings the key.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y
+CONFIG_SECURE_BOOT_SIGNING_KEY="build/signing.pem"
+# The maps come as a JPEG.
+CONFIG_LV_USE_TJPGD=y

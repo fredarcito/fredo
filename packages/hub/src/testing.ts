@@ -32,7 +32,7 @@ export interface FakeRobot {
   /** The next command received, in order (waits if none yet). */
   next(): Promise<ScreenCommand>;
   /** Press ✓ or ✗ on a question from the mailbox. */
-  answer(id: string, approved: boolean): void;
+  answer(id: string, approved: boolean, choice?: number): void;
   close(): Promise<void>;
 }
 
@@ -63,7 +63,7 @@ export async function connectFakeRobot(hub: Hub, name = 'test', key?: string): P
     else if (cmd.type === 'status') statuses.push(cmd.state);
     else if (cmd.type === 'inbox') inboxes.push(cmd.items);
     else if (cmd.type === 'assistants') assistants.push(cmd);
-    else if (cmd.type !== 'voice' && cmd.type !== 'working' && cmd.type !== 'relay' && cmd.type !== 'reminders' && cmd.type !== 'recording' && cmd.type !== 'backup') received.push(cmd);
+    else if (cmd.type !== 'voice' && cmd.type !== 'working' && cmd.type !== 'relay' && cmd.type !== 'reminders' && cmd.type !== 'recording' && cmd.type !== 'backup' && cmd.type !== 'update' && cmd.type !== 'clock') received.push(cmd);
     waiters.splice(0).forEach(w => w());
   });
   await new Promise(r => ws.addEventListener('open', r, { once: true }));
@@ -104,8 +104,8 @@ export async function connectFakeRobot(hub: Hub, name = 'test', key?: string): P
       while (received.length <= cursor) await new Promise<void>(r => waiters.push(r));
       return received[cursor++]!;
     },
-    answer(id, approved) {
-      send({ type: 'answer', id, approved });
+    answer(id, approved, choice) {
+      send({ type: 'answer', id, approved, ...(choice !== undefined && { choice }) });
     },
     close() {
       if (ws.readyState === WebSocket.CLOSED) return Promise.resolve();

@@ -548,7 +548,7 @@ static void requestAssistant(NSString *path, NSDictionary *body, void (^done)(NS
     NSMenu *ia = [[NSMenu alloc] initWithTitle:@"Quién contesta"];
     for (NSDictionary *one in agents[@"assistants"]) {
         NSString *state = one[@"state"];
-        NSString *hint = [state isEqual:@"ready"] ? @"" : [state isEqual:@"login"] ? @" · Iniciá sesión" :
+        NSString *hint = [state isEqual:@"ready"] ? @"" : [state isEqual:@"login"] ? @" · Inicia sesión" :
             [state isEqual:@"missing"] ? @" · Sin instalar" : @" · Sin verificar";
         NSString *model = one[@"using"] ? [@" · " stringByAppendingString:one[@"using"]] : @"";
         auto item = [ia addItemWithTitle:[NSString stringWithFormat:@"%@%@%@", one[@"name"], model, hint] action:@selector(chooseAgent:) keyEquivalent:@""];

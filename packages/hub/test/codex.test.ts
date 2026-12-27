@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { CodexSession } from '../src/codex.ts';
+import { CodexSession, leaveOf } from '../src/codex.ts';
 import { where } from '../src/programs.ts';
 import { IDLE_MS } from '../src/warm.ts';
 
@@ -31,7 +31,7 @@ function fake(turn: (say: (method: string, params?: object, id?: number) => void
         got.push(message);
         if (!message.method || message.id === undefined) continue;
         if (gone && message.method === 'thread/resume') { out({ id: message.id, error: { message: 'no rollout found' } }); continue; }
-        out({ id: message.id, result: { thread: { id: 't1' } } });
+        out({ id: message.id, result: { thread: { id: 't1' }, turn: { id: 'turn1' } } });
         if (message.method === 'turn/start')
           turn((method, params = {}, id) => out({ method, params: { threadId: 't1', ...params }, ...(id !== undefined && { id }) }), message.params.input[0].text);
       }
@@ -65,6 +65,24 @@ it('keeps one conversation, only to read, and goes on with it after a restart', 
   expect(later.methods()).not.toContain('thread/resume');
 });
 
+it('starts another conversation when its rules changed, as an open one keeps the old ones', async () => {
+  const file = join(home, 'codex-session.json');
+  const first = new CodexSession(home, { start: fake(answers).start });
+  await first.ask('hola');
+  first.stop();
+  const { rules, ...before } = JSON.parse(await readFile(file, 'utf8'));
+  expect(rules).toBeTruthy();
+  for (const old of [before, { ...before, rules: 'others' }]) {
+    await writeFile(file, JSON.stringify(old));
+    const codex = fake(answers);
+    const session = new CodexSession(home, { start: codex.start });
+    await session.ask('sigo');
+    session.stop();
+    expect(codex.methods()).toContain('thread/start');
+    expect(codex.methods()).not.toContain('thread/resume');
+  }
+});
+
 it('says no to what Codex asks leave for, and tells what it is doing', async () => {
   const codex = fake((say, text) => {
     say('item/started', { item: { type: 'webSearch' } });
@@ -84,6 +102,62 @@ it('says no to what Codex asks leave for, and tells what it is doing', async () 
     { id: 91, result: { action: 'decline', content: null, _meta: null } },
     { id: 92, error: { code: -32601, message: 'Fredo does not do this' } },
   ]));
+});
+
+it('knows what stays on this Mac from what goes out through a service', () => {
+  const ask = (_meta: object) => leaveOf('mcpServer/elicitation/request', { serverName: 'cua_repl', mode: 'form', message: 'Allow?', requestedSchema: { type: 'object', properties: {} }, _meta })!.leave.mac;
+  expect(ask({ connector_id: 'computer-use', connector_name: 'Computer Use', tool_params: { app: 'com.apple.Music' } })).toBe(true);
+  expect(leaveOf('mcpServer/elicitation/request', { serverName: 'cua_repl', mode: 'form', message: 'Allow?', _meta: { connector_id: 'computer-use', tool_params_display: [{ name: 'app', value: 'Music' }] } })!.leave).toEqual({ title: '¿Usar Music?', detail: '', mac: true });
+  expect(ask({ connector_id: 'browser-use', connector_name: 'Chrome', tool_params: { origin: 'https://a.com' } })).toBe(true);
+  expect(ask({ connector_id: 'gmail', connector_name: 'Gmail', tool_params: { to: 'ana@x.com' } })).toBeUndefined();
+  expect(ask({})).toBeUndefined();
+  expect(leaveOf('item/commandExecution/requestApproval', { command: 'x'.repeat(5000) })!.leave.mac).toBe(true);
+});
+
+it('does what the person approves, seeing it whole, and nothing else', async () => {
+  const mail = { serverName: 'codex_apps', mode: 'form', message: 'Allow Gmail to send an email?', requestedSchema: { type: 'object', properties: {} },
+    _meta: { connector_name: 'Gmail', tool_params_display: [{ name: 'to', display_name: 'To', value: 'ana@x.com' }, { name: 'body', value: 'x'.repeat(900) }] } };
+  const codex = fake((say, text) => {
+    say('item/started', { item: { type: 'fileChange', id: 'f1', changes: [{ path: '/a/b.ts' }] } });
+    say('mcpServer/elicitation/request', mail, 90);
+    say('item/commandExecution/requestApproval', { command: "/bin/zsh -lc 'npm test'", cwd: '/a' }, 91);
+    say('item/fileChange/requestApproval', { itemId: 'f1' }, 92);
+    say('mcpServer/elicitation/request', { ...mail, mode: 'url' }, 93);
+    if (text === 'espera') return;
+    setTimeout(() => answers(say, text), 130);
+  });
+  const asked: { title: string; detail: string }[] = [];
+  const session = new CodexSession(home, { start: codex.start, answerMs: 80, allow: async leave => {
+    asked.push(leave);
+    await new Promise(r => setTimeout(r, 100)); // longer than a silence may last
+    return leave.title !== '¿Ejecutar?';
+  } });
+  expect((await session.ask('mándalo')).text).toBe('re: mándalo');
+  expect(codex.got[2].params.sandbox).toBeUndefined();
+  expect(codex.got[2].params.developerInstructions).not.toContain('only read');
+  expect(asked.map(a => a.title)).toEqual(['¿Usar Gmail?', '¿Ejecutar?', '¿Cambiar archivos?']);
+  expect(asked[0]!.detail).toMatch(/^Allow Gmail to send an email\?\nTo: ana@x\.com\nbody: x+… \(900 caracteres en total\)$/);
+  expect(asked[1]!.detail).toBe('npm test\n/a');
+  expect(asked[2]!.detail).toBe('/a/b.ts');
+  const said = Object.fromEntries(codex.got.filter(m => !m.method).map(m => [m.id, m.result]));
+  expect(said).toMatchObject({ 90: { action: 'accept' }, 91: { decision: 'decline' }, 92: { decision: 'accept' }, 93: { action: 'decline' } });
+  // A conversation that could only read does not go on in one that can do things.
+  session.stop();
+  const looking = fake(answers);
+  await new CodexSession(home, { start: looking.start }).ask('hola');
+  expect(looking.methods()).not.toContain('thread/resume');
+});
+
+it('withdraws what it asked when they cancel', async () => {
+  const codex = fake(say => say('item/commandExecution/requestApproval', { command: 'ls' }, 90));
+  let withdrawn = false;
+  const stop = new AbortController();
+  const asked = new CodexSession(home, { start: codex.start, allow: (_, signal) => new Promise(resolve => {
+    signal.addEventListener('abort', () => { withdrawn = true; resolve(false); });
+    stop.abort();
+  }) }).ask('hazlo', {}, { signal: stop.signal });
+  await expect(asked).rejects.toThrow('cancelled');
+  expect(withdrawn).toBe(true);
 });
 
 it('cancels, fails and takes too long without losing the conversation', async () => {
@@ -120,4 +194,17 @@ it.runIf(process.platform === 'darwin')('finds the Codex inside the ChatGPT app,
     expect(where('codex')).toBe(dir === bin ? 'codex' : join(inside, 'codex'));
   }
   expect(where('claude')).toBe('claude');
+});
+
+it('hears something else while it works', async () => {
+  let end = () => {};
+  const codex = fake((say, text) => { end = () => answers(say, text); });
+  const session = new CodexSession(home, { start: codex.start });
+  expect(await session.tell('nada')).toBe(false);
+  const asked = session.ask('uno');
+  await vi.waitFor(async () => expect(await session.tell('y en azul')).toBe(true));
+  expect(codex.got.at(-1)).toMatchObject({ method: 'turn/steer', params: { threadId: 't1', expectedTurnId: 'turn1', input: [{ type: 'text', text: 'y en azul' }] } });
+  end();
+  expect((await asked).text).toBe('re: uno');
+  session.stop();
 });

@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <utility>
 #include <vector>
 #include <lvgl.h>
 #include <cstdint>
@@ -61,6 +62,8 @@ class Ui {
     // restOpacity is. A host that dims its own panel sets `dimsPanel`.
     float light() const;
     bool dimsPanel = false;
+    // The board runs a job on its two cores at once.
+    void (*both)(void (*job)(void *), void *with) = nullptr;
 #endif
     bool update(uint32_t now);
     void action(Action action);
@@ -69,8 +72,15 @@ class Ui {
     bool showingView(const View &v) const { return view_ == &v; }
     bool showingView() const { return view_ != nullptr; }
     void pointerDown(int x, int y);
-    // Whether what is shown there does something with a touch. In pixels, as pointerDown.
-    bool responds(int x, int y) const;
+    // Fredo reads an answer aloud, or they paused him: the host says so on every frame, and
+    // asks whether they touched his button. Leaving the answer is up to the host too.
+    enum class Aloud { No, Speaking, Paused };
+    void aloud(Aloud now) { settled_ &= now == aloud_; aloud_ = now; }
+    bool aloudPressed() { return std::exchange(aloudPressed_, false); }
+    // An answer or another view of the hub's is open, maybe under the mailbox.
+    bool answering() const;
+    // Beside his eyes there is an arrow: a touch there goes back, whatever the eyes do.
+    bool backArrow() const;
     void pointerMove(int x, int y);
     void pointerUp(int x, int y);
     void scroll(float pixels);
@@ -133,6 +143,7 @@ class Ui {
     // Seconds without use until the screen may go off; 0 is never. Any touch, a question or
     // a game counts as use, and so does what the host tells with use().
     int napOnBattery = 30, napOnCable = 300;
+    bool menuList = false; // the menu as a list with names, not in the pet
     void use() {
         used_ = activity_ = now_;
         napNow_ = false;
@@ -160,6 +171,7 @@ class Ui {
     void showRecorder();
     // How loud it is now, 0..1, while he records.
     void hear(float level);
+    float loudness() const { return level_; }
     void (*onRecord)(bool on) = nullptr;
     static constexpr int recordingNap = 5, questionNap = 30, leastRoom = 60, lowRoom = 600; // seconds
     bool plugged() const { return battery_.level < 0 || battery_.plugged; }
@@ -207,6 +219,12 @@ class Ui {
     View local_;
     enum Builtin { Calendar, Clock, Timer, Settings, Pomodoro, Labyrinth, HotPotato, Spaceship, Guests, Meeting };
     int builtin() const { return selected_ - (menuCount() - appCount()); }
+    Aloud aloud_ = Aloud::No;
+    float level_ = 0;
+    bool aloudPressed_ = false;
+    float aloudShown_ = 0; // his button, as it comes and goes
+    bool aloudButton() const { return aloud_ != Aloud::No && robot_ && answering() && !robotReading(); }
+    bool robotReading() const;
     bool playing() const { return screen_ == Screen::App && !view_ && builtin() == Labyrinth && maze.running(); }
     bool inOrbit() const { return screen_ == Screen::App && !view_ && builtin() == Spaceship; }
     void fly(uint32_t now);
@@ -237,9 +255,15 @@ class Ui {
         bool running = false, alarm = false;
     };
     Countdown timer_{300000}, pomodoro_{1500000};
+    void addMinutes(int minutes);
+    void holdMinutes();
+    int holding_ = 0; // the side of the timer that a finger holds
+    uint32_t heldAt_ = 0;
+    int localPage_ = -1; // the tool on the screen, and when it came
+    uint32_t localAt_ = 0;
     int phase_ = 0; // even phases focus, odd phases rest
     bool refresh_ = false;
-    enum class Section { Main, Character, Screen, Sound, Assistants, Network, Color, Wifi, Computer };
+    enum class Section { Main, Character, Screen, Menu, Sound, Assistants, Network, SleepBattery, SleepCable, Color, Wifi, Computer };
     Section section_ = Section::Main, listed_ = Section::Main; // the second is the one on the screen
     float mainAt_ = 0; // where they left the list of Settings
     Battery battery_;
@@ -312,6 +336,18 @@ class Ui {
     void liftCard();
     void moveCard(float dt);
     void drawCard(Raster &r) const;
+    // From one task to the next, the whole screen with the finger. `dir`: 1 to the next, 0 none.
+    // What the robot holds is already the one that comes; `from`: whether it was on its page.
+    struct Slide { int dir = 0; bool held = false, page = false; float x = 0, aim = 0; } slide_;
+    bool withoutDots_ = false; // in those pictures: the dots stay where they are
+    bool pictured_ = false; // the screen as it was when the finger came down
+    bool sliding() const { return slide_.dir && !snapping_; }
+    void takeSlide(bool arrives);
+    bool beginSlide(int dir);
+    void moveSlide(float dt);
+    void endSlide();
+    void drawSlide(Raster &r) const;
+    int tone() const; // the color of his head now
     float downX_ = 0, downY_ = 0, lastY_ = 0, startOffset_ = 0;
     bool down_ = false, dragging_ = false, sleeping_ = false, dirty_ = true;
     // Tickles: strokes over the face, each one back against the last.
@@ -356,11 +392,12 @@ class Ui {
     float thinkingBlink() const;
     void drawGears(Raster &r) const;
     // A line of text, by its middle.
-    void write(Raster &r, const char *text, float x, float y, uint32_t color) const;
+    void write(Raster &r, const char *text, float x, float y, uint32_t color, bool large = false) const;
     float gearsIn() const;
     bool showingSky() const;
     int menuFocus() const;
     void revealSelection();
+    void selectShown();
     int lastFocus_ = -1;
     bool released_ = false; // the menu was scrolled: no app is marked
     uint32_t focusChanged_ = 0;

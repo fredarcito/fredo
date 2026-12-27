@@ -1,14 +1,16 @@
 // One Claude Code conversation for Fredo, kept warm. Claude Code starts with the
 // first question, in stream mode, and stays open: the next questions skip loading
 // settings, hooks and MCP connectors and go to the same session. Its id and the
-// time of its last answer are saved, so a restarted hub resumes it. After IDLE_MS
-// without questions it ends and Claude Code closes, freeing its memory; the next
-// question starts a new conversation.
+// time of its last answer are saved, so a restarted hub resumes it. After OPEN_MS
+// without questions Claude Code closes, freeing its memory, and the next question
+// goes on with the conversation; after IDLE_MS, it starts a new one.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+
+import type { Effort } from '@fredo/protocol';
 
 export interface Answer { text: string; session?: string }
 /** Goes along with a question: what the agent is doing, if it tells, and whether they still want the answer. */
@@ -18,22 +20,37 @@ export interface Along {
   /** More of it, in the agent's own words: only for itself, to tell the person if they ask meanwhile. */
   note?: (what: string) => void;
   signal?: AbortSignal;
+  /** Who is going to answer, by name. */
+  who?: (name: string, model?: string) => void;
+  /** Whom they chose on the robot for this task: one of `models` in `shown` (assistant.ts). */
+  to?: string;
+  /** How much it thinks, if not as usual: chosen on the robot or said. */
+  effort?: Effort;
+  /** The one of `tasks` (status.ts) that this is; and the one that they talk about, if they opened it on the robot. */
+  id?: string;
+  about?: string;
 }
 type Spawn = (args: string[]) => ChildProcessWithoutNullStreams;
 /** How long without questions before Fredo starts a new conversation. */
-export const IDLE_MS = 2 * 60 * 60_000;
+export const IDLE_MS = 24 * 60 * 60_000;
+/** How long without questions before its program closes. The conversation goes on. */
+export const OPEN_MS = 2 * 60 * 60_000;
 /** `answerMs`: the longest silence; one that goes on telling what it does may take longer. `may`: the only tools it gets leave for. */
 interface Options { answerMs: number; may?: (tool: string) => boolean; idleMs?: number; start?: Spawn; now?: () => number }
 
-/** The model the person chose in Claude Code. */
-export const ownModel = () => readFile(join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json'), 'utf8')
-  .then(text => String((JSON.parse(text) as { model?: unknown }).model ?? 'default')).catch(() => 'default');
+interface OwnSettings { model?: unknown; effortLevel?: unknown; modelSettings?: Record<string, { effortLevel?: unknown }> }
+/** What the person chose in Claude Code. */
+export const ownSettings = () => readFile(join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json'), 'utf8')
+  .then(text => (JSON.parse(text) ?? {}) as OwnSettings).catch((): OwnSettings => ({}));
+export const ownModel = async () => String((await ownSettings()).model ?? 'default');
 
 /** Claude Code's env without API keys: only the person's own sign-in, no extra billing. */
 export function cleanEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CLAUDECODE'])
     delete env[key];
+  // Fredo tells by himself what this one does: the hooks do not have to.
+  env.FREDO_OWN = '1';
   return env;
 }
 
@@ -90,6 +107,8 @@ export class ClaudeSession {
   private buffer = '';
   private waiting: { resolve: (a: Answer) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; step?: Along['step']; note?: Along['note'] } | undefined;
   private session: string | undefined;
+  /** The conversation of this process, also before its first answer: the name its hooks give. */
+  running: string | undefined;
   /** When the conversation last answered. */
   private at = 0;
   private idle: NodeJS.Timeout | undefined;
@@ -100,6 +119,7 @@ export class ClaudeSession {
   private resuming: string | undefined;
   /** The model it was asked for, if not the person's own, and the one its last answer came from. */
   private model: string | undefined;
+  private effort: Effort | undefined;
   private last: string | undefined;
   private lastError = '';
   private readonly file: string;
@@ -137,7 +157,7 @@ export class ClaudeSession {
     // A resumed conversation keeps the model it had, unless told.
     const model = this.model ?? (this.session && this.last ? await ownModel() : undefined);
     if (this.child) return;
-    const child = this.start([...this.args, ...(model ? ['--model', model] : []), ...(this.session ? ['--resume', this.session] : [])]);
+    const child = this.start([...this.args, ...(model ? ['--model', model] : []), ...(this.effort ? ['--effort', this.effort] : []), ...(this.session ? ['--resume', this.session] : [])]);
     this.child = child;
     this.resuming = this.session;
     child.stdout.setEncoding('utf8');
@@ -151,11 +171,12 @@ export class ClaudeSession {
   }
 
   /** Sends a question to the conversation and resolves with its answer. */
-  async ask(question: string, model?: string, { step, note, signal }: Along = {}): Promise<Answer> {
-    // With another model the conversation goes on, in a new process.
-    if (!this.waiting && this.model !== model) {
+  async ask(question: string, model?: string, { step, note, signal, effort }: Along = {}): Promise<Answer> {
+    // With another model, or effort, the conversation goes on, in a new process.
+    if (!this.waiting && (this.model !== model || this.effort !== effort)) {
       this.stop();
       this.model = model;
+      this.effort = effort;
     }
     // Checked against the clock too: timers stand still while the Mac sleeps.
     if (this.session && !this.waiting && this.now() - this.at >= this.idleMs) await this.renew();
@@ -195,6 +216,7 @@ export class ClaudeSession {
       let message: { type?: unknown; session_id?: unknown; result?: unknown; structured_output?: unknown; is_error?: unknown; origin?: { kind?: unknown }; message?: { content?: unknown }; request_id?: unknown; request?: { subtype?: unknown; tool_name?: unknown; input?: unknown } };
       try { message = JSON.parse(line); } catch { continue; }
       this.waiting?.timer.refresh();
+      if (typeof message.session_id === 'string') this.running = message.session_id;
       if (message.type === 'control_request' && message.request?.subtype === 'can_use_tool') {
         const { tool_name: tool, input } = message.request;
         const response = this.may?.(String(tool)) ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'Here you can only read.' };
@@ -253,17 +275,19 @@ export class ClaudeSession {
     }
   }
 
-  /** Ends the conversation, and closes Claude Code, after IDLE_MS without questions. */
+  /** Closes Claude Code after a while without questions, and ends the conversation if that long is all it lasts. */
   private armIdle(): void {
     clearTimeout(this.idle);
     this.idle = setTimeout(() => {
       if (this.waiting) this.armIdle();
-      else void this.renew();
-    }, Math.max(0, this.at + this.idleMs - this.now()));
+      else if (this.idleMs <= OPEN_MS) void this.renew();
+      else this.stop();
+    }, Math.max(0, this.at + Math.min(this.idleMs, OPEN_MS) - this.now()));
     this.idle.unref();
   }
 
-  private async renew(): Promise<void> {
+  /** The next question starts another conversation. */
+  async renew(): Promise<void> {
     this.stop();
     this.session = undefined;
     this.at = 0;

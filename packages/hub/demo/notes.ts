@@ -17,12 +17,12 @@ await app.change({ selected: process.env.FREDO_AGENT ?? 'claude' });
 const said = process.argv.slice(2);
 try {
   for (const question of said.length ? said : [
-    'Anotá que la clave del portón es verde',
-    'Recordame mañana a las tres de la tarde llamar a Ana',
-    'Recordame comprar pan',
+    'Anota que la clave del portón es verde',
+    'Recuérdame mañana a las tres de la tarde llamar a Ana',
+    'Recuérdame comprar pan',
     'Qué notas tengo',
-    'Borrá la nota del portón',
-    'Recordame en 10 segundos sacar la pizza',
+    'Borra la nota del portón',
+    'Recuérdame en 10 segundos sacar la pizza',
   ]) {
     const card = await app.answer(question, true);
     const texts = Object.values(card.view.elements).flatMap(({ props }) => ['title', 'subtitle', 'text'].map(k => (props as Record<string, unknown>)[k])).filter(Boolean);

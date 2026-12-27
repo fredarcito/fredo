@@ -43,8 +43,8 @@ export const current = view => view.robots.find(r => r.connected) ??
 export function now(view, blocked = false) {
   const { hub } = view;
   if (hub.kind === 'starting') return ['neutral', true, 'wait', 'Iniciando…'];
-  if (hub.kind === 'foreign') return ['curious', false, 'wait', 'Ya hay otro hub abierto', 'Cerralo para que Fredo use el suyo.'];
-  if (hub.kind === 'off') return ['doze', true, 'no', 'El hub no arranca', 'Cerrá Fredo y volvé a abrirlo.'];
+  if (hub.kind === 'foreign') return ['curious', false, 'wait', 'Ya hay otro hub abierto', 'Ciérralo para que Fredo use el suyo.'];
+  if (hub.kind === 'off') return ['doze', true, 'no', 'El hub no arranca', 'Cierra Fredo y vuelve a abrirlo.'];
   const robot = current(view);
   if (robot?.connected) return ['neutral', false, '', 'Conectado'];
   if (view.blocked || blocked) return ['curious', false, 'wait', 'Falta un permiso'];

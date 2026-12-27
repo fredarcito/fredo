@@ -18,11 +18,22 @@ set -- "${1:-}"
 if [ -f "$build/sdkconfig" ] && [ sdkconfig.defaults -nt "$build/sdkconfig" ]; then
   rm "$build/sdkconfig"
 fi
-zone="$(tail -1 /etc/localtime 2>/dev/null || true)"
+# Boards only take updates signed with the key of the program they run: without this one, no
+# board out there can be updated again. It stays out of the repository.
+key="${FREDO_FIRMWARE_KEY:-$HOME/.fredo-keys/firmware.pem}"
+if [ ! -f "$key" ]; then
+  mkdir -p "$(dirname "$key")"
+  chmod 700 "$(dirname "$key")"
+  espsecure generate-signing-key --version 2 --scheme rsa3072 "$key"
+  chmod 600 "$key"
+  echo "New signing key: $key. Keep a copy in a safe place." >&2
+fi
+mkdir -p "$PWD/build"
+ln -sf "$key" "$PWD/build/signing.pem"
 if [ "$1" = "--bench" ]; then
-  idf.py -B "$build" -D SDKCONFIG="$build/sdkconfig" -D FREDO_BENCH=1 -D FREDO_TZ="$zone" build
+  idf.py -B "$build" -D SDKCONFIG="$build/sdkconfig" -D FREDO_BENCH=1 build
 else
-  idf.py -B "$build" -D SDKCONFIG="$build/sdkconfig" -D FREDO_TZ="$zone" build
+  idf.py -B "$build" -D SDKCONFIG="$build/sdkconfig" build
 fi
 [ "$1" = "--build" ] && exit 0
 port="${FREDO_PORT:-$(ls /dev/cu.usbmodem* 2>/dev/null | head -1)}"

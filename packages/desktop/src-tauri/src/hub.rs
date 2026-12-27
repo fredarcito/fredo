@@ -108,6 +108,9 @@ impl Hub {
             .env("FREDO_APP", "1")
             .env("FREDO_PJSUA", self.dir.with_file_name("call").join("pjsua"))
             .env("FREDO_LISTEN", self.dir.with_file_name("listen").join("fredo-listen"))
+            .env("FREDO_MAP", self.dir.with_file_name("map").join("fredo-map"))
+            // The robot's own program, that goes with this app.
+            .env("FREDO_FIRMWARE", self.dir.with_file_name("firmware").join("fredo.bin"))
             .env("FREDO_VOICE", self.dir.with_file_name("voice"))
             .env("PATH", shell::path())
             .stdin(Stdio::piped())

@@ -79,10 +79,10 @@ describe('the view', () => {
     ], now);
     expect(Module.shape.view.safeParse(view).success).toBe(true);
     expect(props(view, 'progressRing')).toEqual([
-      { value: 82, label: '23:40' },
-      { value: 19, label: 'lun 28', tone: 'bad' },
-      { value: 100, label: ' ' },
-      { value: 100, label: ' ' }, // that week is over: a new one began
+      { value: 82, label: '5 h · 23:40', tone: 'good' },
+      { value: 100, label: '5 h', tone: 'good' },
+      { value: 19, label: '7 d · lun 28', tone: 'bad' },
+      { value: 100, label: '7 d', tone: 'good' }, // that week is over: a new one began
     ]);
   });
 
@@ -91,7 +91,7 @@ describe('the view', () => {
       expect(Module.shape.view.safeParse(usageView([{ name: 'Codex', plan }], now)).success).toBe(true);
     const none = usageView([], now);
     expect(Module.shape.view.safeParse(none).success).toBe(true);
-    expect(props(none, 'text')[0]!.text).toContain('Iniciá sesión');
+    expect(props(none, 'text')[0]!.text).toContain('Inicia sesión');
   });
 });
 
@@ -106,7 +106,7 @@ it('keeps the last answer for an hour while a program fails', async () => {
   expect(await rings()).toEqual([50]);
   vi.setSystemTime(now + HOUR);
   expect(await rings()).toEqual([]);
-  expect(props(await usage.view(), 'text').map(p => p.text)).toEqual(['Claude', 'Sin datos']);
+  expect(props(await usage.view(), 'label').map(p => p.text)).toEqual(expect.arrayContaining(['Claude', 'Sin datos']));
 });
 
 it('asks again when an agent finishes, not more than every five minutes, and only for the usage', async () => {

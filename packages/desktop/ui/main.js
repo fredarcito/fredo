@@ -18,9 +18,10 @@ const NAMES = { robot: 'Robot', pet: 'Mascota', agents: 'Agentes', inbox: 'Buzó
 const SIZES = [[80, 'Mini'], [100, 'Pequeño'], [120, 'Medio'], [140, 'Normal'], [160, 'Grande'], [180, 'Extra']];
 const FAILED = {
   invalid: 'El código tiene 10 letras y números.',
-  timeout: 'No lo encontré. Revisá el código y que los dos estén en la misma red Wi-Fi.',
+  timeout: 'No lo encontré. Revisa el código y que los dos estén en la misma red Wi-Fi.',
   local_network: '',
-  no_hub: 'El hub no responde. Cerrá Fredo y volvé a abrirlo.',
+  no_hub: 'El hub no responde. Cierra Fredo y vuelve a abrirlo.',
+  busy: 'Fredo está con algo que le pediste. Prueba de nuevo cuando termine.',
 };
 
 const mailbox = guard();
@@ -29,6 +30,8 @@ const s = {
   pairing: false, code: '', busy: false, blocked: false, msg: '', bad: false, sent: false,
   /** Calling the person who does not answer; null until the hub tells. */
   calls: null, callTo: '', wait: '10', called: false,
+  /** How the robot's own program is, and the version of this app that may be installed. */
+  update: null, newer: null, installing: false,
   version: '', login: false, dragging: false,
   /** What `fredo agents` says; null until it does. */
   agents: null, changing: '',
@@ -64,7 +67,7 @@ const row = (title, text, action) => h('div', { class: 'row' }, h('div', {}, h('
 
 const permission = () => h('div', { class: 'note' },
   h('h3', {}, 'macOS no deja que Fredo use tu red'),
-  h('p', {}, 'Sin ese permiso no puedo encontrar al robot. Activá Fredo en Red local.'),
+  h('p', {}, 'Sin ese permiso no puedo encontrar al robot. Activa Fredo en Red local.'),
   btn('allow', 'Abrir Ajustes del Sistema', () => invoke('open_network_settings')));
 
 const TABS = {
@@ -83,6 +86,7 @@ const TABS = {
       ready && !robot?.connected && (s.view.blocked || s.blocked) && permission(),
       s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
       robot && h('div', { class: 'rows' },
+        robot.connected && updateRow(),
         s.away?.available && row('Usar fuera de casa', 'Con otra red Wi-Fi o la de tu celular. La Mac tiene que quedar prendida, enchufada y abierta.',
           flip('away', 'Usar fuera de casa', s.away.on, () => saveAway(!s.away.on))),
         row('Usar otro robot', 'El actual sigue emparejado.', btn('pair', 'Emparejar', start)),
@@ -108,9 +112,9 @@ const TABS = {
     h('h2', {}, 'Agentes'),
     h('div', { class: 'tabs', role: 'tablist' }, Object.entries(PARTS).map(([part, name]) =>
       h('button', { type: 'button', role: 'tab', 'data-key': `part ${part}`, 'aria-selected': String(s.part === part), onclick: () => set({ part, msg: '', bad: false }) }, name))),
-    h('p', { class: 'sub' }, s.part === 'talk' ? 'Cuando le hablás a Fredo, te contesta el que elijas acá.' : s.part === 'voice' ? 'Fredo puede contestarte solo con texto o también hablando.' : s.part === 'meetings' ? 'Lo que grabás con el robot se pasa a texto en esta Mac. El sonido no sale de acá.' : 'Los que actives le mandan a Fredo sus avisos y sus permisos.'),
+    h('p', { class: 'sub' }, s.part === 'talk' ? 'Cuando le hablas a Fredo, te contesta el que elijas aquí.' : s.part === 'voice' ? 'Fredo puede contestarte solo con texto o también hablando.' : s.part === 'meetings' ? 'Lo que grabas con el robot se pasa a texto en esta Mac. El sonido no sale de aquí.' : 'Los que actives le mandan a Fredo sus avisos y sus permisos.'),
     s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
-    ...(s.part === 'talk' ? talking() : s.part === 'voice' ? speaking() : s.part === 'meetings' ? writing() : [h('div', { class: 'rows' }, Object.keys(AGENTS).map(agentRow))]),
+    ...(s.part === 'talk' ? talking() : s.part === 'voice' ? speaking() : s.part === 'meetings' ? writing() : noticing()),
   ],
   inbox() {
     const { items } = s.view;
@@ -121,7 +125,7 @@ const TABS = {
     };
     return [
       h('h2', {}, 'Buzón'),
-      h('p', { class: 'sub' }, 'Lo mismo que espera en el robot. Si lo leés acá, también sale de allá.'),
+      h('p', { class: 'sub' }, 'Lo mismo que espera en el robot. Si lo lees aquí, también sale de allí.'),
       s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
       list('Esperan tu respuesta', 'ask'),
       list('Avisos', 'show'),
@@ -137,10 +141,31 @@ const TABS = {
       row('Abrir al prender la computadora', 'Fredo queda en la barra de menú, sin abrir esta ventana.',
         flip('login', 'Abrir al prender la computadora', s.login, login)),
       ...callRows(),
-      row(`Versión ${s.version}`)),
+      s.newer ? row(`Versión ${s.version}`, `Ya está la ${s.newer}. Fredo se cierra y vuelve a abrirse solo.`,
+        btn('updateApp', s.installing ? 'Descargando…' : 'Actualizar', updateApp, { class: 'btn main', disabled: s.installing })) : row(`Versión ${s.version}`)),
     s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
   ],
 };
+
+/** The robot's own program: the one that goes with this app, or another. */
+function updateRow() {
+  const { state, has, next, progress, trouble } = s.update ?? {};
+  if (state === 'new') return row('Hay una versión nueva para el robot', trouble ?? `Tiene la ${has}${next === has ? '' : ` y la nueva es la ${next}`}. Tarda un par de minutos y vuelve solo.`,
+    btn('update', 'Actualizar', () => act('update_robot'), { class: 'btn main' }));
+  if (state === 'going') return row('Actualizando el robot', `Va por ${Math.floor(progress * 100)} %. No lo apagues.`);
+  if (state === 'cable') return row('Versión del robot', 'Es anterior a las actualizaciones por Wi-Fi. Esta vez necesita el cable.');
+  if (state === 'ready') return row('Versión del robot', `Tiene la ${has}. Está al día.`);
+  return '';
+}
+async function updateApp() {
+  set({ installing: true, msg: '', bad: false });
+  try { await invoke('update_app'); } catch (err) { set({ installing: false, msg: explain(err), bad: true }); }
+}
+/** Without a network, or before the first one is published, there is nothing to say. */
+async function lookForNewer() {
+  const newer = await invoke('app_update').catch(() => null);
+  if (newer !== s.newer) set({ newer });
+}
 
 async function away() {
   try { set({ away: await invoke('away') }); } catch { /* the rest of the tab still works */ }
@@ -155,7 +180,7 @@ function callRows() {
   if (!s.calls) return [];
   const { on, available } = s.calls;
   return [
-    row('Llamarme si no respondo', available ? 'Suena tu Linphone si un agente te espera y no venís. La Mac tiene que estar despierta.' : 'Todavía no funciona en esta computadora.',
+    row('Llamarme si no respondo', available ? 'Suena tu Linphone si un agente te espera y no vienes. La Mac tiene que estar despierta.' : 'Todavía no funciona en esta computadora.',
       flip('calls', 'Llamarme si no respondo', on, () => saveCalls(!on), !available && !on)),
     available && row('Esperar antes de llamar', 'Desde que el aviso aparece en Fredo.',
       h('label', { class: 'minutes' },
@@ -170,7 +195,7 @@ function callRows() {
 async function saveCalls(on) {
   const minutes = Number(s.wait);
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240) {
-    set({ msg: 'Escribí los minutos con un número entero, de 1 a 240.', bad: true });
+    set({ msg: 'Escribe los minutos con un número entero, de 1 a 240.', bad: true });
     return false;
   }
   try {
@@ -178,12 +203,12 @@ async function saveCalls(on) {
     set({ calls: { ...s.calls, on, minutes }, msg: '', bad: false });
     return true;
   } catch (err) {
-    set({ msg: err === 'http_400' ? 'Escribí tu usuario de Linphone, sin espacios.' : explain(err), bad: true });
+    set({ msg: err === 'http_400' ? 'Escribe tu usuario de Linphone, sin espacios.' : explain(err), bad: true });
     return false;
   }
 }
 async function callNow() {
-  if (!s.callTo.trim()) return set({ msg: 'Escribí tu usuario de Linphone.', bad: true });
+  if (!s.callTo.trim()) return set({ msg: 'Escribe tu usuario de Linphone.', bad: true });
   if (!(await saveCalls(s.calls.on))) return;
   try {
     await invoke('call_now');
@@ -197,7 +222,7 @@ async function callNow() {
 /** Each agent: its name, what the first run says of it, and what is left to the person after connecting it. */
 const AGENTS = {
   claude: { name: 'Claude Code', found: 'Lo encontré en tu computadora' },
-  codex: { name: 'Codex', found: 'Después te va a pedir autorizarlo', left: 'Falta autorizarlo: escribí /hooks en Codex.' },
+  codex: { name: 'Codex', found: 'Después te va a pedir autorizarlo', left: 'Falta autorizarlo: escribe /hooks en Codex.' },
   hermes: { name: 'Hermes', found: 'Después vas a tener que reiniciarlo', left: 'Falta reiniciarlo: hermes gateway restart' },
   openclaw: { name: 'OpenClaw', found: 'Lo encontré en tu computadora' },
 };
@@ -213,11 +238,29 @@ function agentRow(key) {
     // One that is gone can still be disconnected.
     flip(key, name, !!agent?.connected, () => connect(key), !agent || !!s.changing || (!agent.installed && !agent.connected)));
 }
+function noticing() {
+  const { mac } = s, title = 'Usar la Mac sin preguntar';
+  return [
+    h('div', { class: 'rows' }, Object.keys(AGENTS).map(agentRow)),
+    ...(mac ? [
+      h('h2', {}, 'Cuando le hablas a Fredo'),
+      h('div', { class: 'rows' }, row(title, 'Codex maneja tus apps y el navegador, ejecuta comandos y cambia archivos. Enviar algo con un servicio, como Gmail, sí te lo pregunta.', flip('mac', title, mac.on, () => saveMac(!mac.on)))),
+    ] : []),
+  ];
+}
+async function macLeave() {
+  try { set({ mac: await invoke('mac_leave') }); } catch { /* the rest of the tab still works */ }
+}
+async function saveMac(on) {
+  const before = s.mac;
+  set({ mac: { on }, msg: '', bad: false });
+  try { await invoke('set_mac_leave', { on }); } catch (err) { set({ mac: before, msg: explain(err), bad: true }); }
+}
 async function agents() {
   try {
     set({ agents: await invoke('agents') });
   } catch {
-    set({ msg: 'No pude revisar tus agentes. Probá de nuevo.', bad: true });
+    set({ msg: 'No pude revisar tus agentes. Prueba de nuevo.', bad: true });
   }
 }
 async function connect(agent) {
@@ -226,7 +269,7 @@ async function connect(agent) {
   try {
     set({ agents: await invoke('connect_agent', { agent, on }), changing: '' });
   } catch {
-    set({ changing: '', msg: on ? 'No se pudo conectar. Probá de nuevo.' : 'No se pudo desconectar. Probá de nuevo.', bad: true });
+    set({ changing: '', msg: on ? 'No se pudo conectar. Prueba de nuevo.' : 'No se pudo desconectar. Prueba de nuevo.', bad: true });
     await agents();
   }
 }
@@ -302,7 +345,7 @@ function remodel(a, model) {
 
 /** Starts adding one, or changes its program. */
 function program(chosen) {
-  if (!chosen) return set({ msg: 'Primero instalá Claude Code, Codex o Hermes e iniciá sesión.', bad: true });
+  if (!chosen) return set({ msg: 'Primero instala Claude Code, Codex o Hermes e inicia sesión.', bad: true });
   const { agent, profile, name } = chosen;
   set({ adding: { agent, profile, name, program: name, typed: false }, msg: '', bad: false });
   if (!s.models[keyOf(chosen)]) void learn([chosen]);
@@ -316,7 +359,7 @@ function adding() {
   const now = s.adding;
   const add = () => {
     const name = now.name.trim();
-    if (!name) return set({ msg: 'Escribí un nombre.', bad: true });
+    if (!name) return set({ msg: 'Escribe un nombre.', bad: true });
     const { agent, profile, model } = now;
     return saveWho({ assistants: [...s.who.assistants, { id: Date.now().toString(36), name, agent, profile, model, state: 'ready' }] });
   };
@@ -339,8 +382,7 @@ function adding() {
 }
 
 // ── His voice ────────────────────────────────────────────────────────────────
-const called = id => `${id[0] === 'F' ? 'Femenina' : 'Masculina'} ${id[1]}`;
-const size = bytes => `${Math.round(bytes / 1e6)} MB`;
+const called = id => id[0].toUpperCase() + id.slice(1);
 let sample;
 function hear(id) {
   sample?.pause();
@@ -355,14 +397,16 @@ function speaking() {
   return [
     h('div', { class: 'rows' },
       v.state === 'ready'
-        ? row('Leer las respuestas en voz alta', 'Cuando le preguntás hablando. Para callarlo, tocá la pantalla.', flip('aloud', 'Leer las respuestas en voz alta', v.on, () => saveVoice({ on: !v.on })))
+        ? row('Leer las respuestas en voz alta', 'Cuando le preguntas hablando. Para callarlo, toca la pantalla.', flip('aloud', 'Leer las respuestas en voz alta', v.on, () => saveVoice({ on: !v.on })))
         : v.state === 'downloading'
-          ? row('Descargando las voces', `${size(v.bytes)} de ${size(v.total)}`, btn('voicesStop', 'Cancelar', () => getVoices(false)))
-          : row('Voces de Fredo', v.failed ? 'No se pudo descargar. Revisá tu conexión y probá de nuevo.' : `Se descargan una sola vez (${size(v.total)}) y funcionan sin internet.`,
+          ? row('Descargando las voces', `${big(v.bytes)} de ${big(v.total)}`, btn('voicesStop', 'Cancelar', () => getVoices(false)))
+        : v.state === 'installing'
+          ? row('Preparando las voces', 'Falta poco. Puede tardar unos minutos.', btn('voicesStop', 'Cancelar', () => getVoices(false)))
+          : row('Voces de Fredo', { space: 'No hay lugar en el disco. Libera unos 3 GB y prueba de nuevo.', download: 'No se pudo descargar. Revisa tu conexión: sigue donde quedó.' }[v.failed] ?? `Se descargan una sola vez (${big(v.total)}) y funcionan sin internet.`,
             btn('voicesGet', 'Descargar', () => getVoices(true), { class: 'btn main' }))),
-    h('h2', {}, 'Elegí su voz'),
+    h('h2', {}, 'Elige su voz'),
     h('p', { class: 'sub' }, 'También es la voz de las llamadas.'),
-    h('div', { class: 'rows voices', role: 'radiogroup', 'aria-label': 'Elegí su voz' }, v.voices.map(id => h('div', { class: 'row' },
+    h('div', { class: 'rows voices', role: 'radiogroup', 'aria-label': 'Elige su voz' }, v.voices.map(id => h('div', { class: 'row' },
       h('input', { type: 'radio', name: 'voice', id: `voice-${id}`, 'data-key': `voice ${id}`, checked: id === v.voice, onchange: () => choose(id) }),
       h('div', {}, h('h3', {}, h('label', { for: `voice-${id}` }, called(id)))),
       link(`hear ${id}`, 'Escuchar', () => hear(id))))),
@@ -380,16 +424,16 @@ async function getVoices(on) {
   try { await invoke('get_voices', { on }); } catch (err) { set({ msg: explain(err), bad: true }); }
   await voice();
 }
-setInterval(() => { if (s.voice?.state === 'downloading' && s.tab === 'agents') void voice(); }, 1000);
+setInterval(() => { if (['downloading', 'installing'].includes(s.voice?.state) && s.tab === 'agents') void voice(); }, 1000);
 
 // ── Notes and reminders ──────────────────────────────────────────────────────
 /** Kept between drawings, with what the person is writing in them. */
 const field = (key, props) => h('input', { class: 'text', 'data-key': key, ...props });
 const fields = {
-  what: field('what', { maxlength: 500, placeholder: 'Escribí una nota', 'aria-label': 'Nota nueva' }),
+  what: field('what', { maxlength: 500, placeholder: 'Escribe una nota', 'aria-label': 'Nota nueva' }),
   date: field('date', { type: 'date', 'aria-label': 'Día' }),
   hour: field('hour', { type: 'time', 'aria-label': 'Hora', value: '09:00' }),
-  fact: field('fact', { maxlength: 200, placeholder: 'Contale algo de vos', 'aria-label': 'Algo para recordar' }),
+  fact: field('fact', { maxlength: 200, placeholder: 'Cuéntale algo de ti', 'aria-label': 'Algo para recordar' }),
   fix: field('fix', { maxlength: 200, 'aria-label': 'Corregir', onkeydown: e => { if (e.key === 'Escape') set({ fixing: null }); } }),
 };
 const inDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
@@ -411,7 +455,7 @@ function noting() {
   })));
   return [
     h('h2', {}, 'Notas y recordatorios'),
-    h('p', { class: 'sub' }, 'Las mismas que ves en Fredo. También podés pedírselas hablando.'),
+    h('p', { class: 'sub' }, 'Las mismas que ves en Fredo. También puedes pedírselas hablando.'),
     h('form', { class: 'new', onsubmit: addNote }, fields.what,
       h('div', { class: 'when' }, flip('remind', 'Recordarme', s.remind, () => {
         if (!s.remind && !fields.date.value) fields.date.value = localDay(inDays(1));
@@ -434,7 +478,7 @@ async function changeNotes(act, body, then = {}) {
     set({ msg: '', bad: false, dropped: null, ...then });
     return true;
   } catch (err) {
-    set({ msg: act !== 'add' ? explain(err) : { http_409: 'Esa hora ya pasó.', http_413: 'Hay demasiadas notas. Borrá alguna.' }[err] ?? explain(err), bad: true });
+    set({ msg: act !== 'add' ? explain(err) : { http_409: 'Esa hora ya pasó.', http_413: 'Hay demasiadas notas. Borra alguna.' }[err] ?? explain(err), bad: true });
   } finally {
     await notes();
   }
@@ -460,13 +504,13 @@ function remembering() {
   const drop = one => link(`drop ${one.id}`, 'Borrar', () => changeMemory('forget', { id: one.id }, { dropped: one, fixing: null }));
   return [
     h('h2', {}, 'Memoria'),
-    h('p', { class: 'sub' }, 'Lo que Fredo sabe de vos por lo que le decís. Se guarda en esta Mac y acompaña tus preguntas, sin importar quién te conteste.'),
+    h('p', { class: 'sub' }, 'Lo que Fredo sabe de ti por lo que le dices. Se guarda en esta Mac y acompaña tus preguntas, sin importar quién te conteste.'),
     s.memory && h('div', { class: 'rows' }, row('Aprender solo', 'Después de cada charla se queda con lo importante. Nunca guarda claves ni tarjetas.',
       flip('learn', 'Aprender solo', on, () => changeMemory('learn', { on: !on }))),
-      row('Copia en el robot', at ? `Al día. ${dayName(at)}, ${hourOf(at)}.` : 'Se guarda sola cuando el robot se conecta. Si cambiás de computadora, vuelve al emparejarlo.')),
+      row('Copia en el robot', at ? `Al día. ${dayName(at)}, ${hourOf(at)}.` : 'Se guarda sola cuando el robot se conecta. Si cambias de computadora, vuelve al emparejarlo.')),
     h('form', { class: 'new', onsubmit: addFact }, fields.fact, h('button', { class: 'btn main', type: 'submit', 'data-key': 'addFact' }, 'Agregar')),
     h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg || (!!s.dropped && ['Borrado. ', link('undo', 'Deshacer', () => changeMemory('restore', { id: s.dropped.id }))])),
-    facts.length > 0 && h('section', {}, h('h4', {}, 'Lo que sabe de vos'), h('div', { class: 'rows' }, facts.map(one => s.fixing === one.id
+    facts.length > 0 && h('section', {}, h('h4', {}, 'Lo que sabe de ti'), h('div', { class: 'rows' }, facts.map(one => s.fixing === one.id
       ? h('form', { class: 'row memo', onsubmit: fixFact }, h('div', {}, fields.fix), h('button', { class: 'btn main', type: 'submit', 'data-key': 'saveFix' }, 'Guardar'))
       : h('div', { class: 'row memo' }, h('div', { class: 'said' }, one.text),
         link(`fix ${one.id}`, 'Corregir', () => { fields.fix.value = one.text; set({ fixing: one.id, msg: '', bad: false }); fields.fix.focus(); }), drop(one))))),
@@ -475,7 +519,7 @@ function remembering() {
     s.memory && (facts.length || diary.length ? h('div', { class: 'actions' }, s.sure
       ? [btn('wipe', 'Borrar todo', () => changeMemory('clear', {}, { sure: false, fixing: null })), link('keep', 'Cancelar', () => set({ sure: false }))]
       : link('sure', 'Borrar toda la memoria', () => set({ sure: true, dropped: null, msg: '', bad: false })))
-      : h('p', { class: 'msg' }, 'Todavía no sabe nada. Hablale como siempre.')),
+      : h('p', { class: 'msg' }, 'Todavía no sabe nada. Háblale como siempre.')),
   ];
 }
 async function memory() {
@@ -562,7 +606,7 @@ async function listen() {
   } catch (err) {
     if (s.meeting?.id !== id) return;
     silence();
-    set({ msg: err?.name === 'NotSupportedError' ? 'Esta versión de macOS no puede reproducirlo acá.' : explain(err), bad: true });
+    set({ msg: err?.name === 'NotSupportedError' ? 'Esta versión de macOS no puede reproducirlo aquí.' : explain(err), bad: true });
   }
 }
 
@@ -577,7 +621,7 @@ function copy(text) {
 
 function meeting() {
   if (!s.recorded) return [h('div', { class: 'read' }, h('h2', {}, 'Reuniones'), h('p', { class: 'msg' }, 'Buscando…'))];
-  if (!s.recorded.length && !words()) return [h('div', { class: 'none' }, h('h2', {}, 'Todavía no hay reuniones'), h('p', {}, 'En Fredo, abrí Grabar y tocá el botón. Al terminar, la reunión llega acá sola.'))];
+  if (!s.recorded.length && !words()) return [h('div', { class: 'none' }, h('h2', {}, 'Todavía no hay reuniones'), h('p', {}, 'En Fredo, abre Grabar y toca el botón. Al terminar, la reunión llega aquí sola.'))];
   let day;
   const list = s.recorded.flatMap(m => {
     const at = new Date(m.at), name = dayName(at), first = name !== day && h('h4', {}, day = name);
@@ -600,7 +644,7 @@ function reading(m) {
     h('div', { class: 'play' }, playButton, place, clockText),
     s.msg && h('p', { class: s.bad ? 'msg bad' : 'msg', role: 'status' }, s.msg),
   ];
-  if (m.state === 'writing') return [...top, h('p', { class: 'msg' }, 'Pasando a texto en esta Mac. Ya la podés escuchar.')];
+  if (m.state === 'writing') return [...top, h('p', { class: 'msg' }, 'Pasando a texto en esta Mac. Ya la puedes escuchar.')];
   if (!m.text) return [...top, h('p', { class: 'msg' }, 'No escuché palabras en esta grabación.')];
   if (!m.made) return [...top, asking(m), h('h4', {}, 'Transcripción'), ...said];
   const tab = (side, name) => h('button', { type: 'button', role: 'tab', 'data-key': `side ${side}`, 'aria-selected': String(s.side === side), onclick: () => { set({ side, msg: '', bad: false }); } }, name);
@@ -621,7 +665,7 @@ function asking(m) {
   const one = s.who?.assistants.find(a => a.id === s.who.selected), model = one && (one.model ?? s.models[keyOf(one)]?.current);
   const to = one ? `${one.name}${model && nameOf(one, model) !== one.name ? ` (${nameOf(one, model)})` : ''}` : 'quien te contesta';
   return h('div', { class: 'item' }, h('h3', {}, m.failed ? 'No pude resumirla' : 'Todavía no tiene resumen'),
-    h('p', {}, m.failed ?? (s.asks ? `Para hacerlo, el texto va a ${to}. El audio no sale de tu Mac.` : 'Primero elegí quién te contesta, en Agentes.')),
+    h('p', {}, m.failed ?? (s.asks ? `Para hacerlo, el texto va a ${to}. El audio no sale de tu Mac.` : 'Primero elige quién te contesta, en Agentes.')),
     s.asks && h('footer', {}, btn('summarize', m.state === 'summing' ? 'Resumiendo…' : 'Resumir', () => change('summarize', { id: m.id }), { class: 'btn main', disabled: m.state === 'summing' })));
 }
 let looks = 0;
@@ -677,7 +721,7 @@ function writing() {
   if (!m) return [h('p', { class: 'msg' }, 'Buscando…')];
   if (m.state === 'unavailable') return [h('p', { class: 'msg' }, 'Esta Mac usa la transcripción de Apple. La precisa funciona solo con procesador de Apple.')];
   const title = 'Transcripción precisa';
-  const why = { space: 'No hay lugar en el disco. Liberá unos 4 GB y probá de nuevo.', download: 'No se pudo descargar. Revisá tu conexión: sigue donde quedó.' }[m.failed];
+  const why = { space: 'No hay lugar en el disco. Libera unos 4 GB y prueba de nuevo.', download: 'No se pudo descargar. Revisa tu conexión: sigue donde quedó.' }[m.failed];
   return [h('div', { class: 'rows' },
     m.state === 'ready'
       ? row(title, m.shared ? 'Lista. Usa la copia que ya tiene Lingora.' : 'Lista. Funciona sin internet.',
@@ -731,7 +775,7 @@ const giveUp = changes => { attempt++; set({ busy: false, code: '', msg: '', bad
 
 const pairing = () => [
   h('h2', {}, 'Emparejar un robot'),
-  h('p', { class: 'sub' }, 'Escribí el código que muestra en su pantalla. Es una sola vez.'),
+  h('p', { class: 'sub' }, 'Escribe el código que muestra en su pantalla. Es una sola vez.'),
   ...codeForm(),
   link('cancel', 'Cancelar', () => giveUp({ pairing: false })),
 ];
@@ -757,22 +801,22 @@ const STEPS = [
     ]];
   },
   () => ['curious', [
-    h('h2', {}, '¿Tenés el robot?'),
-    h('p', { class: 'sub' }, 'Si lo tenés, lo busco en tu red. macOS te va a preguntar si me das permiso: tocá Permitir.'),
+    h('h2', {}, '¿Tienes el robot?'),
+    h('p', { class: 'sub' }, 'Si lo tienes, lo busco en tu red. macOS te va a preguntar si me das permiso: toca Permitir.'),
     s.msg && h('p', { class: 'msg bad', role: 'status' }, s.msg),
   ], [
     btn('next', 'Buscar mi robot', () => { giveUp({ step: 2 }); document.querySelector('.pair input').focus(); }, { class: 'btn main' }),
     s.view.pet.available ? link('nopet', 'No tengo, usar la mascota', usePet) : link('nopet', 'No tengo', () => giveUp({ step: 3 })),
   ]],
   () => ['curious', [
-    h('h2', {}, 'Escribí el código'),
+    h('h2', {}, 'Escribe el código'),
     h('p', { class: 'sub' }, 'Lo muestra el robot en su pantalla. Es una sola vez.'),
     ...codeForm(),
   ], [link('back', 'Volver', () => giveUp({ step: 1 }))]],
   () => ['happy', [
     h('h2', {}, '¡Listo!'),
     h('p', { class: 'sub' }, [current(s.view)?.connected ? 'Ya estamos conectados.' : s.view.pet.shown && 'Me vas a ver flotando en tu pantalla.',
-      'Cuando un agente necesite algo, te aviso. Me encontrás en la barra de menú.'].filter(Boolean).join(' ')),
+      'Cuando un agente necesite algo, te aviso. Me encuentras en la barra de menú.'].filter(Boolean).join(' ')),
     h('div', { class: 'rows' }, row('Abrir al prender la computadora', 'Para no perderte ningún aviso',
       flip('login', 'Abrir al prender la computadora', s.startAtLogin, () => set({ startAtLogin: !s.startAtLogin })))),
     s.msg && h('p', { class: 'msg bad', role: 'status' }, s.msg),
@@ -785,7 +829,7 @@ async function connectAll(chosen) {
     for (const agent of chosen) if (!s.agents[agent].connected) s.agents = await invoke('connect_agent', { agent, on: true });
     giveUp({ step: 1 });
   } catch {
-    set({ busy: false, msg: 'No se pudo conectar. Probá de nuevo.', bad: true });
+    set({ busy: false, msg: 'No se pudo conectar. Prueba de nuevo.', bad: true });
   }
 }
 async function usePet() {
@@ -803,7 +847,7 @@ async function finish() {
     await invoke('welcomed');
     giveUp({ step: null, tab: 'robot', login: s.startAtLogin });
   } catch {
-    set({ msg: 'No se pudo guardar. Probá de nuevo.', bad: true });
+    set({ msg: 'No se pudo guardar. Prueba de nuevo.', bad: true });
   }
 }
 /** Only for someone new: not if a robot is paired already. */
@@ -850,16 +894,16 @@ function open(tab) {
   attempt++;
   set({ tab, pairing: false, adding: null, busy: false, code: '', msg: '', bad: false, sent: false, dropped: null, sure: false, fixing: null });
   document.getElementById('view').scrollTop = 0;
-  if (tab === 'general') void prefs();
+  if (tab === 'general') void Promise.all([prefs(), lookForNewer()]);
   if (tab === 'robot') void away();
   if (tab === 'notes') void notes();
   if (tab === 'memory') void memory();
   if (tab === 'recorded') void Promise.all([recorded(), who()]);
   else silence();
-  if (tab === 'agents') void Promise.all([agents(), who(), voice(), meetings()]);
+  if (tab === 'agents') void Promise.all([agents(), who(), voice(), meetings(), macLeave()]);
 }
 
-const explain = err => FAILED[err] ?? 'No se pudo. Probá de nuevo.';
+const explain = err => FAILED[err] ?? 'No se pudo. Prueba de nuevo.';
 
 /** What the window depends on, to draw only when it changed (ages: each minute). */
 let drawn = '';
@@ -869,7 +913,8 @@ async function look() {
   const connected = view.robots.some(r => r.connected);
   if (connected) s.blocked = false;
   else s.sent = false;
-  const print = JSON.stringify([view, s.tab === 'inbox' && Math.floor(Date.now() / 60_000)]);
+  if (s.tab === 'robot') s.update = connected ? await invoke('robot_update').catch(() => null) : null;
+  const print = JSON.stringify([view, s.update, s.tab === 'inbox' && Math.floor(Date.now() / 60_000)]);
   if (s.dragging) return;
   s.view = view;
   if (!s.away && view.hub.kind === 'on') void away();
@@ -910,7 +955,7 @@ async function login() {
     await invoke('open_at_login', { on: !s.login });
     set({ msg: '', bad: false });
   } catch {
-    set({ msg: 'No se pudo cambiar. Probá de nuevo.', bad: true });
+    set({ msg: 'No se pudo cambiar. Prueba de nuevo.', bad: true });
   }
   await prefs();
 }
@@ -944,6 +989,8 @@ window.go = tab => { if (s.step === null && tab in TABS) open(tab); };
 
 draw();
 void welcome();
+void lookForNewer();
+setInterval(lookForNewer, 24 * 60 * 60_000);
 (async function watch() {
   try {
     await look();

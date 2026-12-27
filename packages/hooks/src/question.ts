@@ -1,8 +1,10 @@
 // Claude Code's AskUserQuestion answered on Fredo: each question becomes an ask
 // with its options, and the chosen labels go back to Claude as the tool's
-// answers (PreToolUse "allow" with updatedInput: the questions and `answers`,
-// keyed by each question's text). Pure functions; the CLI is ask-user-question.ts.
+// answers (PermissionRequest "allow" with updatedInput: the questions and `answers`,
+// keyed by each question's text). That hook runs while the terminal shows the
+// question too: the first answer counts. Pure functions; the CLI is permission-request.ts.
 
+import type { NotifyInput } from './notify-text.ts';
 import type { AskResult, MessageInput } from '@fredo/protocol';
 import { LABEL, askIdFor, type Locale, type ToolCallInput } from './permission.ts';
 
@@ -11,9 +13,8 @@ interface Question { question: string; header?: string; options: Option[]; multi
 
 export interface QuestionOutput {
   hookSpecificOutput: {
-    hookEventName: 'PreToolUse';
-    permissionDecision: 'allow';
-    updatedInput: Record<string, unknown>;
+    hookEventName: 'PermissionRequest';
+    decision: { behavior: 'allow'; updatedInput: Record<string, unknown> };
   };
 }
 
@@ -62,9 +63,21 @@ export function answersFor(input: ToolCallInput, results: AskResult[]): Question
   const answers = Object.fromEntries(questions.map((q, i) => [q.question, results[i]!.choice!]));
   return {
     hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      permissionDecision: 'allow',
-      updatedInput: { ...(input.tool_input as Record<string, unknown>), answers },
+      hookEventName: 'PermissionRequest',
+      decision: { behavior: 'allow', updatedInput: { ...(input.tool_input as Record<string, unknown>), answers } },
     },
   };
+}
+
+/** Whether a reply closes with a question: its last line, without its markdown. */
+export const endsAsking = (reply: string): boolean => /\?[)»”"'*_`\s]*$/.test(reply);
+
+/**
+ * Whether Claude should ask its closing question again with buttons (ask-back.ts).
+ * Not where nobody can be asked: `claude -p`, and Fredo's own voice (sdk-cli).
+ */
+export async function asksBack(input: NotifyInput, entry = process.env.CLAUDE_CODE_ENTRYPOINT): Promise<boolean> {
+  if (input.hook_event_name !== 'Stop' || input.stop_hook_active || !entry || entry.startsWith('sdk') || !endsAsking(input.last_assistant_message ?? '')) return false;
+  const res = await fetch(`${process.env.FREDO_URL ?? 'http://127.0.0.1:7777'}/health`, { signal: AbortSignal.timeout(1500) }).catch(() => undefined);
+  return !!res?.ok && ((await res.json()) as { robots?: number }).robots! > 0;
 }

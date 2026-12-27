@@ -18,6 +18,7 @@ constexpr float gain = 30, farGain = 36; // dB: the mouth is close, or around a 
 constexpr int packetMs = 60, packet = fredo::Voice::rate * packetMs / 1000;
 static TaskHandle_t task;
 static std::atomic<bool> wanted, kept, meeting;
+static std::string ending; // what the computer hears at the end; written before `wanted` goes off
 static std::atomic<float> loud;
 float loudness() { return loud; }
 
@@ -78,7 +79,8 @@ static void listen(void *) {
             recorder::ended(failed);
             continue;
         }
-        hub::send(kept ? R"({"type":"talk","state":"end"})" : R"({"type":"talk","state":"cancel"})");
+        while (wanted) vTaskDelay(pdMS_TO_TICKS(20)); // it failed: they are still talking
+        hub::send(ending);
         buttons::talking(false);
         ESP_LOGI(TAG, "heard %.1f s, at most %d%% loud%s", packets * packetMs / 1000.f, peak * 100 / 32768,
                  kept ? "" : ", forgotten");
@@ -96,7 +98,11 @@ void openMicrophone(bool records) {
     wanted = true;
     xTaskNotifyGive(task);
 }
+void endMicrophone(const std::string &message) {
+    ending = message; // before it is told to end: then the task reads it
+    wanted = false;
+}
 void closeMicrophone(bool keep) {
     kept = keep;
-    wanted = false;
+    endMicrophone(keep ? R"({"type":"talk","state":"end"})" : R"({"type":"talk","state":"cancel"})");
 }

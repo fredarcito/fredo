@@ -1,7 +1,7 @@
 set(gen "${CMAKE_CURRENT_BINARY_DIR}/assets")
 set(base "${CMAKE_CURRENT_LIST_DIR}/../../..")
-set(fonts "${gen}/fredo14.c" "${gen}/fredo22.c" "${gen}/fredo34.c" "${gen}/fredo48.c" "${gen}/fredo68.c" "${gen}/fredo86.c")
-set(sources raster.cpp ui.cpp view.cpp robot.cpp live.cpp voice.cpp maze.cpp potato.cpp pulse.cpp orbit.cpp orbit_paint.cpp "${gen}/assets.hpp" ${fonts})
+set(fonts "${gen}/fredo14.c" "${gen}/fredo22.c" "${gen}/fredo34.c" "${gen}/fredo48.c" "${gen}/fredo68.c" "${gen}/fredo86.c" "${gen}/fredo108.c" "${gen}/fredo184.c")
+set(sources raster.cpp ui.cpp view.cpp robot.cpp live.cpp voice.cpp maze.cpp potato.cpp pulse.cpp map.cpp orbit.cpp orbit_paint.cpp "${gen}/assets.hpp" ${fonts})
 if(ESP_PLATFORM)
   idf_component_register(SRCS ${sources} INCLUDE_DIRS "." "../../motion" REQUIRES lvgl__lvgl)
   set(target ${COMPONENT_LIB})
@@ -25,7 +25,7 @@ add_custom_command(OUTPUT "${gen}/assets.hpp" ${fonts}
     "${base}/packages/face/spec/face.json" "${base}/packages/face/spec/moves.json"
     "${base}/packages/face/spec/palettes.json" "${base}/packages/face/src/head.ts"
     data/rim-path.ts
-    data/module-icons.ts data/app-colors.ts
+    data/module-icons.ts data/app-colors.ts data/app-art.mjs
     "${base}/packages/ui/src/icons.ts" "${base}/package-lock.json"
   VERBATIM)
 target_include_directories(${target} PRIVATE "${gen}" PUBLIC ../../motion)

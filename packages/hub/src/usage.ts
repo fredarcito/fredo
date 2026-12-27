@@ -50,7 +50,7 @@ function back({ left, until }: Window, now: number): string {
     : new Date(until).toLocaleDateString('es', { weekday: 'short', day: 'numeric' }).replace(',', '');
 }
 
-/** One line per agent: a ring for each window, and under it when it comes back. */
+/** A column per agent: a ring with what is left of each window, and when it comes back. */
 export function usageView(agents: { name: string; plan: Plan | undefined }[], now = Date.now()): BuiltView {
   const elements: BuiltView['elements'] = {};
   const add = (key: string, type: string, props: Record<string, unknown>, children: string[] = []) => {
@@ -58,24 +58,27 @@ export function usageView(agents: { name: string; plan: Plan | undefined }[], no
     return key;
   };
   const line = (key: string, cells: string[]) => add(key, 'stack', { direction: 'row', gap: 'sm' }, cells);
-  const ring = (key: string, window: Window | undefined) => {
+  // Green like a charged battery: it is what is left, not what was spent.
+  const ring = (key: string, name: string, window: Window | undefined) => {
     if (!window) return add(key, 'label', { text: ' ' });
     const value = window.until && window.until <= now ? 100 : window.left; // it came back since the last answer
-    return add(key, 'progressRing', { value, label: back({ ...window, left: value }, now), ...(value <= 20 && { tone: 'bad' }) });
+    const until = back({ ...window, left: value }, now).trim();
+    return add(key, 'progressRing', { value, label: until ? `${name} · ${until}` : name, tone: value <= 20 ? 'bad' : 'good' });
   };
   if (!agents.length) {
     add('root', 'center', {}, [
       add('title', 'title', { text: 'Cuota' }),
-      add('text', 'text', { text: 'Iniciá sesión en Claude Code o en Codex en tu computadora.', lines: 3 }),
+      add('text', 'text', { text: 'Inicia sesión en Claude Code o en Codex en tu computadora.', lines: 3 }),
     ]);
     return { root: 'root', elements };
   }
-  const head = ['Queda', '5 horas', 'Semana'].map((text, i) => add(`h${i}`, 'label', { text }));
   // The table is one child: the round screen gives each child of the root a width of its own.
-  add('root', 'center', {}, [add('table', 'stack', { gap: 'sm' }, [line('head', head), ...agents.map(({ name, plan }, i) =>
-    line(`a${i}`, [add(`n${i}`, 'text', { text: name }), ...(plan
-      ? [ring(`d${i}`, plan.hours), ring(`w${i}`, plan.week)]
-      : [add(`d${i}`, 'text', { text: 'Sin datos' })])]))])]);
+  add('root', 'center', { align: 'center' }, [add('table', 'stack', { gap: 'sm', align: 'center' }, [
+    add('title', 'title', { text: 'Te queda' }),
+    line('head', agents.map(({ name }, i) => add(`n${i}`, 'label', { text: name }))),
+    line('hours', agents.map(({ plan }, i) => plan ? ring(`d${i}`, '5 h', plan.hours) : add(`d${i}`, 'label', { text: 'Sin datos' }))),
+    line('week', agents.map(({ plan }, i) => ring(`w${i}`, '7 d', plan?.week))),
+  ])]);
   return { root: 'root', elements };
 }
 

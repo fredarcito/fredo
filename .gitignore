@@ -10,6 +10,7 @@ dist/
 /packages/pet-darwin/*.tgz
 /firmware/board/build/
 /firmware/board/managed_components/
+/packages/desktop/release/
 /packages/desktop/src-tauri/build/
 /packages/desktop/src-tauri/target/
 /packages/desktop/src-tauri/gen/

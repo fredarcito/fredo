@@ -3,6 +3,11 @@
 # would use the terminal's local network permission instead of Fredo's.
 set -eu
 cd "$(dirname "$0")"
+# macOS remembers what the person allowed by who signed the app; signed by nobody, every
+# build is another app and it asks again. This certificate is only of this Mac, never for a release.
+if [ -z "${APPLE_SIGNING_IDENTITY:-}" ] && security find-identity -p codesigning | grep -q '"Fredo Local Signing"'; then
+  export APPLE_SIGNING_IDENTITY="Fredo Local Signing"
+fi
 npm run build
 built="$PWD/src-tauri/target/release/bundle/macos/Fredo.app"
 # Run from Applications: inside Documents, macOS asks for that folder after every build.

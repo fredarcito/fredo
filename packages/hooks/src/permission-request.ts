@@ -11,8 +11,10 @@
 //      FREDO_ASK_TIMEOUT_MS (optional limit; default none).
 
 import { randomUUID } from 'node:crypto';
+import type { MessageInput } from '@fredo/protocol';
 import { createFredo, FredoError } from '@fredo/sdk';
 import { addPending, removePending } from './pending.ts';
+import { answersFor, questionAsks } from './question.ts';
 import { askIdFor, decisionFor, describePermission, describeQuestion, detectLocale, sourceFor, type PermissionRequestInput } from './permission.ts';
 
 async function readStdin(): Promise<string> {
@@ -21,13 +23,52 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+/** Asks; the same request still open from an earlier, abandoned hook is stale: replaced. */
+const askAnew = (fredo: ReturnType<typeof createFredo>, message: MessageInput<'ask'>, signal: AbortSignal) =>
+  fredo.ask(message, { signal }).catch(async (err: unknown) => {
+    if (!(err instanceof FredoError && err.code === 'conflict')) throw err;
+    await fredo.cancel(message.id!).catch(() => undefined);
+    return fredo.ask(message, { signal });
+  });
+
+/** Asks one by one; stops when one has no choice: answered in the terminal, or withdrawn. */
+async function answerQuestion(input: PermissionRequestInput, asks: NonNullable<ReturnType<typeof questionAsks>>): Promise<void> {
+  const fredo = createFredo({ ...(process.env.FREDO_URL && { url: process.env.FREDO_URL }), source: sourceFor(input) });
+  const controller = new AbortController();
+  let open: string | undefined;
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.on(signal, () => {
+      controller.abort();
+      if (open) removePending(input.session_id, open);
+      process.exit(0);
+    });
+  }
+  const results = [];
+  for (const ask of asks) {
+    open = ask.id!;
+    addPending(input.session_id, open);
+    try {
+      const result = await askAnew(fredo, ask, controller.signal);
+      if (result.choice === undefined) return;
+      results.push(result);
+    } finally {
+      removePending(input.session_id, open);
+    }
+  }
+  const output = answersFor(input, results);
+  if (output) process.stdout.write(`${JSON.stringify(output)}\n`);
+}
+
 async function main(): Promise<void> {
   const input = JSON.parse(await readStdin()) as PermissionRequestInput;
   if (input.hook_event_name !== 'PermissionRequest' || typeof input.tool_name !== 'string') return;
   const codex = process.argv.includes('--codex');
   const locale = detectLocale();
 
-  // A question with options: Fredo shows it, the terminal takes the answer.
+  // Claude's question with options: Fredo and the terminal ask at the same time.
+  const asks = !codex && questionAsks(input, locale);
+  if (asks) return answerQuestion(input, asks);
+  // One that Fredo cannot answer (several choices at once): only a card.
   const question = !codex && describeQuestion(input, locale);
   if (question) {
     const fredo = createFredo({ ...(process.env.FREDO_URL && { url: process.env.FREDO_URL }), source: sourceFor(input, codex) });
@@ -58,12 +99,7 @@ async function main(): Promise<void> {
   if (!codex) addPending(input.session_id, id);
   let result;
   try {
-    result = await fredo.ask(message, { signal: controller.signal }).catch(async (err: unknown) => {
-      // Same request still open from an earlier, abandoned hook: it is stale, replace it.
-      if (codex || !(err instanceof FredoError && err.code === 'conflict')) throw err;
-      await fredo.cancel(id).catch(() => undefined);
-      return fredo.ask(message, { signal: controller.signal });
-    });
+    result = await (codex ? fredo.ask(message, { signal: controller.signal }) : askAnew(fredo, message, controller.signal));
   } finally {
     if (!codex) removePending(input.session_id, id);
   }

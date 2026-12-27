@@ -33,8 +33,9 @@ class View {
     bool redraw(uint32_t now) const;
     void draw(Raster &r, lv_obj_t *canvas, uint32_t now, float opacity);
     bool touch(Touch event, float x, float y, uint32_t now);
-    // Whether a finger there does something: a control, a list, "Ver más" or its panel.
-    bool responds(float x, float y) const;
+    // The round button at a side of a timer that a finger holds (-1 or 1), or 0; and to forget it.
+    int side() const;
+    void letGo();
     double value(const char *key) const;
     // "Ver más": a panel over the view with the full text, scrolled by dragging and
     // closed by a tap (face.json components.*.expand).

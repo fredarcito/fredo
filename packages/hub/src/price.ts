@@ -9,11 +9,15 @@ export async function priceView(pair: string): Promise<BuiltView> {
   if (points.length < 2 || !points.every(price => price > 0)) throw Error('price');
   const [coin, money] = pair.split('-') as [string, string];
   const now = points.at(-1)!;
-  return card(
-    { type: 'label', props: { text: `${coin} · 24 horas` } },
-    { type: 'number', props: { value: now, decimals: now >= 1000 ? 0 : now >= 1 ? 2 : 4, ...(money === 'USD' ? { prefix: '$' } : { unit: money }) } },
+  const digits = now >= 1000 ? 0 : now >= 1 ? 2 : 4;
+  const price = now.toLocaleString('es-AR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const view = card(
+    { type: 'label', props: { text: `${coin === 'BTC' ? 'Bitcoin' : coin} · 24 horas` } },
+    { type: 'title', props: { size: 'lg', text: money === 'USD' ? `$${price}` : `${price} ${money}` } },
     { type: 'delta', props: { value: (now / points[0]! - 1) * 100 } },
-    { type: 'sparkline', props: { points } },
-    { type: 'text', props: { text: `Coinbase · ${new Date().toTimeString().slice(0, 5)}` } },
+    { type: 'sparkline', props: { points, fill: true } },
+    { type: 'label', props: { text: new Date().toTimeString().slice(0, 5) } },
   );
+  view.elements.root!.props = { align: 'center' };
+  return view;
 }

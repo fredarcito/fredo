@@ -306,7 +306,7 @@ export function notesApp(notes: Note[]): Module {
         root: { type: 'center', props: { align: 'center' }, children: ['icon', 'title', 'text'] },
         icon: { type: 'icon', props: { name: 'pencil-line', tone: 'warm' }, children: [] },
         title: { type: 'title', props: { text: 'Sin notas' }, children: [] },
-        text: { type: 'text', props: { text: 'Decime «anotá que…» o «recordame mañana a las 9…»', lines: 3 }, children: [] },
+        text: { type: 'text', props: { text: 'Dime «anota que…» o «recuérdame mañana a las 9…»', lines: 3 }, children: [] },
       };
   if (notes.length) {
     const list = rows(notes, 'es', true);

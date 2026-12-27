@@ -90,7 +90,7 @@ await call('fredo_save_module', {
       m: { type: 'stack', props: { gap: 'sm' }, children: ['l', 'li'] },
       l: { type: 'label', props: { text: '2 sin leer' } },
       li: { type: 'list', children: ['a', 'b', 'c'] },
-      a: { type: 'row', props: { title: 'Ana', subtitle: '¿Revisás mi PR?', monogram: 'AN', trailing: '9:41', unread: true } },
+      a: { type: 'row', props: { title: 'Ana', subtitle: '¿Revisas mi PR?', monogram: 'AN', trailing: '9:41', unread: true } },
       b: { type: 'row', props: { title: 'Equipo web', subtitle: 'Deploy listo', monogram: 'EW', trailing: '9:12', unread: true } },
       c: { type: 'row', props: { title: 'Leo', subtitle: 'Gracias!', monogram: 'LE', trailing: 'ayer' } },
     },

@@ -7,6 +7,7 @@
 #include "esp_random.h"
 #include "esp_wifi.h"
 #include "nvs.h"
+#include "ping/ping_sock.h"
 #include "ssid_manager.h"
 #include "wifi_manager.h"
 #include <cstring>
@@ -15,7 +16,7 @@ using fredo::Ui;
 static const char *TAG = "network";
 static Ui *ui;
 static QueueHandle_t commands;
-enum class Command : uint8_t { Join, Setup, Saved };
+enum class Command : uint8_t { Join, Setup, Saved, Again };
 
 static void order(Command command) { xQueueSend(commands, &command, 0); }
 
@@ -120,6 +121,11 @@ static void run(void *) {
         wait = portMAX_DELAY;
         switch (command) {
         case Command::Setup: wifi.StartConfigAp(); break;
+        case Command::Again:
+            if (wifi.IsConfigMode() || !wifi.IsConnected()) break;
+            wifi.StopStation();
+            wifi.StartStation();
+            break;
         case Command::Saved:
             if (wifi.IsConfigMode()) wait = pdMS_TO_TICKS(8000);
             break;
@@ -133,6 +139,35 @@ static void run(void *) {
             break;
         }
     }
+}
+
+void checkNetwork() {
+    static bool answers; // some routers never do: then this says nothing
+    esp_netif_ip_info_t ip;
+    auto *station = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (!station || esp_netif_get_ip_info(station, &ip) != ESP_OK || !ip.gw.addr) return;
+    esp_ping_config_t config = ESP_PING_DEFAULT_CONFIG();
+    config.count = 3;
+    config.interval_ms = 100;
+    config.target_addr.type = IPADDR_TYPE_V4;
+    config.target_addr.u_addr.ip4.addr = ip.gw.addr;
+    static SemaphoreHandle_t done = xSemaphoreCreateBinary();
+    esp_ping_callbacks_t calls = {};
+    calls.on_ping_end = [](esp_ping_handle_t, void *) { xSemaphoreGive(done); };
+    esp_ping_handle_t ping;
+    if (esp_ping_new_session(&config, &calls, &ping) != ESP_OK) return;
+    xSemaphoreTake(done, 0);
+    uint32_t replies = 1;
+    if (esp_ping_start(ping) == ESP_OK && xSemaphoreTake(done, pdMS_TO_TICKS(5000)))
+        esp_ping_get_profile(ping, ESP_PING_PROF_REPLY, &replies, sizeof replies);
+    esp_ping_stop(ping);
+    esp_ping_delete_session(ping);
+    if (replies) {
+        answers = true;
+        return;
+    }
+    ESP_LOGW(TAG, "the router does not answer%s", answers ? ": joining again" : "");
+    if (answers) order(Command::Again);
 }
 
 void startNetwork(Ui &owner) {
