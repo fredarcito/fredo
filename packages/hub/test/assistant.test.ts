@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mkdtemp, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { REPLY_KEY, assistant, claudeArgs, effortIn, named, newest } from '../src/assistant.ts';
+import { FOLLOW_MS, REPLY_KEY, assistant, claudeArgs, effortIn, named, newest } from '../src/assistant.ts';
 import { Hermes } from '../src/programs.ts';
 import type { Work } from '../src/status.ts';
 import { startHub } from '../src/server.ts';
@@ -523,6 +523,9 @@ it('takes the model they name, and never by a common word', () => {
   const models = (one: { agent: string }) => one.agent === 'claude' ? [{ id: 'opus', name: 'Opus' }, { id: 'haiku', name: 'Haiku' }, { id: 'opus-4', name: 'Opus 4.8' }] : [{ id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol' }, { id: 'gpt-6-luna', name: 'GPT-6-Luna' }];
   const who = (question: string) => { const one = named(question, all, models); return one && `${one.name} ${one.model}`; };
   expect(['Con Claude Opus, revisa mi proyecto', 'pídele a Claude Opus que revise esto', 'con Opus, revisa esto'].map(who)).toEqual(Array(3).fill('Claude Code opus'));
+  expect(['Mira, revistas con Opus mi linear y dime qué tareas tengo pendientes.', '¿Puedes revisar con Claude Opus mi proyecto?'].map(who)).toEqual(Array(2).fill('Claude Code opus'));
+  expect(who('Revisa con Codex mi proyecto')).toBe('Codex gpt-6.2-sol');
+  expect(['¿Qué pasó con Codex ayer?', '¿Cómo voy con Opus este mes?', 'Anota que el lunes tengo que ver lo del plan con Opus y su precio'].map(who)).toEqual(Array(3).fill(undefined));
   expect(['Con Claude Opus 4.8, revisa esto', 'usa Opus 4.8 y revisa esto'].map(who)).toEqual(Array(2).fill('Claude Code opus-4'));
   expect(['Con Codex Luna, revisa esto', 'usa Codex GPT-6-Luna para esto'].map(who)).toEqual(Array(2).fill('Codex gpt-6-luna'));
   expect(who('con Codex, revisa esto')).toBe('Codex gpt-6.2-sol');
@@ -537,21 +540,31 @@ it('lists only the newest of each model, and the one in use', () => {
   expect(list(['claude-opus-4-20250514', 'claude-opus-4-5-20251101', 'claude-opus-5', 'claude-opus-5-6'])).toEqual(['claude-opus-5-6']);
 });
 
-it('gives a new task to whom they chose on the robot, only that one', async () => {
+it('goes on with whom they chose for the last thing, until they name another or a while goes by', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   await writeFile(join(home, 'agent.json'), JSON.stringify({ selected: 'codex' }));
   const asked: string[] = [];
-  const app = assistant(home, async () => 'ready', async ({ agent, model }) => { asked.push(`${agent} ${model}`); return { text: JSON.stringify({ lang: 'es', text: 'Listo.' }) }; });
+  const app = assistant(home, async () => 'ready', async ({ agent, model }) => { asked.push(`${agent} ${model}`); return { text: JSON.stringify({ lang: 'es', text: 'Listo.' }) }; },
+    undefined, async agent => ({ models: agent === 'claude' ? [{ id: 'haiku', name: 'Haiku 5.5' }] : [{ id: 'sol', name: 'Sol' }], current: agent === 'claude' ? 'haiku' : 'sol' }));
+  const next = async () => { await app.shown(); await vi.advanceTimersByTimeAsync(0); return (await app.shown()).models.find(m => m.current)?.name; };
+  expect(await next()).toBe('Sol');
   await app.answer('revisa mi proyecto', true, { to: 'claude haiku' } as Along);
+  expect(await next()).toBe('Haiku 5.5'); // the robot says it while they talk
+  expect((await app.shown()).selected).toBe('codex');
+  await app.answer('¿y cuáles faltan?', true);
+  await app.answer('pídele a Codex que cuente', true);
   await app.answer('hola', true);
-  expect(asked).toEqual(['claude haiku', 'codex undefined']);
-});
-
-it('gives only that question to the one they name', async () => {
-  await writeFile(join(home, 'agent.json'), JSON.stringify({ selected: 'claude' }));
-  const asked: string[] = [];
-  const app = assistant(home, async () => 'ready', async ({ agent }) => { asked.push(agent); return { text: JSON.stringify({ lang: 'es', text: 'Listo.' }) }; });
-  for (const q of ['hola', 'pídele a Codex que cuente', 'y ahora tú']) await app.answer(q, true);
-  expect(asked).toEqual(['claude', 'codex', 'claude']);
+  expect(asked.splice(0)).toEqual(['claude haiku', 'claude haiku', 'codex undefined', 'codex undefined']);
+  await app.answer('revisa mi proyecto', true, { to: 'claude haiku' } as Along);
+  await vi.advanceTimersByTimeAsync(FOLLOW_MS + 1);
+  expect(await next()).toBe('Sol');
+  await app.answer('hola', true);
+  // Choosing who answers, for all, ends it too.
+  await app.answer('revisa mi proyecto', true, { to: 'claude haiku' } as Along);
+  await app.change({ selected: 'codex' });
+  await app.answer('hola', true);
+  expect(asked).toEqual(['claude haiku', 'codex undefined', 'claude haiku', 'codex undefined']);
+  vi.useRealTimers();
 });
 
 it('waits for the task that is changing the same project', async () => {
@@ -674,7 +687,7 @@ it('thinks as much as they say for one task, if that model can', async () => {
   await ask('revisa mi proyecto', { effort: 'high' });
   await ask('con esfuerzo bajo, revisa mi proyecto');
   await ask('revisa mi proyecto', { to: 'claude old', effort: 'high' });
-  await ask('revisa mi proyecto');
+  await ask('revisa mi proyecto', { to: 'claude opus' });
   expect(got).toEqual(['high', 'low', undefined, undefined]);
   expect(who).toEqual(['Opus 5.6 · alto', 'Opus 5.6 · bajo', 'Haiku 4.5', 'Opus 5.6']);
 });

@@ -11,13 +11,14 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Effort, MESSAGES } from '@fredo/protocol';
-import { answerRule, answerSchema, decode, generated, language, reply, REPLY_KEY } from './answers.ts';
+import { HANDS, answerRule, answerSchema, decode, generated, language, reply, REPLY_KEY } from './answers.ts';
 export { REPLY_KEY };
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { fredoHome } from './modules.ts';
 import { AGENTS, type Agent, ANSWER_MS, Hermes, type Models, PROFILE, type State, alone, detect, models, names, profiles } from './programs.ts';
 import { type Allow, CodexSession } from './codex.ts';
+import type { How, Hands } from './hands.ts';
 import { type OpenPage, openPage } from './pages.ts';
 import { Lost, type MapOf, draw, mapOf } from './map.ts';
 import { forecast, geocode, notFound } from './weather.ts';
@@ -143,9 +144,13 @@ export function named<T extends { name: string; agent: Agent; model?: string | u
   // As the Mac writes down what it hears.
   const heard: Record<Agent, string[]> = { claude: ['claude', 'claud', 'clod', 'cloud'], codex: ['codex', 'codecs', 'kodex', 'chatgpt', 'chat gpt'], hermes: ['hermes'] };
   const any = (words: string[]) => `(?:${words.sort((a, b) => b.length - a.length).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`;
-  const calls = (words: string[], after = '') => {
+  // "Revisa con Opus mi proyecto": also in the middle, soon after it begins and not in a
+  // question about them ("¿qué pasó con Codex ayer?"). Not for a name that may be of a person.
+  const asks = !/^(?:y |fredo[, ]+)?(?:que|como|cuando|cuanto|cual|quien|por ?que|what|how|when|who|why|which|o que|quando|quem)(?!\p{L})/u.test(said);
+  const calls = (words: string[], after = '', middle = false) => {
     const who = `${any(words)}(?: code)?${after}(?![\\p{L}\\p{N}])`;
-    return [`^(?:fredo[, ]+)?(?:(?:pidele|pedile|preguntale|encargale|ask|get|peca|pergunte)(?: a| ao| para)? |(?:con|usa|usando|use|using|with|com) )${who}`, `^(?:fredo[, ]+)?${who} ?,`, `[ ,](?:con|usando|using|with|com) ${who}[ .]*$`]
+    return [`^(?:fredo[, ]+)?(?:(?:pidele|pedile|preguntale|encargale|ask|get|peca|pergunte)(?: a| ao| para)? |(?:con|usa|usando|use|using|with|com) )${who}`, `^(?:fredo[, ]+)?${who} ?,`, `[ ,](?:con|usando|using|with|com) ${who}[ .]*$`,
+      ...(middle && asks ? [`^(?:[^ ]+ ){1,5}(?:con|usando|using|with|com) ${who}`] : [])]
       .some(rule => new RegExp(rule, 'u').test(said));
   };
   // "Codex Sol", or "Opus" alone: the names of the others are common words. The whole name
@@ -157,10 +162,10 @@ export function named<T extends { name: string; agent: Agent; model?: string | u
   for (const [i, way] of ways.entries()) for (const { one, id, name } of i ? every : longest) {
     const words = way(name).filter(word => /\p{L}/u.test(word));
     if (!words.length) continue;
-    if (calls([plain(one.name), ...heard[one.agent]], ` ${any(words)}`) || (one.agent === 'claude' && calls(words))) return { ...one, model: id };
+    if (calls([plain(one.name), ...heard[one.agent]], ` ${any(words)}`, true) || (one.agent === 'claude' && calls(words, '', true))) return { ...one, model: id };
   }
   // The name that they gave it goes first: there may be two of the same agent.
-  return all.find(one => calls([plain(one.name)])) ?? all.find(one => calls(heard[one.agent]));
+  return all.find(one => calls([plain(one.name)])) ?? all.find(one => calls(heard[one.agent], '', one.agent !== 'hermes'));
 }
 
 const EFFORTS: Record<Effort, [string, string, string]> = { low: ['bajo', 'low', 'baixo'], medium: ['medio', 'medium', 'médio'], high: ['alto', 'high', 'alto'], xhigh: ['muy alto', 'very high', 'muito alto'], max: ['máximo', 'max', 'máximo'] };
@@ -399,11 +404,38 @@ async function show(opens: OpenPage, { url, name }: { url: string | undefined; n
   return { ...card(title(heading), text(body, true)), say: { text: `${heading}. ${body}`, lang } };
 }
 
+/** For the hands, with the person's own words. */
+const HEARD = '[Spoken, and written down by a program: words may be wrong, above all names.]';
+
+/** Whether it is for the hands, if that is known before the answer. */
+const sooner = (direct: Promise<boolean> | undefined, answering: Promise<unknown>): Promise<boolean> =>
+  direct ? Promise.race([direct, answering.then(() => false, () => false)]) : Promise.resolve(false);
+
+/** What Fredo's hands did, as it was. */
+function handled(how: How | 'stranger', said: string, lang: string, asked: Local): Card {
+  const local: Local = (es, en, pt) => lang === 'en' ? en : lang === 'pt' ? pt : lang === 'es' ? es : asked(es, en, pt);
+  const lost = local('No pude hacerlo', 'I could not do it', 'Não consegui fazer');
+  const [heading, body] = ({
+    done: [local('Listo', 'Done', 'Pronto'), said || local('Ya está hecho en tu computadora.', 'It is done on your computer.', 'Já está feito no seu computador.')],
+    denied: [local('No lo hice', 'I did not do it', 'Não fiz'), said || local('Me dijiste que no.', 'You told me not to.', 'Você me disse que não.')],
+    refused: [local('No lo hice', 'I did not do it', 'Não fiz'), local('Sin tu permiso no toco la computadora.', 'I do not touch the computer without your leave.', 'Sem a sua permissão não toco no computador.')],
+    busy: [lost, local('Todavía estoy haciendo otra cosa en tu computadora. Espera a que termine o cancélala.', 'I am still doing something else on your computer. Wait until it ends or cancel it.', 'Ainda estou fazendo outra coisa no seu computador. Espere terminar ou cancele.')],
+    access: [lost, local('Me falta un permiso de la Mac: Ajustes del Sistema, Privacidad y seguridad, Accesibilidad y Grabación de pantalla.', 'I need a permission of the Mac: System Settings, Privacy & Security, Accessibility and Screen Recording.', 'Falta uma permissão do Mac: Ajustes do Sistema, Privacidade e Segurança, Acessibilidade e Gravação da Tela.')],
+    missing: [lost, local('No tengo con qué manejar esta computadora.', 'I have nothing to drive this computer with.', 'Não tenho com que usar este computador.')],
+    stranger: [lost, local('Solo manejo la computadora si me lo pides tú.', 'I only drive the computer when you ask me.', 'Só uso o computador quando você me pede.')],
+    cancelled: [lost, said],
+    failed: [lost, said || local('Algo falló a mitad de camino. Mira cómo quedó en la pantalla.', 'Something failed halfway. Look at how it was left on the screen.', 'Algo falhou no meio do caminho. Veja como ficou na tela.')],
+  } satisfies Record<How | 'stranger', [string, string]>)[how];
+  return { ...card(title(heading), text(body.slice(0, 1900), true)), say: { text: `${heading}. ${body}`, lang } };
+}
+
 /** How long what a program said about its models holds: the person may choose another there. */
 const OFFER_MS = 10 * 60_000;
+/** How long what they say next goes on with the one they chose for the last thing. */
+export const FOLLOW_MS = 10 * 60_000;
 
 /** `changed`: the list, the choice or a model did, for the robots. */
-export function assistant(home = fredoHome(), probe = detect, given?: Ask, changed: () => void = () => {}, ofProgram = models, notes?: Notes, phone?: Phone, memory?: Memory, personal: (authorization: string | undefined) => boolean = () => false, allow?: Allow, others?: Others, transcript = lately, maps = draw, opens = openPage, routines?: Routines) {
+export function assistant(home = fredoHome(), probe = detect, given?: Ask, changed: () => void = () => {}, ofProgram = models, notes?: Notes, phone?: Phone, memory?: Memory, personal: (authorization: string | undefined) => boolean = () => false, allow?: Allow, others?: Others, transcript = lately, maps = draw, opens = openPage, routines?: Routines, hands?: Hands) {
   const app = new Hono();
   const file = join(home, 'agent.json');
   const tasks = new Map<string, Task>();
@@ -431,9 +463,21 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
     return codex.ask(question, { model: chosen, effort: along?.effort ?? own?.effort ?? own?.models.find(m => m.id === chosen)?.effort }, along);
   };
   const slots: Slot[] = [{ ask: given ?? askIn(session!, codex, hermes), ...(session && { claude: session, codex, hermes }), busy: false }];
-  /** One that is free, the usual conversation first. */
+  /** They chose another for the last thing they asked: what they say next goes on with it, in its
+   *  conversation, until they name another, choose one in "Nueva tarea", or a while goes by. */
+  let follow: { who: Assistant; effort: Effort | undefined; slot: Slot; until: number } | undefined;
+  let forgetting: NodeJS.Timeout | undefined;
+  const following = () => (follow && Date.now() < follow.until ? follow : undefined);
+  function goOn(next: typeof follow): void {
+    const before = JSON.stringify(follow?.who);
+    clearTimeout(forgetting);
+    follow = next;
+    if (next && next.until !== Infinity) forgetting = setTimeout(() => goOn(undefined), next.until - Date.now()).unref();
+    if (JSON.stringify(next?.who) !== before) changed(); // the robot says who is going to answer
+  }
+  /** One that is free, the one they go on with and the usual conversation first. */
   function free(): Slot | undefined {
-    const one = slots.find(slot => !slot.busy);
+    const last = following()?.slot, one = last && !last.busy ? last : slots.find(slot => !slot.busy);
     if (one || slots.length >= MOST_TASKS) return one;
     const slot = another(join(home, 'more', String(slots.length)));
     slots.push(slot);
@@ -442,6 +486,15 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
   function another(dir: string): Slot {
     const own = given ? undefined : { claude: new ClaudeSession(dir, claudeArgs, { answerMs: SILENT_MS, idleMs: ASIDE_IDLE_MS, asks }), codex: new CodexSession(dir, { allow, idleMs: ASIDE_IDLE_MS }), hermes: new Hermes(undefined, undefined, dir) };
     return { ask: given ?? askIn(own!.claude, own!.codex, own!.hermes), ...own, busy: false };
+  }
+  /** They began to talk: whoever answers opens meanwhile. */
+  async function ready(): Promise<void> {
+    hands?.ready();
+    const { selected: usual } = await who(), selected = following()?.who ?? usual, slot = selected && !given ? free() : undefined;
+    if (!selected || !slot || states?.[selected.agent] !== 'ready') return;
+    if (selected.agent !== 'claude') void offer(selected.agent, selected.profile).catch(() => {});
+    if (selected.agent === 'claude') await slot.claude?.ready(selected.model);
+    if (selected.agent === 'codex') await slot.codex?.ready();
   }
   const askAside = given ?? askIn(aside.claude, aside.codex, aside.hermes);
 
@@ -515,11 +568,11 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
 
   /** For the robots. The first time, the models come later, with a `changed`. */
   async function shown() {
-    const { assistants, selected } = await who();
-    const models = assistants.map(using), before = choices(assistants, selected).length;
+    const { assistants, selected } = await who(), now = following()?.who ?? selected;
+    const models = assistants.map(using), before = choices(assistants, now).length;
     void Promise.allSettled([...new Map(assistants.map(a => [program(a.agent, a.profile), a])).values()].map(a => offer(a.agent, a.profile)))
-      .then(() => { if (assistants.some((a, i) => using(a) !== models[i]) || choices(assistants, selected).length !== before) changed(); });
-    return { assistants: assistants.map(({ id, name }, i) => ({ id, name, model: models[i] })), selected: selected?.id ?? null, models: choices(assistants, selected) };
+      .then(() => { if (assistants.some((a, i) => using(a) !== models[i]) || choices(assistants, now).length !== before) changed(); });
+    return { assistants: assistants.map(({ id, name }, i) => ({ id, name, model: models[i] })), selected: selected?.id ?? null, models: choices(assistants, now), ...(hands?.here && { hands: hands.list(8).map(({ id, who, name }) => ({ id, who, name })), hand: hands.chosen()?.id ?? null }) };
   }
 
   let saving: Promise<unknown> = Promise.resolve();
@@ -534,6 +587,7 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
       const tmp = file + '.' + crypto.randomUUID();
       await writeFile(tmp, JSON.stringify({ ...((assistants ?? now.saved.assistants) && { assistants: list }), selected: chosen ?? null }), {mode:0o600});
       await rename(tmp, file);
+      if (selected !== undefined || assistants) goOn(undefined);
       changed();
       return true;
     });
@@ -591,6 +645,7 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
       if (tasks.size) return notice('Fredo', local('Primero termino lo que me pediste. Si ya no lo quieres, dime "cancela eso".', 'First I finish what you asked for. If you do not want it any more, say "cancel that".', 'Primeiro termino o que você pediu. Se não quiser mais, diga "cancele isso".'));
       knows.clear();
       elsewhere = [];
+      goOn(undefined);
       await Promise.all([session?.renew(), codex.renew(), hermes.renew()]);
       return notice('Fredo', local('Empezamos de nuevo. Lo que sé de ti lo sigo recordando.', 'We start over. What I know about you, I still remember.', 'Começamos de novo. O que sei de você, continuo lembrando.'));
     }
@@ -631,25 +686,35 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
         if (mine.log.length > 30) mine.log.shift();
       } };
     const cancelled = () => notice(local('Tarea cancelada', 'Task cancelled', 'Tarefa cancelada'), local('Frené lo que estaba haciendo. Lo que ya cambié quedó como está.', 'I stopped what I was doing. What I had already changed stays as it is.', 'Parei o que estava fazendo. O que já mudei ficou como está.'));
-    let name = 'Fredo';
+    let name = 'Fredo', went: typeof follow;
     try {
       const states = await look();
       const { selected: usualOne, assistants } = await list(states);
       const of = (one: Assistant) => offers.get(program(one.agent, one.profile))?.got.models ?? [];
       const to = along?.to, whom = to ? assistants.find(one => to.startsWith(`${one.id} `)) : undefined;
       const picked = whom && { ...whom, model: to!.slice(whom.id.length + 1) };
-      const selected = picked || (own && slot && named(question, assistants, of)) || usualOne;
+      const other = picked || (own && slot && named(question, assistants, of)) || undefined, last = own && slot && !other ? following() : undefined;
+      const selected = other || last?.who || usualOne;
       if (!selected) return notice(local('¿Quién contesta?','Who answers?','Quem responde?'), local('Elígelo en mi Configuración o en la app de la computadora.','Choose in my Settings or in the app on your computer.','Escolha na minha Configuração ou no app do computador.'));
       name = selected.name;
       const model = selected.model ?? offers.get(program(selected.agent, selected.profile))?.got.current;
       const takes = of(selected).find(m => m.id === model)?.efforts ?? Effort.options;
-      const said = along?.effort ?? (own && slot ? effortIn(question) : undefined), effort = said && takes.includes(said) ? said : undefined;
+      const said = along?.effort ?? (own && slot ? effortIn(question) : undefined) ?? last?.effort, effort = said && takes.includes(said) ? said : undefined;
       if (effort) going.effort = effort;
       else delete going.effort;
       along?.who?.(name, [using(selected), effort && local(...EFFORTS[effort])].filter(Boolean).join(' · ') || undefined);
       if (states[selected.agent] !== 'ready') return notice(name, local('Revisa tu sesión o elige a otro.', 'Sign in or choose another.', 'Entre ou escolha outro.'));
+      if (own && slot) {
+        const same = selected.id === usualOne?.id && (!selected.model || selected.model === (usualOne.model ?? offers.get(program(usualOne.agent, usualOne.profile))?.got.current));
+        goOn(went = same ? undefined : { who: selected, effort, slot, until: Infinity });
+      }
       const asked = spoken ? `${question}\n${SPOKEN}` : question;
       const known = () => (own ? memory?.along(question, notes?.list()) : undefined);
+      /** On this computer's screen, and what came of it. */
+      const onScreen = async (what: string): Promise<Card> => {
+        const { how, text: said } = await hands!.do(what, { signal, step: doing => { mine.log.push(doing); along?.step?.(doing, local('Tu computadora', 'Your computer', 'Seu computador')); } });
+        return how === 'cancelled' ? cancelled() : handled(how, said, fallback, local);
+      };
       let result: Answer;
       if (!slot) {
         const said = all[0]!.task ? '' : await transcript(open!).catch(() => '');
@@ -660,10 +725,26 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
         if (agent === 'claude' && others && claude) mine.tell = text => !!claude.running && others.tell(`claude-code:${claude.running}`, name, text);
         if (agent === 'codex' && codex) mine.tell = text => codex.tell(text);
         const usual = slot === slots[0], news = usual && own && elsewhere.length ? `[Since the last question here, you also answered these in other conversations:\n${elsewhere.join('\n')}]` : '';
+        const told = elsewhere;
         if (news) elsewhere = [];
-        const words = [asked, working(all), own && routines?.about(kept), news].filter(Boolean).join('\n');
+        const words = [asked, own && hands?.here && HANDS, working(all), own && routines?.about(kept), news].filter(Boolean).join('\n');
+        // Both at once: whoever answers does not wait, and lets go if it is for the hands.
+        const direct = own && usual && !other ? hands?.mine(question) : undefined, passed = new AbortController();
+        const first: Along = direct ? { ...going, signal: AbortSignal.any([signal, passed.signal]) } : going;
         if (usual) {
-          result = await (own ? knowing(selected, words, question, going) : slot.ask(selected, words, going));
+          const answering = own ? knowing(selected, words, question, first) : slot.ask(selected, words, first);
+          if (await sooner(direct, answering)) {
+            passed.abort();
+            await answering.catch(() => {});
+            if (news) elsewhere = [...told, ...elsewhere];
+            // It closed: it opens again for the next question, meanwhile.
+            void (agent === 'claude' ? claude?.ready(selected.model) : agent === 'codex' ? codex?.ready() : undefined)?.catch(() => {});
+            mine.tell = undefined;
+            const card = await onScreen(`${question}\n${HEARD}`);
+            elsewhere = [...elsewhere.slice(-4), `- They: ${JSON.stringify(question.slice(0, 300))}. You did it on the screen of their computer: ${JSON.stringify((card.say?.text ?? '').slice(0, 500))}`];
+            return card;
+          }
+          result = await answering;
         } else {
           if (agent === 'hermes') await hermes?.renew();
           const { always, today, about: more } = known() ?? {};
@@ -713,6 +794,10 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
       if (rang && a.memo && !a.memo.length) return rang;
       const opened = a.open && await show(opens, a.open, own, a.lang, local);
       if (opened && a.memo && !a.memo.length) return opened;
+      if (a.mac) {
+        if (!own || !slot || !hands) return handled('stranger', '', a.lang, local);
+        return await onScreen(a.mac);
+      }
       if (notes && (!a.memo || a.memo.length)) return remember(notes, a, local);
       const city = match?.[1]?.trim() || a.city;
       const country = match?.[2]?.toUpperCase() || a.country;
@@ -752,6 +837,7 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
       if (slot) {
         slot.busy = false;
         tasks.delete(mine.id);
+        if (went && follow === went) goOn({ ...went, until: Date.now() + FOLLOW_MS });
         if (slot.claude?.running) others?.over(`claude-code:${slot.claude.running}`);
       } else asideBusy = false;
       ended();
@@ -789,7 +875,10 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
     }
   }
   if (routines) routines.work = carry;
-  return Object.assign(app, { answer, who, shown, change, task: errand });
+  return Object.assign(app, {
+    answer, who, shown, change, task: errand,
+    ready: () => void ready().catch(err => console.error('assistant:', (err as Error).message)),
+  });
 }
 /** The routes under /assistant, and what the hub asks of it for the robots. */
 export type Answers = ReturnType<typeof assistant>;

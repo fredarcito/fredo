@@ -349,8 +349,10 @@ export const RobotCommand = z.discriminatedUnion('type', [
       assistants: z.array(z.object({ id: text, name: text, model: text.optional() })),
       selected: text.nullable(),
       models: z.array(z.object({ id: text, who: text, name: text, current: z.literal(true).optional(), effort: Effort.optional(), efforts: z.array(Effort).optional() })).max(60).optional(),
+      hands: z.array(z.object({ id: text, who: text, name: text })).max(24).optional(),
+      hand: text.nullable().optional(),
     })
-    .describe('EXPERIMENTAL. Who can answer what the person says, by the name they gave each one and the name of its model (if known yet), and who does now. `models`: every one that a new task can go to, with whose it is; `current`, the one that answers now; `effort`, how much it thinks if they do not say, when it is known; `efforts`, the ones it takes, if not all. Sent on connect and whenever it changes. Not a screen message.'),
+    .describe('EXPERIMENTAL. Who can answer what the person says, by the name they gave each one and the name of its model (if known yet), and who does now. `models`: every one that a new task can go to, with whose it is; `current`, the one that answers now; `effort`, how much it thinks if they do not say, when it is known; `efforts`, the ones it takes, if not all. `hands`: the models that can drive the computer when the person asks for something there, if it can be done, and `hand`, the one that does. Sent on connect and whenever it changes. Not a screen message.'),
   z
     .object({ type: z.literal('working'), ...envelope, on: z.boolean(), heard: text.optional(), doing: text.optional(), where: text.optional(), ms: z.number().int().min(0).optional() })
     .describe('EXPERIMENTAL. While the answer to what the person said is on its way: what was heard, then what the agent is doing, and in which project, if it tells; `ms` since they asked, to a robot that was away. Only to the robot they talked to, until one with `on` false. Not a screen message.'),
@@ -421,6 +423,9 @@ export const TalkEvent = z.object({ type: z.literal('talk'), state: z.enum(['end
 /** EXPERIMENTAL. The person chose on the robot who answers what they say. */
 export const AssistantEvent = z.object({ type: z.literal('assistant'), id: text });
 
+/** EXPERIMENTAL. The person chose on the robot which model drives their computer. */
+export const HandEvent = z.object({ type: z.literal('hand'), id: text });
+
 /** EXPERIMENTAL. The person answered a reminder on a board, perhaps a while ago, without the computer: put off until `due` (seconds since 1970), or read (null). `missed`: nobody did, it rang long enough and comes back by itself. The board says it again until `reminders` agrees. */
 export const ReminderEvent = z.object({ type: z.literal('reminder'), id: text, due: z.number().int().positive().max(8.64e12).nullable(), missed: z.boolean().optional() });
 
@@ -446,10 +451,10 @@ export const RestartedEvent = z.object({
 });
 
 const seconds = z.number().int().min(0);
-/** EXPERIMENTAL. How the board's battery goes: a note each time its level changes, `ago` seconds ago. `span`: seconds since the note before, 0 if it had just started; `lit`: how many of them with the screen on; `slept`: with the processor asleep. */
+/** EXPERIMENTAL. How the board's battery goes: a note each time its level changes, and every ten minutes without the cable, `ago` seconds ago. `span`: seconds since the note before, 0 if it had just started; `lit`: how many of them with the screen on; `slept`: with the processor asleep; `millivolts`: its voltage then. */
 export const BatteryEvent = z.object({
   type: z.literal('battery'),
-  notes: z.array(z.object({ ago: seconds, level: z.number().int().min(0).max(100), plugged: z.boolean(), span: seconds, lit: seconds, slept: seconds.optional() })).min(1).max(100),
+  notes: z.array(z.object({ ago: seconds, level: z.number().int().min(0).max(100), plugged: z.boolean(), span: seconds, lit: seconds, slept: seconds.optional(), millivolts: z.number().int().min(0).max(8191).optional() })).min(1).max(100),
 });
 export type BatteryEvent = z.output<typeof BatteryEvent>;
 
@@ -463,7 +468,7 @@ export const UpdateEvent = z.object({
   why: z.enum(['battery', 'recording', 'playing', 'signature', 'room', 'failed']).optional(),
 });
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, ReminderEvent, ForgetEvent, RoutineEvent, RecordingEvent, PieceEvent, RestartedEvent, BatteryEvent, BackupEvent, UpdateEvent]);
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, HandEvent, ReminderEvent, ForgetEvent, RoutineEvent, RecordingEvent, PieceEvent, RestartedEvent, BatteryEvent, BackupEvent, UpdateEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <new>
 
 static const char *TAG = "speaker";
 static QueueHandle_t requests;
@@ -120,7 +121,9 @@ static void speak(void *) {
         ESP_LOGE(TAG, "no codec: Fredo stays silent");
         vTaskDelete(nullptr);
     }
-    static fredo::Voice voice;
+    auto *room = heap_caps_malloc(sizeof(fredo::Voice), MALLOC_CAP_SPIRAM);
+    assert(room);
+    auto &voice = *new (room) fredo::Voice;
     static int16_t samples[240]; // 10 ms
     Codec codec(device);
     for (fredo::Sound sound;;) {
@@ -138,7 +141,10 @@ static void speak(void *) {
         voice.start(sound, esp_random());
         for (int count; (count = voice.render(samples, 240)) > 0;) {
             std::fill(samples + count, samples + 240, int16_t(0));
-            if (!codec.write(samples, 240) || !xMessageBufferIsEmpty(packets)) break;
+            if (!codec.write(samples, 240) || !xMessageBufferIsEmpty(packets)) {
+                voice.stop();
+                break;
+            }
             if (xQueueReceive(requests, &sound, 0))
                 voice.start(sound, esp_random());
         }

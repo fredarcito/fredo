@@ -168,6 +168,10 @@ void Ui::refreshLocal() {
                 row("assistants","message-circle","Quién contesta",it == assistants_.end() ? "Elige a alguien" :
                     it->model.empty() ? it->name : it->name + " · " + it->model);
             }
+            if (!hands_.empty()) {
+                auto it = std::find_if(hands_.begin(),hands_.end(),[&](auto &a) { return a.id == hand_; });
+                row("hands","monitor","Quién maneja la Mac",it == hands_.end() ? S("Elige un modelo") : it->model + " · " + it->name);
+            }
             row("network","wifi","Conexión",wifiNow);
             if (battery_.level >= 0)
                 rows.add("battery","row",R"("icon":"zap","title":"Batería","subtitle":)" +
@@ -185,6 +189,13 @@ void Ui::refreshLocal() {
                 rows.add("assistant" + std::to_string(i),"row",R"("press":true,"icon":)" +
                          quote(assistants_[i].id == assistant_ ? "circle-check" : "circle") + ",\"title\":" + quote(assistants_[i].name) +
                          (assistants_[i].model.empty() ? "" : ",\"subtitle\":" + quote(assistants_[i].model)));
+            p.group("list",rows,true);
+        } else if (section_ == Section::Hands) {
+            p.text("title","title","Quién maneja la Mac");
+            for (size_t i = 0; i < hands_.size(); ++i)
+                rows.add("hand" + std::to_string(i),"row",R"("press":true,"icon":)" +
+                         quote(hands_[i].id == hand_ ? "circle-check" : "circle") + ",\"title\":" + quote(hands_[i].model) +
+                         ",\"subtitle\":" + quote(hands_[i].name));
             p.group("list",rows,true);
         } else if (section_ == Section::Menu) {
             p.text("title","title","Menú");
@@ -438,6 +449,15 @@ void Ui::localChange(const char *key, int index, double value) {
             refresh_ = true;
             return;
         }
+        if (section_==Section::Hands) {
+            const size_t i = std::strtoul(name.c_str() + std::strlen("hand"),nullptr,10);
+            if (robot_ && i < hands_.size()) {
+                robot_->send(R"({"type":"hand","id":)" + quote(hands_[i].id) + "}");
+                hand_ = hands_[i].id; // the hub confirms it
+            }
+            refresh_ = true;
+            return;
+        }
         if (name=="menuIcons" || name=="menuList") {
             if (menuList == (name=="menuList")) return;
             menuList = !menuList;
@@ -463,10 +483,10 @@ void Ui::localChange(const char *key, int index, double value) {
             return;
         }
         if (name=="palette" || name=="character" || name=="screen" || name=="menu" || name=="audio" || name=="network" ||
-            name=="wifi" || name=="computer" || name=="assistants") {
+            name=="wifi" || name=="computer" || name=="assistants" || name=="hands") {
             section_ = name=="palette" ? Section::Color : name=="character" ? Section::Character : name=="screen" ? Section::Screen :
                 name=="menu" ? Section::Menu : name=="audio" ? Section::Sound : name=="network" ? Section::Network :
-                name=="wifi" ? Section::Wifi : name=="computer" ? Section::Computer : Section::Assistants;
+                name=="wifi" ? Section::Wifi : name=="computer" ? Section::Computer : name=="hands" ? Section::Hands : Section::Assistants;
             refresh_ = true;
             return;
         }
@@ -513,6 +533,12 @@ void Ui::setAssistants(std::vector<Assistant> all, const S &selected) {
     assistants_ = std::move(all);
     assistant_ = selected;
     if (section_ == Section::Assistants && assistants_.empty()) section_ = Section::Main;
+    if (view_==&local_ && builtin()==Settings) refresh_ = true;
+}
+void Ui::setHands(std::vector<Assistant> all, const S &selected) {
+    hands_ = std::move(all);
+    hand_ = selected;
+    if (section_ == Section::Hands && hands_.empty()) section_ = Section::Main;
     if (view_==&local_ && builtin()==Settings) refresh_ = true;
 }
 void Ui::setBattery(Battery now) {
@@ -679,6 +705,10 @@ void Ui::hear(float level) {
         level_ += (level-level_)*.5f;
         settled_ = false;
         dirty_ = true;
+        return;
+    }
+    if (robot_ && robot_->hearing) {
+        level_ = level;
         return;
     }
     if (!recorder_.on) return;
@@ -1325,6 +1355,10 @@ bool Robot::handle(const S &raw, uint32_t now) {
         std::vector<Ui::Assistant> next;
         for (auto &a : all.GetArray()) next.push_back({str(a,"id"),str(a,"name"),str(a,"model")});
         ui.setAssistants(std::move(next),str(d,"selected"));
+        std::vector<Ui::Assistant> drive;
+        if (auto &hands = field(d,"hands"); hands.IsArray())
+            for (auto &a : hands.GetArray()) drive.push_back({str(a,"id"),readable(str(a,"who")),readable(str(a,"name"))});
+        ui.setHands(std::move(drive),str(d,"hand"));
         choices.clear();
         if (auto &models = field(d,"models"); models.IsArray())
             for (auto &m : models.GetArray()) {
@@ -1358,6 +1392,9 @@ bool Robot::handle(const S &raw, uint32_t now) {
             if (mode=="task") origin = Screen::Face, mode.clear();
             taskShown = next.empty() ? S() : next[std::min(place,next.size()-1)].id;
         }
+        // One that he saw going has ended. Off, the screen stays off, and so does he.
+        const bool ended = std::any_of(next.begin(),next.end(),[&](auto &t){ return t.done && std::any_of(tasks.begin(),tasks.end(),[&](auto &was){ return was.id==t.id && !was.done; }); });
+        if (ended && !ui.asleep() && !listening() && !ringing()) ui.sound(Sound::Done);
         tasks.swap(next);
         eraseIf(toneOf,[&](auto &t){ return std::none_of(tasks.begin(),tasks.end(),[&](auto &task){ return task.id==t.first; }); });
         for (auto &task : tasks) if (std::none_of(toneOf.begin(),toneOf.end(),[&](auto &t){ return t.first==task.id; })) {
@@ -1959,7 +1996,7 @@ void Robot::changed(const char *key, int index) {
         send("{\"type\":\"answer\",\"id\":"+quote(item.id)+",\"approved\":true,\"choice\":"+std::to_string(choice)+"}");
     } else if (name=="answer" && item.ask && (index==0 || index==1)) {
         waiting = true;
-        if (index) ui.sound(Sound::Approve);
+        ui.sound(index ? Sound::Approve : Sound::Reject);
         send("{\"type\":\"answer\",\"id\":"+quote(item.id)+",\"approved\":"+(index?"true}":"false}"));
     } else if (name=="dismiss" && !item.ask && index==1 && !item.action.empty()) {
         waiting = true;
@@ -2476,6 +2513,28 @@ void Robot::drawVoice(Raster &r) const {
         r.line(202+i*11,210-h,202+i*11,210+h,2.4f,0x12e6d9);
     }
 }
+// Around the screen, two lines of light: flat in silence, they wave with their voice.
+void Robot::drawRing(Raster &r) {
+    const float in = ui.attentive();
+    if (r.dry) {
+        r.box.add(int(4*k),int(4*k),int(400*k),int(400*k));
+        const float t = (ui.now_%600000)*.001f, reach = ui.voice()*in;
+        for (int i=0;i<ringSteps;i++) {
+            const float u = 2*pi*i/ringSteps, x = std::cos(u), y = std::sin(u);
+            for (int one : {0,1}) {
+                const float s = t+2*one, way = one ? 1 : -1;
+                const float wave = .5f+.24f*std::sin(5*u+s*2.4f*way)+.14f*std::sin(8*u-s*3.1f*way)+.12f*std::sin(3*u+s*1.7f);
+                const float far = 194-(one ? 30 : 34)*reach*wave;
+                ring_[one][i] = {202+far*x,202+far*y};
+            }
+        }
+        return;
+    }
+    for (int one : {0,1}) for (int i=0;i<ringSteps;i++) {
+        const auto a = ring_[one][i], b = ring_[one][(i+1)%ringSteps];
+        r.line(a.x,a.y,b.x,b.y,one ? 1.8f : 1.3f,mix(0,one ? 0x12e6d9 : 0x1a7f8a,in));
+    }
+}
 void Robot::decorate(Raster &r) {
     const bool top=ui.screen_==Screen::App, left=ui.screen_==Screen::Menu;
     const float t=(ui.now_%60000)*.001f;
@@ -2513,7 +2572,9 @@ void Robot::decorate(Raster &r) {
             ui.write(r,ui.recordedTime().c_str(),208,374,0xfff3dd);
         }
     }
-    if (listening() && !playing) for (int side:{-1,1}) for(int j=0;j<3;j++) {
+    const bool ringed = !top && !left && !frame;
+    if (ringed && ui.attentive()>0 && !playing) drawRing(r);
+    if (listening() && !ringed && !playing) for (int side:{-1,1}) for(int j=0;j<3;j++) {
         float x=cx+side*((top?30:left?19:163)+j*(left?3:5));
         if (frame) x=cx+side*((top||left?38:49)+j*4);
         float h=(top||left?4:10)*(1+.58f*std::sin(9*t+j*1.7f));

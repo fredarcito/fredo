@@ -4,9 +4,9 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { TALK_PACKET_MS, type Effort, type StatusState } from '@fredo/protocol';
-import { language } from './answers.ts';
+import { language, sayable } from './answers.ts';
 import { notice, type Card } from './assistant.ts';
-import type { Speech } from './voice.ts';
+import { sentences, type Speech, type Tone } from './voice.ts';
 import type { Along } from './warm.ts';
 
 /** The Mac app carries it (packages/desktop/listen). */
@@ -85,8 +85,17 @@ const REASONS: Record<Deaf['why'], Card> = {
 /** What he heard stays at least this long before what the agent is doing takes its place. */
 const HEARD_MS = 2500;
 /** An answer that takes longer than this gets a few words meanwhile, once. */
-export const PATIENCE_MS = 10_000;
-const MEANWHILE: Record<string, string> = { es: 'Dame un momento, estoy en eso.', en: 'Give me a moment, I’m on it.', pt: 'Um momento, estou vendo isso.' };
+export const PATIENCE_MS = 20_000;
+/** And no more of those words for this long: heard all the time, they tire. The screen shows how it goes. */
+export const QUIET_MS = 10 * 60_000;
+/** Each time the next one. */
+export const MEANWHILE: Record<string, string[]> = {
+  es: ['Dame un momento, estoy en eso.', 'Esto me va a tomar un poquito.', 'Sigo aquí, trabajando en lo tuyo.', 'Lo estoy revisando con calma.', 'Voy bien, te aviso cuando termine.'],
+  en: ['Give me a moment, I’m on it.', 'This will take me a little while.', 'Still here, working on it.', 'I’m looking into it.', 'It’s going well, I’ll tell you when it’s done.'],
+  pt: ['Um momento, estou vendo isso.', 'Isto vai levar um pouquinho.', 'Continuo aqui, trabalhando nisso.', 'Estou olhando com calma.', 'Está indo bem, aviso quando terminar.'],
+};
+/** The spaces of an answer as the screen has them. */
+export const plain = (text: string) => text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n');
 /** What a robot shows while the answer is on its way. */
 export interface Working { heard?: string; doing?: string; where?: string; ms?: number }
 
@@ -105,17 +114,47 @@ export interface TalkOptions {
   /** On the robot they talked to. Null: over. */
   working?: (now: Working | null) => void;
   /** Reads an answer aloud on that robot, until it ends or is silenced. */
-  say?: (speech: Speech, signal: AbortSignal) => Promise<void>;
+  say?: (speech: Speech, signal: AbortSignal, tone?: Tone) => Promise<void>;
   /** They started to talk: an answer will be read aloud soon. */
   warm?: () => void;
   listen?: () => Listener;
 }
 
-/** What the person says to one robot. */
 /** The words of an answer, without its title. */
 export const textOf = (card: Card): string =>
   card.say?.text ?? Object.values(card.view.elements).map(({ props }) => (props as { text?: string }).text).filter(Boolean).slice(1).join('\n');
 
+/** An answer read aloud while it is still being written, one sentence after another. */
+class Reading implements AsyncIterable<string> {
+  readonly lang: string;
+  private readonly pieces: string[] = [];
+  private over = false;
+  private wake = () => {};
+
+  constructor(lang: string) {
+    this.lang = lang;
+  }
+  /** All of them so far. False: it is not how it began. */
+  add(pieces: string[]): boolean {
+    if (pieces.length < this.pieces.length || this.pieces.some((piece, i) => piece !== pieces[i])) return false;
+    this.pieces.push(...pieces.slice(this.pieces.length));
+    this.wake();
+    return true;
+  }
+  end(): void {
+    this.over = true;
+    this.wake();
+  }
+  async *[Symbol.asyncIterator](): AsyncGenerator<string> {
+    for (let i = 0; ;) {
+      if (i < this.pieces.length) yield this.pieces[i++]!;
+      else if (this.over) return;
+      else await new Promise<void>(resolve => { this.wake = resolve; });
+    }
+  }
+}
+
+/** What the person says to one robot. */
 export class Talk {
   private listener: Listener | undefined;
   private packets = 0;
@@ -144,6 +183,8 @@ export class Talk {
     if (++this.packets <= MAX_PACKETS) this.listener.hear(packet);
   }
 
+  /** When he last asked for a moment, and how many times. */
+  private asked = { at: -Infinity, times: 0 };
   /** They let the button go: the answer. */
   async end(about?: string, to?: string, effort?: Effort): Promise<void> {
     const listener = this.listener;
@@ -158,10 +199,32 @@ export class Talk {
     this.now(asking, {});
     let lang = 'es', asked = '', meanwhile: Promise<void> | undefined;
     const patience = setTimeout(() => {
-      if (!this.listener && !this.saying) meanwhile = this.say({ text: MEANWHILE[lang] ?? MEANWHILE.es!, lang });
+      if (this.listener || this.saying || Date.now() - this.asked.at < QUIET_MS) return;
+      const ways = MEANWHILE[lang] ?? MEANWHILE.es!;
+      this.asked.at = Date.now();
+      meanwhile = this.say({ text: ways[this.asked.times++ % ways.length]!, lang });
     }, PATIENCE_MS);
+    let early: { reading: Reading; saying: AbortController; over: Promise<void> } | undefined;
+    const words = (partial: string) => {
+      if (!this.opts.say || asking.signal.aborted || early?.saying.signal.aborted) return;
+      const now = sayable(partial);
+      // The last one may go on.
+      const pieces = now ? sentences({ ...now, text: plain(now.text) }).slice(0, -1) : [];
+      if (!now || !pieces.length) return;
+      if (!early) {
+        // They talk, he reads another answer, or this is not the last thing they asked.
+        if (this.listener || (this.saying && !meanwhile) || [...this.answering.keys()].at(-1) !== asking) return;
+        clearTimeout(patience);
+        this.hush();
+        meanwhile = undefined;
+        const reading = new Reading(now.lang), over = this.say({ text: '', lang: now.lang, pieces: reading }), saying = this.saying!;
+        saying.signal.addEventListener('abort', () => reading.end(), { once: true });
+        early = { reading, saying, over };
+      }
+      early.reading.add(pieces);
+    };
     const stopped = new Promise<null>(resolve => asking.signal.addEventListener('abort', () => resolve(null), { once: true }));
-    const card = await Promise.race([this.reply(listener, asking, said => { asked = said; lang = language(said); }, id, about, to, effort), stopped]);
+    const card = await Promise.race([this.reply(listener, asking, said => { asked = said; lang = language(said); }, words, id, about, to, effort), stopped]);
     clearTimeout(patience);
     this.answering.delete(asking);
     this.ids.delete(id);
@@ -171,10 +234,21 @@ export class Talk {
     else this.opts.working?.(null);
     this.tell();
     if (meanwhile) this.hush();
-    if (!card) return;
-    if (this.opts.later && asked && (this.listener || this.saying)) return this.opts.later(card, asked);
+    if (!card) return early?.saying.abort();
+    if (this.opts.later && asked && (this.listener || (this.saying && this.saying !== early?.saying))) return this.opts.later(card, asked);
     this.opts.show(card);
     await meanwhile;
+    if (early) {
+      const { reading, saying, over } = early;
+      // They silenced him, or talk again.
+      if (saying.signal.aborted) return;
+      if (card.say?.lang === reading.lang && reading.add(sentences(card.say))) {
+        reading.end();
+        return over;
+      }
+      saying.abort(); // it ended up being something else
+      await over;
+    }
     // They may be talking again by now.
     if (card.say && !this.listener) await this.say(card.say);
   }
@@ -203,10 +277,18 @@ export class Talk {
     if ([...this.answering.keys()].at(-1) === asking) this.opts.working?.(working);
   }
 
-  private async say(speech: Speech): Promise<void> {
+  /** Something to compare how he sounds, unless he is busy with what they asked. */
+  sample(speech: Speech, tone: Tone): boolean {
+    if (!this.opts.say || this.busy || this.listener) return false;
+    this.hush();
+    void this.say(speech, tone);
+    return true;
+  }
+
+  private async say(speech: Speech, tone?: Tone): Promise<void> {
     if (!this.opts.say) return;
     const saying = this.saying = new AbortController();
-    await this.opts.say(speech, saying.signal).catch(err => console.error('voice:', (err as Error).message));
+    await this.opts.say(speech, saying.signal, tone).catch(err => console.error('voice:', (err as Error).message));
     if (this.saying === saying) this.saying = undefined;
   }
 
@@ -224,7 +306,7 @@ export class Talk {
     this.tell();
   }
 
-  private async reply(listener: Listener, asking: AbortController, heard: (said: string) => void, id: string, about?: string, to?: string, effort?: Effort): Promise<Card> {
+  private async reply(listener: Listener, asking: AbortController, heard: (said: string) => void, words: (partial: string) => void, id: string, about?: string, to?: string, effort?: Effort): Promise<Card> {
     const seconds = this.packets * TALK_PACKET_MS / 1000;
     const began = Date.now(), signal = asking.signal;
     try {
@@ -247,7 +329,7 @@ export class Talk {
         }, Math.max(0, shown + HEARD_MS - Date.now()));
       };
       try {
-        return await this.opts.answer(said, { step, signal, id, ...(about && { about }), ...(to && { to }), ...(effort && { effort }), who: (who, model) => { if (!about) this.opts.task?.(id, { who, ...(model && { model }), asked: said }); } });
+        return await this.opts.answer(said, { step, words, signal, id, ...(about && { about }), ...(to && { to }), ...(effort && { effort }), who: (who, model) => { if (!about) this.opts.task?.(id, { who, ...(model && { model }), asked: said }); } });
       } finally {
         clearTimeout(next);
       }

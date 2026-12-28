@@ -194,6 +194,9 @@ class Robot {
     int pageDots = 0, taskDots = 0, taskDot = 0;
     void drawTask(Raster &r, bool shown);
     void drawVoice(Raster &r) const;
+    void drawRing(Raster &r);
+    static constexpr int ringSteps = 72;
+    struct { float x, y; } ring_[2][ringSteps];
     void drawDots(Raster &r, int at) const;
     void drawSlideDots(Raster &r, int from) const;
     // The same, for what is asked for in every frame: it only measures a new text.

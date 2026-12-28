@@ -12,6 +12,9 @@ void start();
 void change(uint8_t reg, uint8_t clear, uint8_t set);
 // The battery now. False if the chip did not answer.
 bool read(fredo::Ui::Battery &battery);
+// The voltage of the battery now, in millivolts, or 0. A direct measure, unlike its level: but it
+// falls a little while more is being spent, and rises while charging.
+int millivolts();
 // How warm the processor and the power chip are inside, in Celsius.
 struct Heat { float processor, charger; };
 Heat heat();

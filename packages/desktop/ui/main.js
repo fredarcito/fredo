@@ -243,12 +243,13 @@ function agentRow(key) {
     flip(key, name, !!agent?.connected, () => connect(key), !agent || !!s.changing || (!agent.installed && !agent.connected)));
 }
 function noticing() {
-  const { mac } = s, title = 'Usar la Mac sin preguntar';
+  const { mac } = s, title = 'Usar la Mac sin preguntar', drives = 'Manejar mis apps cuando se lo pido';
   return [
     h('div', { class: 'rows' }, Object.keys(AGENTS).map(agentRow)),
     ...(mac ? [
       h('h2', {}, 'Cuando le hablas a Fredo'),
-      h('div', { class: 'rows' }, row(title, 'Codex maneja tus apps y el navegador, ejecuta comandos y cambia archivos. Enviar algo con un servicio, como Gmail, sí te lo pregunta.', flip('mac', title, mac.on, () => saveMac(!mac.on)))),
+      h('div', { class: 'rows' }, row(title, 'Codex maneja tus apps y el navegador, ejecuta comandos y cambia archivos. Enviar algo con un servicio, como Gmail, sí te lo pregunta.', flip('mac', title, mac.on, () => saveMac(!mac.on))),
+        s.hands?.here && row(drives, 'Fredo mueve el mouse y escribe. Antes de enviar, borrar o pagar algo, siempre te pregunta.', flip('hands', drives, s.hands.on, () => saveHands({ on: !s.hands.on })))),
     ] : []),
   ];
 }
@@ -259,6 +260,33 @@ async function saveMac(on) {
   const before = s.mac;
   set({ mac: { on }, msg: '', bad: false });
   try { await invoke('set_mac_leave', { on }); } catch (err) { set({ mac: before, msg: explain(err), bad: true }); }
+}
+/** Which model drives this Mac, of the ones they have on it. */
+function driving() {
+  const now = s.hands, title = 'Quién maneja la Mac';
+  if (!now?.here) return [];
+  const { hands, selected, looking } = now;
+  return [
+    h('h2', {}, title),
+    h('p', { class: 'sub' }, 'Cuando le pides a Fredo algo en tus apps, este modelo ve la pantalla y mueve el mouse.'),
+    h('div', { class: 'rows' }, row('Modelo', hands.length ? 'De lo que tienes instalado en esta Mac.' : looking ? 'Buscando los modelos…' : 'Necesitas Claude Code, Codex u OpenCode con tu sesión iniciada.',
+      hands.length > 0 && h('select', { class: 'text', 'data-key': 'hand', 'aria-label': title, onpointerdown: () => { s.dragging = true; }, onchange: e => saveHands({ selected: e.target.value }) },
+        [...new Set(hands.map(one => one.who))].map(who => h('optgroup', { label: who },
+          hands.filter(one => one.who === who).map(one => h('option', { value: one.id, selected: one.id === selected }, one.name))))))),
+  ];
+}
+async function hands() {
+  try {
+    const now = await invoke('hands');
+    while (s.dragging) await new Promise(r => setTimeout(r, 100)); // a menu is open
+    set({ hands: now });
+    if (now.looking && s.tab === 'agents') setTimeout(hands, 1500);
+  } catch { /* the rest of the tab still works */ }
+}
+async function saveHands(change) {
+  const before = s.hands;
+  set({ hands: { ...before, ...change }, msg: '', bad: false });
+  try { await invoke('set_hands', { change }); } catch (err) { set({ hands: before, msg: explain(err), bad: true }); }
 }
 async function agents() {
   try {
@@ -299,6 +327,7 @@ function talking() {
         !off && modelMenu(`model ${a.id}`, a, model => remodel(a, model)));
     })),
     assistants.length < MOST && h('div', { class: 'actions' }, btn('add', 'Agregar otro', () => program(s.who.programs.find(p => p.state === 'ready')))),
+    ...driving(),
   ];
 }
 const nameOf = ({ agent, profile }, id) => s.models[keyOf({ agent, profile })]?.models.find(m => m.id === id)?.name ?? (agent === 'hermes' ? id.slice(id.indexOf(':') + 1) : id);
@@ -414,7 +443,22 @@ function speaking() {
       h('input', { type: 'radio', name: 'voice', id: `voice-${id}`, 'data-key': `voice ${id}`, checked: id === v.voice, onchange: () => choose(id) }),
       h('div', {}, h('h3', {}, h('label', { for: `voice-${id}` }, called(id)))),
       link(`hear ${id}`, 'Escuchar', () => hear(id))))),
-  ];
+    v.state === 'ready' && h('h2', {}, 'Cómo suena en el robot'),
+    v.state === 'ready' && h('p', { class: 'sub' }, 'Toca Probar y Fredo lo dice con su propio parlante. La primera vez tarda unos segundos.'),
+    v.state === 'ready' && h('div', { class: 'rows voices', role: 'radiogroup', 'aria-label': 'Cómo suena en el robot' }, Object.entries(TONES).map(([id, [name, about]]) => h('div', { class: 'row' },
+      h('input', { type: 'radio', name: 'tone', id: `tone-${id}`, 'data-key': `tone ${id}`, checked: id === v.tone, onchange: () => saveVoice({ tone: id }) }),
+      h('div', {}, h('h3', {}, h('label', { for: `tone-${id}` }, name)), h('p', {}, about)),
+      link(`try ${id}`, 'Probar', () => tryVoice(id))))),
+  ].filter(Boolean);
+}
+const TONES = {
+  today: ['Original', 'Sin eco.'],
+  light: ['Con un poco de eco', 'La misma voz, en un cuarto chico.'],
+  echo: ['Con más eco', 'La misma voz, en un cuarto más amplio.'],
+};
+async function tryVoice(tone) {
+  set({ msg: '', bad: false });
+  try { await invoke('try_voice', { tone }); } catch (err) { set({ msg: { http_409: 'Fredo está ocupado o no está conectado. Prueba en un momento.' }[err] ?? explain(err), bad: true }); }
 }
 async function voice() {
   try { set({ voice: await invoke('voice') }); } catch { /* the rest of the tab still works */ }
@@ -946,7 +990,7 @@ function open(tab) {
   if (tab === 'memory') void memory();
   if (tab === 'recorded') void Promise.all([recorded(), who()]);
   else silence();
-  if (tab === 'agents') void Promise.all([agents(), who(), voice(), meetings(), macLeave()]);
+  if (tab === 'agents') void Promise.all([agents(), who(), voice(), meetings(), macLeave(), hands()]);
 }
 
 const explain = err => FAILED[err] ?? 'No se pudo. Prueba de nuevo.';

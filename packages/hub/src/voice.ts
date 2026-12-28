@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { aloud } from './aloud.ts';
 import { ARGS, environment, LocalModel, type Files } from './local.ts';
 import { keyCheck } from './person.ts';
-import { SPEAKER, VOICE_MODEL, VOICE_REQUIREMENTS, VOICE_URL, VOICES } from './voice-files.ts';
+import { SPEAKER, VOICE_MODEL, VOICE_REQUIREMENTS, VOICE_TONES, VOICE_URL, VOICES } from './voice-files.ts';
 
 const run = promisify(execFile);
 /** What the program gives: 16-bit mono. */
@@ -22,12 +22,18 @@ const RATE = 44_100;
 const IDLE_MS = 2 * 60_000;
 /** Between two sentences. */
 const PAUSE = Buffer.alloc(2 * Math.round(RATE * 0.2));
+/** How long the room lasts after each sentence, in seconds (`tail` in voice-files.ts). */
+const TAILS: Partial<Record<Tone, number>> = { light: 0.6, echo: 0.9 };
 /** What he reads aloud: all that fits on the screen (2000 letters), with its symbols in words. The board keeps up to five minutes of it. */
 const MOST = 2600;
 
-const Settings = z.object({ on: z.boolean().default(false), voice: z.enum(VOICES).default('rodrigo') });
+const Settings = z.object({ on: z.boolean().default(false), voice: z.enum(VOICES).default('rodrigo'), tone: z.enum(VOICE_TONES).default('today') });
 type Settings = z.output<typeof Settings>;
-export interface Speech { text: string; lang: string }
+export type Tone = Settings['tone'];
+/** What he says to compare them. */
+const SAMPLE: Speech = { lang: 'es', text: 'Hola, soy Fredo. Tu reunión empieza a las tres, y ya terminé los cambios que me pediste. ¿Quieres que te los lea?' };
+/** `pieces`: what `sentences` gives of it, if it is still being written. */
+export interface Speech { text: string; lang: string; pieces?: AsyncIterable<string> }
 
 const REST: Record<string, string> = {
   es: 'Es muy largo: te lo leo hasta aquí.', en: 'It is very long: I will stop reading here.', pt: 'É muito longo: leio até aqui.',
@@ -97,6 +103,13 @@ export function paced(send: (packet: Uint8Array) => void, signal: AbortSignal, e
   };
 }
 
+/** Two sounds at once, 16-bit, from their start. */
+export function together(a: Buffer, b: Buffer): Buffer<ArrayBuffer> {
+  const [long, short] = a.length > b.length ? [a, b] : [b, a], both = Buffer.from(long);
+  for (let i = 0; i + 1 < short.length; i += 2) both.writeInt16LE(Math.max(-32768, Math.min(32767, long.readInt16LE(i) + short.readInt16LE(i))), i);
+  return both;
+}
+
 export class Voice {
   private readonly opts: VoiceOptions;
   private readonly model: LocalModel;
@@ -110,7 +123,7 @@ export class Voice {
     this.opts = opts;
     this.model = new LocalModel({ name: 'voice', files: VOICE_MODEL, url: VOICE_URL, requirements: VOICE_REQUIREMENTS, check: SPEAKER, ...opts });
     try {
-      this.settings = Settings.extend({ voice: Settings.shape.voice.catch('rodrigo') }) // it had others before
+      this.settings = Settings.extend({ voice: Settings.shape.voice.catch('rodrigo'), tone: Settings.shape.tone.catch('today') }) // it had others before
         .parse(JSON.parse(readFileSync(opts.file ?? '', 'utf8')));
     } catch { /* not chosen yet */ }
   }
@@ -168,7 +181,7 @@ export class Voice {
   }
 
   /** One sentence, as sound. */
-  private make(text: string, lang: string): Promise<Buffer> {
+  private make(text: string, lang: string, tone: Tone): Promise<Buffer> {
     const { voice } = this.settings;
     const next = this.turn.then(() => new Promise<Buffer>((resolve, reject) => {
       clearTimeout(this.idle);
@@ -195,14 +208,14 @@ export class Voice {
       };
       child.stdout.on('data', take);
       child.on('close', gone).on('error', gone);
-      child.stdin.write(`${JSON.stringify({ text, voice, lang })}\n`);
+      child.stdin.write(`${JSON.stringify({ text, voice, lang, tone })}\n`);
     }));
     this.turn = next.catch(() => {});
     return next;
   }
 
   /** What to send a robot, as it is made: Opus packets of TALK_PACKET_MS. */
-  async speak(speech: Speech, packet: (data: Uint8Array) => void, signal: AbortSignal): Promise<void> {
+  async speak(speech: Speech, packet: (data: Uint8Array) => void, signal: AbortSignal, tone = this.settings.tone): Promise<void> {
     const pack = spawn(join(this.program!, 'fredo-pack'), { stdio: ['pipe', 'pipe', 'inherit'] });
     const over = new Promise<void>((resolve, reject) => pack.on('error', reject).on('close', () => resolve()));
     over.catch(() => {});
@@ -214,12 +227,22 @@ export class Voice {
         if (!signal.aborted) packet(new Uint8Array(rest.subarray(2, 2 + size)));
       }
     });
+    let left = Buffer.alloc(0);
     try {
-      for (const sentence of sentences(speech)) {
+      for await (const sentence of speech.pieces ?? sentences(speech)) {
         if (signal.aborted) break;
-        pack.stdin.write(await this.make(sentence, speech.lang));
-        pack.stdin.write(PAUSE);
+        const sound = await this.make(sentence, speech.lang, tone);
+        if (!TAILS[tone]) {
+          pack.stdin.write(sound);
+          pack.stdin.write(PAUSE);
+          continue;
+        }
+        // The next one starts over what is left of its room.
+        const joined = together(left, sound), keep = Math.min(joined.length, 2 * Math.round(RATE * (TAILS[tone]! - 0.25)));
+        pack.stdin.write(joined.subarray(0, joined.length - keep));
+        left = joined.subarray(joined.length - keep);
       }
+      if (!signal.aborted) pack.stdin.write(left);
     } finally {
       pack.stdin.end();
     }
@@ -229,7 +252,7 @@ export class Voice {
   /** For the phone: a WAV file. */
   async save(speech: Speech, file: string): Promise<void> {
     const sound: Buffer[] = [];
-    for (const sentence of sentences(speech)) sound.push(await this.make(sentence, speech.lang), PAUSE);
+    for (const sentence of sentences(speech)) sound.push(await this.make(sentence, speech.lang, 'today'), PAUSE);
     const data = Buffer.concat(sound), head = Buffer.alloc(44);
     head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16);
     head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(RATE, 24); head.writeUInt32LE(2 * RATE, 28);
@@ -239,12 +262,12 @@ export class Voice {
   }
 
   /** Only for the person (person.ts). */
-  routes(key: string): Hono {
+  routes(key: string, aloud: (speech: Speech, tone: Tone) => boolean = () => false): Hono {
     const app = new Hono(), allowed = keyCheck(key);
     app.use('/voice/*', async (c, next) => (allowed(c.req.header('authorization')) ? next() : c.json({ error: 'forbidden' }, 403)));
     app.get('/voice/settings', c => c.json(this.look()));
     app.post('/voice/settings', async c => {
-      const parsed = z.object({ on: z.boolean(), voice: z.enum(VOICES) }).partial().safeParse(await c.req.json().catch(() => undefined));
+      const parsed = z.object({ on: z.boolean(), voice: z.enum(VOICES), tone: z.enum(VOICE_TONES) }).partial().safeParse(await c.req.json().catch(() => undefined));
       if (!parsed.success) return c.json({ error: 'invalid' }, 400);
       this.change(JSON.parse(JSON.stringify(parsed.data)) as Partial<Settings>);
       return c.json(this.look());
@@ -252,6 +275,13 @@ export class Voice {
     app.post('/voice/download', c => {
       void this.download();
       return c.json(this.look(), 202);
+    });
+    // On the robot itself: no other speaker tells how it sounds there.
+    app.post('/voice/try', async c => {
+      const parsed = z.object({ tone: z.enum(VOICE_TONES) }).safeParse(await c.req.json().catch(() => undefined));
+      if (!parsed.success) return c.json({ error: 'invalid' }, 400);
+      if (!this.ready) return c.json({ error: 'not_ready' }, 409);
+      return aloud(SAMPLE, parsed.data.tone) ? c.json({ ok: true }, 202) : c.json({ error: 'no_robot' }, 409);
     });
     app.post('/voice/stop', c => {
       this.model.stop();

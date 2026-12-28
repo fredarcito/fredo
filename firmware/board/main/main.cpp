@@ -223,6 +223,7 @@ static void talk(uint32_t now) {
         since = now;
         talking = task = true;
         openMicrophone();
+        ui.sound(fredo::Sound::Listen);
         return;
     }
     if (talking && task) {
@@ -232,8 +233,10 @@ static void talk(uint32_t now) {
         const auto how = robot->dictated(message);
         if (how == fredo::Robot::Dictation::Open) return;
         talking = task = false;
-        if (how == fredo::Robot::Dictation::Send) endMicrophone(message);
-        else closeMicrophone(false);
+        if (how == fredo::Robot::Dictation::Send) {
+            endMicrophone(message);
+            ui.sound(fredo::Sound::Heard);
+        } else closeMicrophone(false);
         return;
     }
     if (!pressed && !talking) return;
@@ -244,11 +247,13 @@ static void talk(uint32_t now) {
         since = now;
         talking = true;
         openMicrophone();
+        ui.sound(fredo::Sound::Listen);
         robot->listen(true);
     } else if (!down || now - since > longest) {
         const bool said = now - since > tap;
         stopTalking(said);
-        if (!said) tell("Mantenlo apretado", "Háblame con el botón apretado y suéltalo al terminar.", now);
+        if (said) ui.sound(fredo::Sound::Heard);
+        else tell("Mantenlo apretado", "Háblame con el botón apretado y suéltalo al terminar.", now);
     }
 }
 

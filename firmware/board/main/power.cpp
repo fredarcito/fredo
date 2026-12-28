@@ -43,7 +43,7 @@ void power::start() {
     };
     for (const auto &[reg, clear, set] : charging) change(reg, clear, set);
 
-    change(0x30, 0, 0x10); // measure its own temperature too
+    change(0x30, 0, 0x11); // measure its own temperature and the battery's voltage too
     const temperature_sensor_config_t range = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
     ESP_ERROR_CHECK_WITHOUT_ABORT(temperature_sensor_install(&range, &sensor));
 
@@ -85,6 +85,12 @@ power::Heat power::heat() {
     return heat;
 }
 
+int power::millivolts() {
+    const uint8_t reg = 0x34;
+    uint8_t raw[2];
+    return i2c_master_transmit_receive(chip, &reg, 1, raw, 2, 50) == ESP_OK ? (raw[0] & 0x1f) << 8 | raw[1] : 0;
+}
+
 // Charging warms the chip, shut in the case with the battery beside it: if it gets too warm it goes
 // slower, until it has cooled.
 static void cool(bool charging) {
@@ -98,6 +104,13 @@ static void cool(bool charging) {
     ESP_LOGI(TAG, "power chip at %.0f C: charging with %d mA", now, slow ? 200 : 300);
 }
 
+// The chip counts up to 4.2 V, but it is charged to 4.1 to make it last: there the chip says 100, and
+// unplugged it falls to about 92 in an hour with almost nothing spent (measured 2026-12-27). That is full.
+static int ofFull(int level) {
+    constexpr int full = 92;
+    return std::min(100, (level * 100 + full / 2) / full);
+}
+
 bool power::read(fredo::Ui::Battery &battery) {
     const uint8_t status = 0x00, percent = 0xa4;
     uint8_t state[2], level;
@@ -106,7 +119,7 @@ bool power::read(fredo::Ui::Battery &battery) {
         return false;
     battery.plugged = state[0] & 0x20;
     battery.charging = (state[1] >> 5 & 3) == 1;
-    battery.level = state[0] & 0x08 ? std::min<int>(level, 100) : -1;
+    battery.level = state[0] & 0x08 ? ofFull(level) : -1;
     cool(battery.charging);
     return true;
 }

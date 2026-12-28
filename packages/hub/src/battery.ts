@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFil
 import { dirname } from 'node:path';
 import type { BatteryEvent } from '@fredo/protocol';
 
-export interface Note { at: string; level: number; plugged: boolean; span: number; lit: number; slept?: number }
+export interface Note { at: string; level: number; plugged: boolean; span: number; lit: number; slept?: number; millivolts?: number }
 /** What it loses in an hour, in percent, with the screen on and off, and out of how many hours without the cable. `asleep`: with the screen off, the part of the time that the processor slept, from 0 to 1. */
 export interface Drain { lit?: number; dark?: number; litHours: number; darkHours: number; asleep?: number }
 

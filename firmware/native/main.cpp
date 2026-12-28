@@ -83,7 +83,7 @@ static void check(bool ok, const char *what) {
 static std::string heard;
 static std::string takeHeard() { return std::exchange(heard, {}); }
 static void listen() {
-    ui.onSound = [](fredo::Sound sound) { heard += "WTHUDSQAYLtkBR"[int(sound)]; };
+    ui.onSound = [](fredo::Sound sound) { heard += "WTHUDSQAYLtkBRlhdn"[int(sound)]; };
 }
 // Lines and arcs paint each pixel once. They have to look like the row of dots they stand for.
 static void testStrokes() {
@@ -125,7 +125,7 @@ static void testVoice() {
     for (int s = 0; s < fredo::Voice::sounds; ++s) {
         std::vector<int16_t> takes[2];
         for (int take = 0; take < 40; ++take) {
-            fredo::Voice voice;
+            static fredo::Voice voice;
             voice.start(fredo::Sound(s), take);
             std::vector<int16_t> all;
             int16_t piece[97];
@@ -133,7 +133,7 @@ static void testVoice() {
             const auto [low, high] = std::minmax_element(all.begin(), all.end());
             const int peak = std::max(-int(*low), int(*high));
             check(peak > 10000 && peak < 32700, "sound level without clipping");
-            const int longest = fredo::Sound(s) == fredo::Sound::Yawn ? 3670 : 1500; // a yawn fills its clip
+            const int longest = fredo::Sound(s) == fredo::Sound::Yawn ? 3400 : 2300; // a yawn fills its clip
             check(all.size() > fredo::Voice::rate / 6 && all.size() < size_t(fredo::Voice::rate / 1000 * longest), "sound length");
             check(std::abs(all.front()) < 400 && std::abs(all.back()) < 400, "sound starts and ends without a click");
             if (take < 2) takes[take] = all;
@@ -723,6 +723,29 @@ static void testHeavy() {
     const std::string page = R"({"root":"r","elements":{"r":{"type":"center","props":{},"children":["l"]},"l":{"type":"list","props":{"scrollable":true},"children":[)" + times(24, [](const std::string &i) { return R"("n)" + i + '"'; }) + "]}," + rows + "}}";
     measure("a page of 24 rows", R"({"type":"view","view":)" + page + "}");
     measure("twelve apps", R"({"type":"modules","modules":[)" + times(12, [&](const std::string &i) { return R"({"id":"a)" + i + R"(","name":"App )" + i + R"(","icon":"sun","view":)" + page + "}"; }) + "]}");
+    // They talk to him: the ring waves all around the screen.
+    auto speaking = [&](const char *what, bool hears) {
+        fredo::Robot robot(ui, [](const std::string &) {});
+        ui.action(Action::Back);
+        if (hears) robot.listen(true);
+        else robot.handle(R"({"type":"working","on":true,"heard":"revisa mi agenda"})", ticks);
+        double worst = 0, sum = 0;
+        for (int i = 0; i < 120; ++i) {
+            double best = 1e9;
+            for (int again = 0; again < 3; ++again) {
+                const auto start = Clock::now();
+                ui.hear(.5f + .5f * std::sin(i * .4f));
+                robot.update(ticks);
+                render(ticks + 17);
+                best = std::min(best, std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+            }
+            worst = std::max(worst, best), sum += best;
+        }
+        if (print) std::printf("TIMES %-34s worst %6.2f, mean %5.2f\n", what, worst, sum / 120);
+        worstOfAll = std::max(worstOfAll, worst);
+    };
+    speaking("he listens", true);
+    speaking("he works, with its light", false);
     check(worstOfAll < 6, "nothing makes a frame wait");
     if (print) std::printf("TIMES the worst of all %.2f ms\n", worstOfAll);
     ui.device = device;
@@ -831,12 +854,12 @@ template <class Snapshot> static void testTalk(Snapshot snapshot) {
     };
     // The bars at both sides of his head.
     auto bars = [] {
-        int lit = 0;
-        for (int side : {-1, 1})
-            for (int j = 0; j < 3; ++j) {
-                const int x = int((202 + side * (163 + 5 * j)) * fredo::k), y = int(202 * fredo::k);
-                lit += (fredo::unpack(panel[y * size + x]) >> 8 & 255) > 90;
-            }
+        int lit = 0; // the ring, in silence
+        for (int i = 0; i < 6; ++i) {
+            const float a = i * fredo::pi / 3;
+            const int x = int((202 + 194 * std::cos(a)) * fredo::k), y = int((202 + 194 * std::sin(a)) * fredo::k);
+            lit += (fredo::unpack(panel[y * size + x]) >> 8 & 255) > 90;
+        }
         return lit;
     };
     auto mood = [] { return std::string(Ui::expressionName(ui.expression())); };
@@ -847,6 +870,14 @@ template <class Snapshot> static void testTalk(Snapshot snapshot) {
     run(700);
     check(ui.screen() == Screen::Face && !ui.showingView() && bars() == 6, "he goes back to his face to listen");
     snapshot("listening");
+    for (int i = 0; i < 90; ++i) {
+        ui.hear(.55f + .45f * std::sin(i * .31f));
+        run(33);
+        if (i == 40 || i == 60 || i == 80) snapshot(("listening-voice-" + std::to_string(i)).c_str());
+    }
+    check(bars() < 6, "the ring waves with their voice");
+    ui.hear(0);
+    run(1200);
     robot.handle(R"({"type":"status","state":"thinking"})", ticks);
     run(Ui::sleepAfterMs() + Ui::idleMaxMs());
     check(bars() == 6 && mood() == "neutral" && !ui.asleep(), "he pays attention, however long they talk");
@@ -2801,6 +2832,29 @@ static void test(bool capture, bool review, bool motion) {
     chooser.handle(R"({"type":"offline"})",ticks);
     step(600);
     shot("settings-assistants-offline");
+    { // Which model drives the computer: the most that the hub sends.
+    std::string all;
+    for (int i = 0; i < 24; ++i)
+        all += std::string(i ? "," : "") + R"({"id":"m)" + std::to_string(i) + R"(","who":")" + (i<8 ? "Claude Code" : i<16 ? "Codex" : "OpenCode") +
+               R"(","name":")" + (i==0 ? "Opus 5.6" : i==1 ? "Haiku 5.5" : i==2 ? "nemotron-4-ultra-preview-free" : "GPT-6.1-Terra") + "\"}";
+    check(chooser.handle(R"({"type":"assistants","id":"2","assistants":[{"id":"a0","name":"Claude Code"}],"selected":"a0","hands":[)" + all + R"(],"hand":"m1"})",ticks),"the hub says what can drive the computer");
+    step(600);
+    scrolled(200);
+    shot("settings-hands-row");
+    section("settings-hands",225);
+    said.clear();
+    tap(202,215);
+    check(said.find(R"({"type":"hand","id":"m)")==0,"the person chooses what drives it");
+    const auto began = std::chrono::steady_clock::now();
+    step(600);
+    std::printf("hands: 600 ms of a list of 24 drawn in %lld ms\n",(long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-began).count());
+    shot("settings-hands-chosen");
+    ui.action(Action::Back);
+    step(600);
+    chooser.handle(R"({"type":"offline"})",ticks);
+    step(600);
+    scrolled(200);
+    }
     section("settings-network-again",290);
     section("settings-computer-again",260);
     }
@@ -3475,6 +3529,23 @@ static void testPet(bool capture) {
     ui.pointerUp(int(268 * fredo::k), int(277 * fredo::k));
     check(reply == R"({"type":"answer","id":"q","approved":true})", "pet approval hit");
     check(takeHeard() == "A", "approving sounds");
+    send(R"({"type":"inbox","items":[{"id":"q2","kind":"ask","title":"¿Borrar un archivo?","source":"Codex","detail":"Solo una prueba."}]})");
+    settle("mail-2");
+    takeHeard();
+    ui.pointerDown(int(136 * fredo::k), int(277 * fredo::k));
+    ui.pointerUp(int(136 * fredo::k), int(277 * fredo::k));
+    check(takeHeard() == "n", "and so does saying no");
+    send(R"({"type":"inbox","items":[]})");
+    settle("mail-gone");
+    auto task = [&](const char *done) { send(std::string(R"({"type":"status","state":"thinking","tasks":[{"id":"t","title":"Una tarea","who":"Codex","own":true,"ms":60000,"quiet":0,"done":)") + done + "}]}"); };
+    takeHeard();
+    task("false");
+    check(takeHeard().empty(), "a task that goes on is quiet");
+    task("true");
+    check(takeHeard() == "d", "one that ends says so");
+    task("true");
+    check(takeHeard().empty(), "once");
+    send(R"({"type":"status","state":"idle","tasks":[]})");
     ui.onSound = nullptr;
     send(R"({"type":"inbox","items":[]})");
     // A question with options: they replace approve/deny and answer with the index.

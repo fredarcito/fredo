@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { assistant } from '../src/assistant.ts';
 import { startHub } from '../src/server.ts';
 import { waitFor } from '../src/testing.ts';
-import { paced, sentences, Voice } from '../src/voice.ts';
+import { paced, sentences, together, Voice } from '../src/voice.ts';
 
 const WebSocket = createRequire(createRequire(import.meta.url).resolve('@hono/node-ws'))('ws');
 let dir: string, web: Server, url: string, asked: string[];
@@ -129,8 +129,26 @@ it('answers aloud only the board that was talked to, and only if the person want
   talk();
   await waitFor(() => got.includes('end'));
   expect(got).toEqual(['view', 'start', 'sound 1', 'sound 2', 'end']);
+  // To compare how he sounds, on the board and not in the settings.
+  got.length = 0;
+  expect((await post('try', { tone: 'loud' })).status).toBe(400);
+  expect((await post('try', { tone: 'light' }, { 'content-type': 'application/json' })).status).toBe(403);
+  expect((await post('try', { tone: 'light' })).status).toBe(202);
+  await waitFor(() => got.includes('end'));
+  expect(got[0]).toBe('start');
+  expect(await (await fetch(`${hub.url}/voice/settings`, { headers })).json()).toMatchObject({ tone: 'today' });
+  await post('settings', { tone: 'light' });
+  expect(await (await fetch(`${hub.url}/voice/settings`, { headers })).json()).toMatchObject({ tone: 'light', voice: 'ximena' });
   ws.close();
+  await vi.waitFor(async () => expect((await post('try', { tone: 'light' })).status).toBe(409));
   await hub.close();
+});
+
+it('starts a sentence over what is left of the one before', () => {
+  const sound = (...n: number[]) => Buffer.from(Int16Array.from(n).buffer);
+  expect(together(sound(1, 2), sound(10, 20, 30))).toEqual(sound(11, 22, 30));
+  expect(together(sound(30000, 5), sound(30000))).toEqual(sound(32767, 5));
+  expect(together(sound(), sound(7))).toEqual(sound(7));
 });
 
 it('sends his voice a little at a time, in order, and nothing more once silenced', async () => {

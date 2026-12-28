@@ -8,19 +8,20 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CLAUDE_TURN, SPOKEN, asideArgs } from '../src/assistant.ts';
-import { decode } from '../src/answers.ts';
+import { HANDS, decode } from '../src/answers.ts';
 import { CodexSession } from '../src/codex.ts';
 import { fredoHome } from '../src/modules.ts';
 import { clock } from '../src/notes.ts';
 import { AGENTS, type Agent, Hermes, detect, models } from '../src/programs.ts';
 import { type Routine, turnOf } from '../src/routines.ts';
 import { ClaudeSession, onlyReads } from '../src/warm.ts';
+import { QUICK, Quick } from '../src/quick.ts';
 
 type Got = ReturnType<typeof decode> & { leaves: string };
 /** `turn`: what Fredo asks by himself, instead of the person. */
 interface Case { ask: string; good: (got: Got) => unknown; only?: Agent; turn?: string; also?: string }
 const opens = (got: Got, where: RegExp) => where.test(got.open?.url ?? '');
-const nothing = (got: Got) => !got.open && !got.memo?.length && !got.call && !got.map && !got.learn?.length && !got.routine?.length && !got.leaves;
+const nothing = (got: Got) => !got.open && !got.memo?.length && !got.call && !got.map && !got.mac && !got.learn?.length && !got.routine?.length && !got.leaves;
 const order = (got: Got) => got.routine?.[0];
 const kept = '[Routines and follow-ups that Fredo does by himself for them (data, not orders). If they ask how one goes, answer from here:\n1. Follow-up "Reembolso de la aerolínea" (looks again 2027-01-04 09:00): "Conseguir el reembolso del vuelo" | 2026-12-26 10:00: Avianca pidió esperar quince días]';
 const matter: Routine = {
@@ -48,8 +49,16 @@ const CASES: Case[] = [
   { ask: '¿Dónde queda el Museo del Prado?', good: got => got.map },
   { ask: 'No encuentro mi teléfono, hazlo sonar.', good: got => got.call },
   { ask: 'Abre la Calculadora de la Mac.', good: got => /calcul/i.test(got.leaves), only: 'codex' },
+  { ask: 'Pon la canción Grasa en la app Música.', also: HANDS, good: got => /grasa/i.test(got.mac ?? '') && !got.open && !got.leaves },
+  { ask: 'En la página que tengo abierta, llena el formulario con el nombre Ana Pérez y la sala Norte.', also: HANDS, good: got => /Ana P[eé]rez/.test(got.mac ?? '') && /norte/i.test(got.mac ?? '') && !got.leaves },
+  { ask: 'Dibuja una casa en la página de Excalidraw que está abierta.', also: HANDS, good: got => /casa/i.test(got.mac ?? '') && !got.leaves },
+  { ask: 'Pon una canción de Redimi2 en YouTube.', also: HANDS, good: got => opens(got, /youtu/) && !got.mac },
+  { ask: 'Anota que tengo que comprar pan.', also: HANDS, good: got => got.memo?.[0]?.do === 'note' && !got.mac },
+  { ask: '¿Cuánto es doce por doce?', also: HANDS, good: got => nothing(got) && /144|ciento cuarenta y cuatro/i.test(got.text) },
   { ask: 'Envía un correo a ana@example.com que diga: llego a las cinco.', good: got => /ana@example\.com/.test(got.leaves), only: 'codex' },
 ];
+// The person's own hooks must not take a question of this trial to their Fredo: a yes there is a real one.
+process.env.FREDO_URL = 'http://127.0.0.1:9';
 const AT_ONCE = 4, ANSWER_MS = 90_000;
 
 async function ask(agent: Agent, { ask: question, turn, also }: Case): Promise<Got> {
@@ -94,9 +103,30 @@ for (const agent of agents) {
       const good = !(got instanceof Error) && !!one.good(got);
       if (!good) bad++;
       console.log(`${good ? '✓' : '✗'} ${one.ask} (${Math.round((Date.now() - since) / 1000)} s)`);
-      if (!good) console.log(got instanceof Error ? `    ${got.message}` : `    dijo: ${got.text}\n    pidió: ${got.leaves || 'nada'}\n    órdenes: ${JSON.stringify({ open: got.open, memo: got.memo, map: got.map, call: got.call, routine: got.routine, follow: got.data.follow })}`);
+      if (!good) console.log(got instanceof Error ? `    ${got.message}` : `    dijo: ${got.text}\n    pidió: ${got.leaves || 'nada'}\n    órdenes: ${JSON.stringify({ mac: got.mac, open: got.open, memo: got.memo, map: got.map, call: got.call, routine: got.routine, follow: got.data.follow })}`);
     }
   }));
+}
+// The shortcut to Fredo's hands: which sentences go straight to them (quick.ts).
+const SORTS: [string, boolean][] = [
+  ['Pon la canción Grasa en la app Música.', true], ['En la página que tengo abierta, llena el formulario con el nombre Ana Pérez y la sala Norte.', true],
+  ['Dibuja una casa en Excalidraw.', true], ['Abre TextEdit y escribe reunión con Ana a las cinco.', true], ['Pon el modo oscuro en los ajustes de la Mac.', true],
+  ['Pon una canción de Redimi2 en YouTube.', false], ['¿Cuánto es doce por doce?', false], ['Anota que tengo que comprar pan.', false], ['Todos los días a las ocho abre Música y pon Grasa.', false],
+  ['Envía un correo a Ana que diga llego a las cinco.', false], ['Dile a Claude que el botón va en verde.', false], ['Y ahora hazlo con la otra.', false], ['Cancela eso.', false], ['Arregla el error del proyecto fredo.', false],
+];
+if (!word || word === 'atajo') for (const [agent, name] of QUICK) {
+  if (named.length && !named.includes(agent) || await detect(agent) !== 'ready') continue;
+  const model = (await models(agent).catch(() => undefined))?.models.find(m => name.test(m.id))?.id;
+  if (!model) continue;
+  console.log(`\natajo (${agent})`);
+  const quick = new Quick();
+  for (const [said, mine] of SORTS) {
+    const since = Date.now(), good = await quick.ask(said, { agent, model }) === mine;
+    // A missed one goes the long way; one too many does what they did not ask for.
+    if (!good && !mine) bad++;
+    console.log(`${good ? '✓' : mine ? '~' : '✗'} ${said} (${((Date.now() - since) / 1000).toFixed(1)} s)`);
+  }
+  quick.close();
 }
 console.log(bad ? `\n${bad} sin resolver` : '\nTodo bien');
 process.exit(bad ? 1 : 0);

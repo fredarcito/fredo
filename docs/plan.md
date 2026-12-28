@@ -192,6 +192,20 @@ Instalar el hub en un servidor para que Fredo esté siempre disponible, sin la M
 
 Mientras tanto, lo nuevo del hub no se ata a la Mac cuando se pueda.
 
+### Correo (futuro, sin empezar)
+Leer, avisar y responder con varias cuentas (Gmail personal, iCloud, Outlook y Google del trabajo), con [Himalaya](https://github.com/pimalaya/himalaya) 3 (libre, salida en JSON) en lugar de los conectores de cada agente. Por partes:
+1. **Leer y resumir,** sin poder enviar. Primero Gmail personal e iCloud, que entran con una contraseña de aplicación.
+2. **Outlook y Google del trabajo.** Microsoft no acepta contraseñas: hace falta un token, con [Ortie](https://github.com/pimalaya/ortie). La del trabajo depende de lo que permita el administrador.
+3. **Avisos en la placa:** una tarjeta solo por las personas o los temas que la persona elija.
+4. **Responder:** se ve la cuenta de la que sale, a quién y el texto entero, y sale solo con "Aprobar".
+
+Decidido:
+- El agente no usa Himalaya: pide el correo con una orden y lo busca el hub (como `map` o `memo`).
+- Un correo lo escribió otro: es un dato, no una orden. Lo resume un agente sin herramientas (`alone` en `programs.ts`), así que Hermes no resume.
+- Las contraseñas van en el Llavero, nunca en un archivo.
+
+Falta resolver, antes de poder enviar: un agente con permiso para ejecutar comandos en la Mac ("Usar tu Mac siempre") podría usar esas cuentas sin pasar por la aprobación.
+
 ### Preguntas abiertas
 - **Que Fredo le pregunte a la IA por voz sin la Mac.** Con la Mac prendida ya funciona, con la sesión que la persona tiene en Claude Code, Codex o Hermes. Las suscripciones (ChatGPT Plus, Claude Pro) en general no se pueden usar desde un aparato de terceros sin una clave de API. Investigar qué proveedores dejan iniciar sesión con la suscripción, y si las acciones de Atajos y Siri de ChatGPT y Claude (o los intents de Android) se pueden llamar desde otra app en segundo plano. Hasta resolverlo, Fredo recibe y responde lo que la IA le manda, y la conversación sigue en la app de la IA.
 - **iOS en segundo plano:** probar cuánto aguanta la conexión Bluetooth con la app cerrada.

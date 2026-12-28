@@ -23,6 +23,7 @@
     "battery": "node --experimental-strip-types --no-warnings packages/hub/demo/battery.ts",
     "trial": "node --experimental-strip-types --no-warnings packages/hub/demo/trial.ts",
     "demo:routines": "node --experimental-strip-types --no-warnings packages/hub/demo/routines.ts",
+    "demo:hands": "node --experimental-strip-types --no-warnings packages/hub/demo/hands.ts",
     "demo:notes": "node --experimental-strip-types --no-warnings packages/hub/demo/notes.ts",
     "demo:orbit": "sh firmware/native/run.sh --orbit",
     "demo:status": "node --experimental-strip-types --no-warnings packages/sdk/demo/status.ts",

@@ -14,13 +14,14 @@ import type { Allow } from './codex.ts';
 import { type Answers, type Card, type Others, type Phone, assistant } from './assistant.ts';
 import { Talk, textOf, type Listener } from './talk.ts';
 import { titleAt, titleOf } from './transcript.ts';
-import { paced, Voice, type VoiceOptions } from './voice.ts';
+import { paced, type Speech, type Tone, Voice, type VoiceOptions } from './voice.ts';
 import { Dispatcher, NoRobotError, type DeliverType, type RobotLink } from './dispatcher.ts';
 import { ConflictError, Inbox } from './inbox.ts';
 import { cleanCode, Lan, LocalNetworkError, type LanOptions } from './lan.ts';
 import { buildView, LiveModules, pendingView, type BuildView } from './live.ts';
 import { Meetings, type MeetingsOptions, transcribe } from './meetings.ts';
 import { MemoryModuleStore, type ModuleStore } from './modules.ts';
+import { Hands, type HandsOptions } from './hands.ts';
 import { Leaves } from './leave.ts';
 import { keyCheck, person } from './person.ts';
 import { keepNotes } from './battery.ts';
@@ -85,6 +86,8 @@ export interface HubOptions {
   leaveFile?: string;
   /** A mark for the agents' hooks while something waits for them (tells.ts). Default: none. */
   toldFile?: string;
+  /** What drives this computer when the person asks (EXPERIMENTAL, hands.ts). Default: nothing. */
+  hands?: HandsOptions;
   /** Where the board's notes of its battery go (battery.ts). Default: nowhere. */
   batteryFile?: string;
   /** Where the meetings that a board records go (EXPERIMENTAL). Default: it keeps them. */
@@ -160,6 +163,7 @@ export function createApp(
   tells?: Tells,
   batteryFile?: string,
   routines?: Routines,
+  hands?: Hands,
 ) {
   const app = new Hono();
   const live = liveBuild &&
@@ -193,6 +197,10 @@ export function createApp(
   };
   const agent: Answers | undefined = newAssistant?.(() => void assistantsCommand(agent!).then(cmd => dispatcher.sync(cmd)));
   if (agent) app.route('/assistant', agent);
+  if (agent && hands) {
+    hands.changed = () => void assistantsCommand(agent).then(cmd => dispatcher.sync(cmd));
+    void hands.look();
+  }
   if (agent && meetings) meetings.summarize = agent.task;
   if (agent && memory) memory.think = prompt => agent.task(prompt, true);
   if (robotDir) {
@@ -349,6 +357,8 @@ export function createApp(
    */
   interface Mouth { talk: Talk; to?: RobotLink | undefined; raw?: { send(data: Uint8Array<ArrayBuffer>): void } | undefined; missed?: Card | undefined }
   const mouths = new Map<string, Mouth>();
+  /** The ones whose robot is connected, paired or not. */
+  const here = new Set<Mouth>();
   const newMouth = (agent: Answers): Mouth => {
     const voice = `talk:${++voices}`;
     const mouth: Mouth = { talk: new Talk({
@@ -371,20 +381,20 @@ export function createApp(
         ...(now?.heard && { heard: now.heard.slice(0, 120) }), ...(now?.doing && { doing: now.doing.slice(0, 60) }), ...(now?.where && { where: now.where.slice(0, 60) }),
         ...(now?.ms !== undefined && { ms: now.ms }),
       }),
-      say: async (speech, signal) => {
+      say: async (speech, signal, tone) => {
         const { to, raw } = mouth;
-        if (!speaker?.on || !to || !raw || robots.get(to)?.kind !== 'device') return;
+        if (!(tone ? speaker?.ready : speaker?.on) || !speaker || !to || !raw || robots.get(to)?.kind !== 'device') return;
         const tell = (state: 'start' | 'end') => { if (mouth.to === to) to.send({ type: 'voice', id: `${voice}-${++answerSeq}`, state }); };
         tell('start');
         try {
           const out = paced(packet => { if (mouth.to === to) raw.send(packet as Uint8Array<ArrayBuffer>); }, signal);
-          await speaker.speak(speech, out.push, signal);
+          await speaker.speak(speech, out.push, signal, tone);
           await out.done();
         } finally {
           tell('end');
         }
       },
-      warm: () => { if (mouth.to && robots.get(mouth.to)?.kind === 'device') speaker?.warm(); },
+      warm: () => { if (mouth.to && robots.get(mouth.to)?.kind === 'device') speaker?.warm(); agent.ready(); },
       ...(listen && { listen }),
     }) };
     return mouth;
@@ -431,6 +441,7 @@ export function createApp(
             mouth = (who !== undefined && mouths.get(who)) || newMouth(agent);
             if (who !== undefined) mouths.set(who, mouth);
             mouth.to = self;
+            here.add(mouth);
             mouth.raw = ws as unknown as Mouth['raw'];
           }
           if (agent && notes && answers) own.add(self);
@@ -530,6 +541,8 @@ export function createApp(
           else mouth?.talk.cancel();
         } else if (link && msg.type === 'assistant') {
           void agent?.change({ selected: msg.id });
+        } else if (link && msg.type === 'hand') {
+          hands?.choose(msg.id);
         }
       },
       onClose(_event, ws) {
@@ -537,6 +550,7 @@ export function createApp(
         // Not if it is already back, on another connection.
         if (mouth && mouth.to === link) {
           mouth.to = mouth.raw = undefined;
+          here.delete(mouth);
           mouth.talk.cancel();
           mouth.talk.hush();
           if (who === undefined) mouth.talk.stop();
@@ -566,7 +580,10 @@ export function createApp(
     for (const { talk } of mouths.values()) talk.stop();
   };
 
-  return { app, injectWebSocket, closeSockets, live, robotSocket };
+  /** On the board they have with them; whether there is one, and free. */
+  const sample = (speech: Speech, tone: Tone) =>
+    [...here].some(m => m.to && robots.get(m.to)?.kind === 'device' && m.talk.sample(speech, tone));
+  return { app, injectWebSocket, closeSockets, live, robotSocket, sample };
 }
 
 let voices = 0;
@@ -628,6 +645,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   const watch = new Watch(inbox, { missed: () => notes.missed(), ...opts.watch, ...(voice && { voice }) });
   const phone: Phone = (text, lost) => watch.ring(text, () => void inbox.addCard({ source: 'Fredo', ...lost }));
   const leaves = new Leaves(inbox, opts.leaveFile);
+  const hands = opts.hands && new Hands(inbox, opts.hands);
   // What they say to an agent that is working. It waits for the end of its step.
   const tells = new Tells({
     ...(opts.toldFile !== undefined && { file: opts.toldFile }),
@@ -639,7 +657,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
     over: source => tells.over(source),
     asking: source => inbox.list().some(item => item.kind === 'ask' && item.source === source),
   };
-  const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed, undefined, notes, phone, memory, opts.appKey ? keyCheck(opts.appKey) : undefined, leaves.allow, others, undefined, undefined, undefined, routines) : opts.assistant || undefined;
+  const answering = opts.assistant === true ? (changed: () => void) => assistant(undefined, undefined, undefined, changed, undefined, notes, phone, memory, opts.appKey ? keyCheck(opts.appKey) : undefined, leaves.allow, others, undefined, undefined, undefined, routines, hands) : opts.assistant || undefined;
   const backup = memory && new Backup(memory, notes, {
     ...(opts.backupFile !== undefined && { file: opts.backupFile }),
     restored: () => void inbox.addCard({ source: 'Fredo', title: 'Recuperé tu memoria', subtitle: 'Traje lo que sabía de ti y tus notas.' }),
@@ -650,8 +668,8 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
     inbox.acted = id => { if (!updates.acted(id)) others(id); };
   }
   let relay: Relay | undefined;
-  const { app, injectWebSocket, closeSockets, live, robotSocket } =
-    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings, memory, backup, updates, tells, opts.batteryFile, routines);
+  const { app, injectWebSocket, closeSockets, live, robotSocket, sample } =
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings, memory, backup, updates, tells, opts.batteryFile, routines, hands);
   if (memory && backup) {
     const before = notes.changed;
     notes.changed = () => { before(); backup.touch(); };
@@ -660,8 +678,9 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   }
   live?.start();
   if (opts.appKey) app.route('/', person(inbox, opts.appKey)).route('/', notes.routes(opts.appKey)).route('/', leaves.routes(opts.appKey)).route('/', routines.routes(opts.appKey));
+  if (hands && opts.appKey) app.route('/', hands.routes(opts.appKey));
   if (memory && opts.appKey) app.route('/', memory.routes(opts.appKey));
-  if (voice && opts.appKey) app.route('/', voice.routes(opts.appKey));
+  if (voice && opts.appKey) app.route('/', voice.routes(opts.appKey, sample));
   if (meetings && opts.appKey) app.route('/', meetings.routes(opts.appKey));
   if (scribe && opts.appKey) app.route('/', scribe.routes(opts.appKey));
   if (updates && opts.appKey) app.route('/', updates.routes(opts.appKey));
@@ -725,6 +744,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
             meetings?.close();
             scribe?.close();
             voice?.close();
+            hands?.end();
             inbox.close();
             tells.close();
             status.close();

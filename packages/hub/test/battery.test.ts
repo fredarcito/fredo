@@ -19,10 +19,10 @@ it('keeps what the board notes, with its time', async () => {
   await new Promise(resolve => robot.addEventListener('open', resolve));
   robot.send(JSON.stringify({ type: 'hello', protocol: 1, robot: { kind: 'device' } }));
   const before = Date.now();
-  robot.send(JSON.stringify({ type: 'battery', notes: [{ ago: 90, level: 80, plugged: false, span: 0, lit: 0 }, { ago: 0, level: 79, plugged: false, span: 90, lit: 30, slept: 55 }] }));
+  robot.send(JSON.stringify({ type: 'battery', notes: [{ ago: 90, level: 80, plugged: false, span: 0, lit: 0 }, { ago: 0, level: 79, plugged: false, span: 90, lit: 30, slept: 55, millivolts: 3812 }] }));
   await expect.poll(() => { try { return readNotes(batteryFile).length; } catch { return 0; } }).toBe(2);
   const [first, second] = readNotes(batteryFile);
-  expect(second).toMatchObject({ level: 79, span: 90, lit: 30, slept: 55, plugged: false });
+  expect(second).toMatchObject({ level: 79, span: 90, lit: 30, slept: 55, millivolts: 3812, plugged: false });
   expect(Math.abs(Date.parse(first!.at) - (before - 90_000))).toBeLessThan(2000);
 });
 

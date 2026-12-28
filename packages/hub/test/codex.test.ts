@@ -45,6 +45,42 @@ const answers = (say: (method: string, params?: object) => void, text: string) =
   say('turn/completed', { turn: { status: 'completed' } });
 };
 
+it('opens before the question, answers before the turn closes, and tells what it writes', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let close = () => {};
+  const one = fake((say, text) => {
+    say('item/started', { item: { type: 'agentMessage', phase: 'commentary' } });
+    say('item/agentMessage/delta', { delta: 'I will look' });
+    say('item/started', { item: { type: 'agentMessage', phase: 'final_answer' } });
+    for (const delta of ['re', ': ', text]) say('item/agentMessage/delta', { delta });
+    say('item/completed', { item: { type: 'agentMessage', phase: 'final_answer', text: `re: ${text}` } });
+    close = () => say('turn/completed', { turn: { status: 'completed' } });
+  });
+  const session = new CodexSession(home, { start: one.start });
+  await session.ready();
+  expect(one.methods()).toEqual(['initialize', 'initialized', 'thread/start']);
+  const written: string[] = [];
+  expect((await session.ask('a', {}, { words: w => written.push(w) })).text).toBe('re: a');
+  expect(written).toEqual(['re', 're: ', 're: a']);
+  expect(one.started()).toBe(1);
+  // The next one waits for that turn to close.
+  const next = session.ask('b');
+  await new Promise(resolve => setImmediate(resolve));
+  expect(one.methods().filter(m => m === 'turn/start')).toHaveLength(1);
+  close();
+  expect((await next).text).toBe('re: b');
+  close();
+  session.stop();
+  // Opened for nothing: it closes.
+  await session.ready();
+  expect(one.started()).toBe(2);
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  await session.ready();
+  expect(one.started()).toBe(3);
+  session.stop();
+  vi.useRealTimers();
+});
+
 it('keeps one conversation, only to read, and goes on with it after a restart', async () => {
   const one = fake(answers);
   const session = new CodexSession(home, { start: one.start });

@@ -366,6 +366,22 @@ void Ui::applyThinking() {
         aimY_ = thinking.lookY;
     }
 }
+// He listens: his head leans a little to one side, his eyes go to the person and his brows
+// rise. When they pause he nods, slowly.
+void Ui::applyListening(float dt) {
+    const bool on = robot_ && robot_->listening() && !robot_->dictating() && screen_ == Screen::Face && !hot();
+    listening_ = std::clamp(listening_ + (on ? dt : -dt) / 320, 0.f, 1.f);
+    if (!listening_) {
+        voice_ = phrase_ = 0;
+        return;
+    }
+    voice_ = lerp(voice_, on ? level_ : 0.f, 1 - std::exp(-dt / (level_ > voice_ ? 45 : 130)));
+    phrase_ = lerp(phrase_, voice_, 1 - std::exp(-dt / 420));
+    const float in = attentive(), pause = sat((phrase_ - voice_ - .06f) / .3f);
+    pose_.degrees += in * (4 + .8f * std::sin(now_ * .0011f));
+    pose_.y += in * 5 * smooth(pause);
+    if (on && !down_) aimX_ = .06f, aimY_ = -.1f;
+}
 float Ui::gearsIn() const {
     return thinking_ ? smooth(float(now_ - thinkStart_) / thinking.inMs) : 0;
 }
@@ -1055,7 +1071,7 @@ bool Ui::update(uint32_t now) {
     const bool settling = previous_ != mood_ && now - started_ < 260;
     bool active = settling || card_ != Card::None || slide_.dir || (view_ && view_->scrolling()) || morph_ != (screen_ == Screen::Face ? 0 : 1) ||
                   orbit_ != (screen_ == Screen::App ? 1 : 0) || std::abs(target_ - offset_) > .05f ||
-                  playing() || inOrbit() || hot() || down_ || now - scrolled_ < 800 || now - paged_ < 1000 || micro_ != Micro::None || mood_ || attending_ || thinking_ || listening || restingBlink() > 0 ||
+                  playing() || inOrbit() || hot() || down_ || now - scrolled_ < 800 || now - paged_ < 1000 || micro_ != Micro::None || mood_ || attending_ || thinking_ || listening || listening_ > 0 || restingBlink() > 0 ||
                   std::abs(gazeX_ - aimX_) + std::abs(gazeY_ - aimY_) > .02f;
     if (!dirty_ && elapsed < (active && !sleeping_ ? 16u : 33u))
         return false;
@@ -1192,6 +1208,7 @@ bool Ui::update(uint32_t now) {
     applyMicro(calm && !mood_ && !sleeping_ && !attending_ && !down_ && !morph_ &&
                    now - pointerAt_ > 650 && now - idle_ < idleWait_, dt);
     applyAttention(now);
+    applyListening(dt);
     if (hot() && potato.heat() > .72f) { // he trembles
         const float much = (potato.heat() - .72f) / .28f;
         pose_.x += (2 + 4 * much) * std::sin(now * .071f);
@@ -2549,6 +2566,7 @@ void Ui::paint(Raster &r, bool staticContent) {
         if (view_ != &local_ || sample != Timer) react = 0;
         const float wave = direction_ * std::sin(sat(t / 440) * 2 * pi) * (1 - sat(t / 440));
         features.glint = 1 - gearsIn();
+        features.browLift = std::max(features.browLift, 6 * attentive());
         r.bodyOpacity = eyesOnly ? smooth((r.layout ? r.layout->open.value : m) / .34f) : 1;
         features.badge = robot_ && robot_->badgeOutside();
         const auto &tone = characterTones[color];

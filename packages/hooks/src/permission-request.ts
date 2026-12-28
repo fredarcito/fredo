@@ -15,6 +15,7 @@ import type { MessageInput } from '@fredo/protocol';
 import { createFredo, FredoError } from '@fredo/sdk';
 import { addPending, removePending } from './pending.ts';
 import { answersFor, questionAsks } from './question.ts';
+import { own } from './busy-send.ts';
 import { askIdFor, decisionFor, describePermission, describeQuestion, detectLocale, sourceFor, type PermissionRequestInput } from './permission.ts';
 
 async function readStdin(): Promise<string> {
@@ -63,6 +64,8 @@ async function main(): Promise<void> {
   const input = JSON.parse(await readStdin()) as PermissionRequestInput;
   if (input.hook_event_name !== 'PermissionRequest' || typeof input.tool_name !== 'string') return;
   const codex = process.argv.includes('--codex');
+  // The Codex that Fredo runs asks him by itself (codex.ts in the hub): one question, not two.
+  if (codex && own()) return;
   const locale = detectLocale();
 
   // Claude's question with options: Fredo and the terminal ask at the same time.

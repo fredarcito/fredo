@@ -219,6 +219,14 @@ it('routes simultaneous Claude and Codex decisions independently, even for ident
   expect(JSON.parse((await claude.done).stdout).hookSpecificOutput.decision.behavior).toBe('allow');
 });
 
+it('leaves to Fredo what his own Codex asks', async () => {
+  robot = await connectFakeRobot(hub);
+  let asked = false;
+  void robot.waitInbox(list => list.length > 0).then(() => { asked = true; }, () => {});
+  expect(await run(HOOK, { FREDO_OWN: '1' }, INPUT, '--codex').done).toEqual({ code: 0, stdout: '' });
+  expect(asked).toBe(false);
+});
+
 it('returns no Codex decision on timeout or when offline', async () => {
   const request = () => run(HOOK, { FREDO_ASK_TIMEOUT_MS: '60' }, INPUT, '--codex').done;
   expect(await request()).toEqual({ code: 0, stdout: '' });

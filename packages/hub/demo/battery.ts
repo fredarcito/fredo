@@ -8,7 +8,7 @@ const file = process.argv[2] ?? join(fredoHome(), 'battery.jsonl');
 const notes = existsSync(file) ? readNotes(file) : [];
 const { lit, dark, litHours, darkHours, asleep } = drain(notes);
 const last = notes.at(-1);
-if (last) console.log(`Ahora: ${last.level} %${last.plugged ? ', con cable' : ''} (${new Date(last.at).toLocaleString('es')})`);
+if (last) console.log(`Ahora: ${last.level} %${last.plugged ? ', con cable' : ''} ${last.millivolts ? `, ${(last.millivolts / 1000).toFixed(2)} V` : ''} (${new Date(last.at).toLocaleString('es')})`);
 const say = (what: string, rate: number | undefined, hours: number) => console.log(rate !== undefined && rate > 0
   ? `${what}: gasta ${rate.toFixed(1)} % por hora, dura unas ${(100 / rate).toFixed(rate > 10 ? 1 : 0)} horas (medido en ${hours.toFixed(1)} h sin cable)`
   : `${what}: todavía no hay suficiente uso sin cable para saberlo`);

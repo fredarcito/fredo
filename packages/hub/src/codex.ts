@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { answerRule, versionOf } from './answers.ts';
 import { ANSWER_MS, CLIENT, where } from './programs.ts';
-import { type Along, type Answer, IDLE_MS, OPEN_MS, cleanEnv, stepOf } from './warm.ts';
+import { type Along, type Answer, IDLE_MS, OPEN_MS, READY_MS, cleanEnv, stepOf } from './warm.ts';
 
 type Start = () => ChildProcessWithoutNullStreams;
 interface Options { allow?: Allow | undefined; answerMs?: number; idleMs?: number; start?: Start; now?: () => number }
@@ -97,7 +97,10 @@ export function doing(item: { type?: string; server?: string; appContext?: { app
 const live = new Set<ChildProcessWithoutNullStreams>();
 process.once('exit', () => { for (const child of live) child.kill(); });
 
-interface Turn { resolve: (a: Answer) => void; reject: (e: Error) => void; step?: Along['step']; said?: string; timer: NodeJS.Timeout; over: AbortController; asking: number; id?: string }
+interface Turn { resolve: (a: Answer) => void; reject: (e: Error) => void; step?: Along['step']; words?: Along['words']; said?: string; writing?: string | undefined; told?: boolean; timer: NodeJS.Timeout; over: AbortController; asking: number; id?: string }
+
+/** The longest that a new question waits for the turn before to close. */
+const CLOSE_MS = 3000;
 
 export class CodexSession {
   private child: ChildProcessWithoutNullStreams | undefined;
@@ -109,7 +112,9 @@ export class CodexSession {
   private busy = false;
   private thread: string | undefined;
   private at = 0;
-  private loaded = false;
+  private loading: Promise<void> | undefined;
+  /** The last turn, answered but not closed yet. */
+  private closing: { over: Promise<void>; end: () => void } | undefined;
   private idle: NodeJS.Timeout | undefined;
   /** The files each change of this turn is about. */
   private changes = new Map<string, string[]>();
@@ -138,24 +143,41 @@ export class CodexSession {
   async tell(text: string): Promise<boolean> {
     const expectedTurnId = this.turn?.id;
     if (!expectedTurnId) return false;
+    this.turn!.told = true;
     return this.call('turn/steer', { threadId: this.thread, input: [{ type: 'text', text, text_elements: [] }], expectedTurnId }).then(() => true, () => false);
   }
 
   get running(): string | undefined { return this.thread; }
 
-  async ask(question: string, { model, effort }: Using = {}, { step, signal }: Along = {}): Promise<Answer> {
+  /** They are about to ask: opens it now, for it takes seconds to bring its connectors. */
+  async ready(): Promise<void> {
+    if (this.busy || this.child) return;
+    await this.load();
+    if (!this.busy && this.thread && this.now() - this.at >= this.idleMs) await this.renew();
+    if (this.busy || this.child) return;
+    await this.open();
+    if (this.busy) return;
+    clearTimeout(this.idle);
+    this.idle = setTimeout(() => { if (!this.busy) this.stop(); }, READY_MS);
+    this.idle.unref();
+  }
+
+  async ask(question: string, { model, effort }: Using = {}, { step, words, signal }: Along = {}): Promise<Answer> {
     if (this.busy) throw Error('busy');
     this.busy = true;
     let abort: (() => void) | undefined;
     try {
-      if (!this.loaded) await this.load();
+      await this.load();
+      // Codex takes one turn at a time.
+      if (this.closing) await Promise.race([this.closing.over, new Promise(resolve => setTimeout(resolve, CLOSE_MS).unref())]);
+      this.closing = undefined;
       signal?.throwIfAborted();
       // Checked against the clock too: timers stand still while the Mac sleeps.
       if (this.thread && this.now() - this.at >= this.idleMs) await this.renew();
       const answer = await new Promise<Answer>((resolve, reject) => {
         // Stuck, or not wanted any more: this process goes, and the next question resumes the conversation.
         const drop = (why: string) => { reject(Error(why)); this.stop(); };
-        const turn: Turn = { resolve, reject, step, over: new AbortController(), asking: 0, timer: setTimeout(() => {
+        const turn: Turn = { resolve, reject, step, words, over: new AbortController(), asking: 0, timer: setTimeout(() => {
           if (turn.asking) turn.timer.refresh(); // the person takes the time they need
           else drop('timeout');
         }, this.answerMs) };
@@ -279,14 +301,28 @@ export class CodexSession {
       return;
     }
     // Its helpers talk in threads of their own.
-    if (!this.turn || params?.threadId !== this.thread) return;
+    if (params?.threadId !== this.thread) return;
+    if (this.closing) {
+      if (method === 'turn/completed') this.closing.end();
+      return;
+    }
+    if (!this.turn) return;
     this.turn.timer.refresh();
     if (method === 'item/started') {
       if (params.item.type === 'fileChange') this.changes.set(params.item.id, (params.item.changes ?? []).map((change: any) => String(change.path)));
       const what = doing(params.item);
       if (what) this.turn.step?.(what);
+      if (params.item.type === 'agentMessage') this.turn.writing = params.item.phase === 'commentary' ? undefined : '';
+    } else if (method === 'item/agentMessage/delta') {
+      if (this.turn.writing !== undefined) this.turn.words?.(this.turn.writing += params.delta);
     } else if (method === 'item/completed' && params.item.type === 'agentMessage' && params.item.phase !== 'commentary') {
       this.turn.said = params.item.text;
+      // Its last word: closing the turn takes it almost half a second more. Not if they told it something meanwhile.
+      if (params.item.phase === 'final_answer' && params.item.text && !this.turn.told) {
+        let end = () => {};
+        this.closing = { over: new Promise<void>(resolve => { end = resolve; }), end: () => end() };
+        this.turn.resolve({ text: params.item.text, session: this.thread! });
+      }
     } else if (method === 'turn/completed') {
       const { status, error: why } = params.turn;
       if (status === 'completed' && this.turn.said) this.turn.resolve({ text: this.turn.said, session: this.thread! });
@@ -296,6 +332,8 @@ export class CodexSession {
 
   private ended(err: Error): void {
     this.opening = undefined;
+    this.closing?.end();
+    this.closing = undefined;
     for (const { reject } of this.calls.values()) reject(err);
     this.calls.clear();
     this.turn?.reject(err);
@@ -320,8 +358,10 @@ export class CodexSession {
     await rm(this.file, { force: true });
   }
 
-  private async load(): Promise<void> {
-    this.loaded = true;
+  private load(): Promise<void> {
+    return this.loading ??= this.recall();
+  }
+  private async recall(): Promise<void> {
     const { session, at, own, rules } = await readFile(this.file, 'utf8').then(text => JSON.parse(text) ?? {}).catch(() => ({}));
     if (typeof session !== 'string' || typeof at !== 'number' || this.now() - at >= this.idleMs) return;
     // It keeps the permissions and the rules it began with: after an update that changes them, another one.

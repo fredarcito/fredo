@@ -19,6 +19,8 @@ export interface Along {
   step?: (doing: string, where?: string) => void;
   /** More of it, in the agent's own words: only for itself, to tell the person if they ask meanwhile. */
   note?: (what: string) => void;
+  /** The answer as it is being written, all of it so far, from those that tell. */
+  words?: (partial: string) => void;
   signal?: AbortSignal;
   /** Who is going to answer, by name. */
   who?: (name: string, model?: string) => void;
@@ -35,6 +37,8 @@ type Spawn = (args: string[]) => ChildProcessWithoutNullStreams;
 export const IDLE_MS = 24 * 60 * 60_000;
 /** How long without questions before its program closes. The conversation goes on. */
 export const OPEN_MS = 2 * 60 * 60_000;
+/** And if it opened for a question that never came. */
+export const READY_MS = 10 * 60_000;
 /** `answerMs`: the longest silence; one that goes on telling what it does may take longer. `may`: the only tools it gets leave for. `asks`: whether that conversation waits for the person to answer something. */
 interface Options { answerMs: number; may?: (tool: string) => boolean; asks?: ((session: string) => boolean) | undefined; idleMs?: number; start?: Spawn; now?: () => number }
 
@@ -172,6 +176,17 @@ export class ClaudeSession {
     child.on('error', err => this.ended(child, err));
     live.add(child);
     child.on('exit', () => { live.delete(child); this.ended(child, new Error('claude exited')); });
+  }
+
+  /** They are about to ask: opens it now, for the question to find it open. */
+  async ready(model?: string): Promise<void> {
+    if (this.waiting || this.child) return;
+    this.model = model;
+    await this.warm();
+    if (this.waiting || !this.child) return;
+    clearTimeout(this.idle);
+    this.idle = setTimeout(() => { if (!this.waiting) this.stop(); }, READY_MS);
+    this.idle.unref();
   }
 
   /** Sends a question to the conversation and resolves with its answer. */

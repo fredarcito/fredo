@@ -172,6 +172,9 @@ class Ui {
     // How loud it is now, 0..1, while he records.
     void hear(float level);
     float loudness() const { return level_; }
+    // While they talk to him: how much he attends, 0..1, and their voice, without its jumps.
+    float attentive() const { return listening_ * listening_ * (3 - 2 * listening_); }
+    float voice() const { return voice_; }
     void (*onRecord)(bool on) = nullptr;
     static constexpr int recordingNap = 5, questionNap = 30, leastRoom = 60, lowRoom = 600; // seconds
     bool plugged() const { return battery_.level < 0 || battery_.plugged; }
@@ -196,6 +199,8 @@ class Ui {
     // the id of who does. The hub's list: empty without one.
     struct Assistant { std::string id, name, model; };
     void setAssistants(std::vector<Assistant> all, const std::string &selected);
+    /** The models that can drive the computer, and the one that does. */
+    void setHands(std::vector<Assistant> all, const std::string &selected);
     // In the middle of getting connected: the screen shows the steps, or the pairing code.
     bool connecting() const { return wifi_ == Wifi::Setup || hub_ == Hub::Pairing; }
     void (*onHub)(bool pairing) = nullptr;
@@ -221,6 +226,7 @@ class Ui {
     int builtin() const { return selected_ - (menuCount() - appCount()); }
     Aloud aloud_ = Aloud::No;
     float level_ = 0;
+    float listening_ = 0, voice_ = 0, phrase_ = 0; // how much he attends; their voice now, and over the last second
     bool aloudPressed_ = false;
     float aloudShown_ = 0; // his button, as it comes and goes
     bool aloudButton() const { return aloud_ != Aloud::No && robot_ && answering() && !robotReading(); }
@@ -263,7 +269,7 @@ class Ui {
     uint32_t localAt_ = 0;
     int phase_ = 0; // even phases focus, odd phases rest
     bool refresh_ = false;
-    enum class Section { Main, Character, Screen, Menu, Sound, Assistants, Network, SleepBattery, SleepCable, Color, Wifi, Computer };
+    enum class Section { Main, Character, Screen, Menu, Sound, Assistants, Hands, Network, SleepBattery, SleepCable, Color, Wifi, Computer };
     Section section_ = Section::Main, listed_ = Section::Main; // the second is the one on the screen
     float mainAt_ = 0; // where they left the list of Settings
     Battery battery_;
@@ -291,6 +297,8 @@ class Ui {
     std::string hubText_;
     std::vector<Assistant> assistants_;
     std::string assistant_;
+    std::vector<Assistant> hands_;
+    std::string hand_;
     lv_obj_t *canvas_ = nullptr;
     Box faceBox_{0, 0, size, size}; // where this frame's face shows
 #ifdef FREDO_FLOATING
@@ -389,6 +397,7 @@ class Ui {
     uint32_t thinkStart_ = 0;
     float thinkBackX_ = 0, thinkBackY_ = 0;
     void applyThinking();
+    void applyListening(float dt);
     float restingBlink() const;
     float thinkingBlink() const;
     void drawGears(Raster &r) const;

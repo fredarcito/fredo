@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StatusState } from '@fredo/protocol';
-import { assistant, notice } from '../src/assistant.ts';
+import { sayable } from '../src/answers.ts';
+import { assistant, notice, type Card } from '../src/assistant.ts';
 import { startHub, type Hub } from '../src/server.ts';
-import { Deaf, PATIENCE_MS, Talk, listen, type Listener, type Working } from '../src/talk.ts';
+import { Deaf, MEANWHILE, PATIENCE_MS, QUIET_MS, Talk, listen, type Listener, type Working } from '../src/talk.ts';
 import { connectFakeRobot, waitFor } from '../src/testing.ts';
-import type { Speech } from '../src/voice.ts';
+import { sentences, type Speech } from '../src/voice.ts';
 import { type Along, stepOf } from '../src/warm.ts';
 
 const WebSocket = createRequire(createRequire(import.meta.url).resolve('@hono/node-ws'))('ws');
@@ -41,6 +42,66 @@ function setup(text: () => Promise<string>) {
   });
   return { talk, listener, answer, states, cards };
 }
+
+describe('an answer read while it is written', () => {
+  const json = (text: string, before = '') => `{"lang":"es",${before}"text":"${text}`;
+  const long = 'Primera frase de la respuesta. Segunda frase, que sigue. Tercera frase.';
+  it('knows what may be said', () => {
+    expect(sayable(json('Hola \\"tú\\". Sig\\'))).toEqual({ lang: 'es', text: 'Hola "tú". Sig' });
+    expect(sayable(json('Hola', '"reply":"Responder",'))).toMatchObject({ text: 'Hola' });
+    for (const no of ['', '{', '{"lang":"es"', '{"text":"Hola', 'Hola', json('Anotado.', '"memo":[{"do":"note"}],'), json('Hola', '"viewJson":"{}",')]) expect(sayable(no)).toBeUndefined();
+  });
+  async function run(end: string, act: (talk: Talk, tell: (partial: string) => void, said: string[][]) => void | Promise<void> = () => {}) {
+    const said: string[][] = [], cards: string[] = [];
+    let along!: Along, answered!: (card: Card) => void;
+    const talk = new Talk({
+      answer: (_, a) => { along = a; return new Promise(resolve => { answered = resolve; }); },
+      listen: () => ({ hear() {}, text: async () => 'hola', cancel() {} }), status() {}, show: c => cards.push(JSON.stringify(c.view)),
+      say: async (speech, signal) => {
+        const one: string[] = [];
+        said.push(one);
+        for await (const piece of speech.pieces ?? sentences(speech)) if (!signal.aborted) one.push(piece);
+      },
+    });
+    talk.hear(piece);
+    const over = talk.end();
+    await waitFor(() => !!along);
+    const tell = (partial: string) => along.words!(partial);
+    await act(talk, tell, said);
+    answered({ ...notice('Codex', end), say: { text: end, lang: 'es' } });
+    await over;
+    return { said, cards };
+  }
+  const turns = () => new Promise(resolve => setTimeout(resolve, 5));
+  it('starts with the first sentence and goes on to the end, each once', async () => {
+    const { said, cards } = await run(long, async (_, tell, said) => {
+      tell(json('Primera frase de'));
+      await turns();
+      expect(said).toEqual([]);
+      tell(json('Primera frase de la respuesta. Segunda'));
+      await turns();
+      expect(said).toEqual([['Primera frase de la respuesta.']]);
+      tell(json(`${long}"`));
+    });
+    expect(said).toEqual([sentences({ text: long, lang: 'es' })]);
+    expect(cards).toHaveLength(1);
+  });
+  it('says what it ended up being, if that is something else', async () => {
+    const { said } = await run('No pude hacerlo.', async (_, tell) => { tell(json(long)); await turns(); });
+    expect(said.at(-1)).toEqual(['No pude hacerlo.']);
+    expect(said).toHaveLength(2);
+  });
+  it('stays silent once they silence him', async () => {
+    const { said, cards } = await run(long, async (talk, tell) => {
+      tell(json('Primera frase de la respuesta. Segunda'));
+      await turns();
+      talk.hush();
+      tell(json(long));
+    });
+    expect(said).toEqual([['Primera frase de la respuesta.']]);
+    expect(cards).toHaveLength(1);
+  });
+});
 
 describe('what the person says', () => {
   it('is heard as they say it, and answered once they finish', async () => {
@@ -159,6 +220,25 @@ describe('while the answer is on its way', () => {
     t.answer('No.');
     await t.over;
     expect(t.said.at(-1)).toBe('No.');
+  });
+
+  it('does not ask for a moment again and again, nor with the same words', async () => {
+    const t = slow(), ways = MEANWHILE.es!, next = async () => {
+      t.talk.hear(piece);
+      const over = t.talk.end();
+      await vi.advanceTimersByTimeAsync(PATIENCE_MS);
+      t.answer('No.');
+      await over;
+      return t.said.splice(0);
+    };
+    await vi.advanceTimersByTimeAsync(100);
+    t.answer('No.');
+    await t.over;
+    t.said.splice(0);
+    expect(await next()).toEqual([ways[0], 'No.']);
+    expect(await next()).toEqual(['No.']);
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    expect(await next()).toEqual([ways[1], 'No.']);
   });
 
   it('leaves it when they do not want it any more', async () => {

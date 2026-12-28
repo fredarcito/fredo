@@ -1381,6 +1381,44 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "hands": {
+              "maxItems": 24,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "who": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "who",
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "hand": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -1390,7 +1428,7 @@
             "selected"
           ],
           "additionalProperties": false,
-          "description": "EXPERIMENTAL. Who can answer what the person says, by the name they gave each one and the name of its model (if known yet), and who does now. `models`: every one that a new task can go to, with whose it is; `current`, the one that answers now; `effort`, how much it thinks if they do not say, when it is known; `efforts`, the ones it takes, if not all. Sent on connect and whenever it changes. Not a screen message."
+          "description": "EXPERIMENTAL. Who can answer what the person says, by the name they gave each one and the name of its model (if known yet), and who does now. `models`: every one that a new task can go to, with whose it is; `current`, the one that answers now; `effort`, how much it thinks if they do not say, when it is known; `efforts`, the ones it takes, if not all. `hands`: the models that can drive the computer when the person asks for something there, if it can be done, and `hand`, the one that does. Sent on connect and whenever it changes. Not a screen message."
         },
         {
           "type": "object",

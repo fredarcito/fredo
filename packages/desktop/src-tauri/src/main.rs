@@ -92,6 +92,16 @@ fn set_mac_leave(hub: HubState<'_>, on: bool) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+fn hands(hub: HubState<'_>) -> Result<Value, String> {
+    hub.settings("hands")
+}
+
+#[tauri::command(async)]
+fn set_hands(hub: HubState<'_>, change: Value) -> Result<(), String> {
+    hub.person("hands/settings", change)
+}
+
+#[tauri::command(async)]
 fn notes(hub: HubState<'_>) -> Result<Value, String> {
     hub.kept("notes")
 }
@@ -188,6 +198,12 @@ fn set_away(hub: HubState<'_>, on: bool) -> Result<(), String> {
 #[tauri::command(async)]
 fn get_voices(hub: HubState<'_>, on: bool) -> Result<(), String> {
     hub.person(if on { "voice/download" } else { "voice/stop" }, json!({}))
+}
+
+/// Fredo says something on the robot, to compare how he sounds.
+#[tauri::command(async)]
+fn try_voice(hub: HubState<'_>, tone: String) -> Result<(), String> {
+    hub.person("voice/try", json!({ "tone": tone }))
 }
 
 #[tauri::command(async)]
@@ -343,7 +359,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND])))
         .invoke_handler(tauri::generate_handler![
-            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, get_voices, mac_leave, set_mac_leave, notes, change_notes, routines, change_routines, memory, change_memory, meeting_list, meeting, meeting_sound, change_meeting, meetings, get_scribe, away, set_away, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
+            look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, try_voice, get_voices, mac_leave, set_mac_leave, hands, set_hands, notes, change_notes, routines, change_routines, memory, change_memory, meeting_list, meeting, meeting_sound, change_meeting, meetings, get_scribe, away, set_away, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
             welcomed, menu_ready, open_window, close_menu, quit,
             robot_update, update_robot, updates::app_update, updates::update_app
         ])
