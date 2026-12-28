@@ -1,5 +1,6 @@
 #include "network.hpp"
 #include "hub.hpp"
+#include "cJSON.h"
 #include "mdns.h"
 #include "bsp/esp-bsp.h"
 #include "esp_log.h"
@@ -11,12 +12,18 @@
 #include "ssid_manager.h"
 #include "wifi_manager.h"
 #include <cstring>
+#include <deque>
+#include <mutex>
 
 using fredo::Ui;
 static const char *TAG = "network";
 static Ui *ui;
 static QueueHandle_t commands;
-enum class Command : uint8_t { Join, Setup, Saved, Again };
+enum class Command : uint8_t { Join, Setup, Saved, Again, Add };
+
+struct Added { std::string id, name, password; };
+static std::mutex addedLock;
+static std::deque<Added> added;
 
 static void order(Command command) { xQueueSend(commands, &command, 0); }
 
@@ -118,7 +125,7 @@ static void run(void *) {
     TickType_t wait = portMAX_DELAY;
     for (Command command;;) {
         if (!xQueueReceive(commands, &command, wait)) command = Command::Join;
-        wait = portMAX_DELAY;
+        if (command != Command::Add) wait = portMAX_DELAY;
         switch (command) {
         case Command::Setup: wifi.StartConfigAp(); break;
         case Command::Again:
@@ -126,6 +133,19 @@ static void run(void *) {
             wifi.StopStation();
             wifi.StartStation();
             break;
+        case Command::Add: {
+            Added one;
+            {
+                std::lock_guard guard(addedLock);
+                if (added.empty()) break;
+                one = std::move(added.front());
+                added.pop_front();
+            }
+            SsidManager::GetInstance().AddSsid(one.name, one.password);
+            ESP_LOGI(TAG, "one more network, %d in all", int(SsidManager::GetInstance().GetSsidList().size()));
+            hub::send(R"({"type":"network","id":")" + one.id + "\"}");
+            break;
+        }
         case Command::Saved:
             if (wifi.IsConfigMode()) wait = pdMS_TO_TICKS(8000);
             break;
@@ -139,6 +159,22 @@ static void run(void *) {
             break;
         }
     }
+}
+
+void addNetwork(const std::string &message) {
+    cJSON *json = cJSON_Parse(message.c_str());
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(json, "id"));
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItem(json, "name"));
+    const char *password = cJSON_GetStringValue(cJSON_GetObjectItem(json, "password"));
+    // The id goes back as it came: only what our hub writes.
+    const bool good = id && strlen(id) <= 64 && strspn(id, "abcdefghijklmnopqrstuvwxyz0123456789-") == strlen(id) &&
+                      name && *name && strlen(name) <= 32 && password && strlen(password) <= 63;
+    if (good) {
+        std::lock_guard guard(addedLock);
+        added.push_back({id, name, password});
+    }
+    cJSON_Delete(json);
+    if (good) order(Command::Add);
 }
 
 void checkNetwork() {

@@ -238,6 +238,11 @@ fn update_robot(hub: HubState<'_>) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+fn add_network(hub: HubState<'_>, name: String, password: String) -> Result<(), String> {
+    hub.person_within(std::time::Duration::from_secs(10), "network/add", json!({ "name": name, "password": password }))
+}
+
+#[tauri::command(async)]
 fn greet(hub: HubState<'_>) -> Result<(), String> {
     hub.greet()
 }
@@ -361,7 +366,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             look, show_pet, change_pet, pair, answer, read, calls, set_calls, call_now, voice, set_voice, try_voice, get_voices, mac_leave, set_mac_leave, hands, set_hands, notes, change_notes, routines, change_routines, memory, change_memory, meeting_list, meeting, meeting_sound, change_meeting, meetings, get_scribe, away, set_away, assistants, models, greet, forget, agents, connect_agent, settings, open_at_login, open_network_settings,
             welcomed, menu_ready, open_window, close_menu, quit,
-            robot_update, update_robot, updates::app_update, updates::update_app
+            robot_update, update_robot, add_network, updates::app_update, updates::update_app
         ])
         .setup(|app| {
             let hub = Arc::new(Hub::new(

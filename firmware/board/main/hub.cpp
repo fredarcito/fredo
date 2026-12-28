@@ -184,6 +184,11 @@ static void event(void *, esp_event_base_t, int32_t type, void *data) {
             message.clear();
             return;
         }
+        if (!message.rfind(R"({"type":"network")", 0)) {
+            addNetwork(message);
+            message.clear();
+            return;
+        }
         if (!message.rfind(R"({"type":"relay")", 0)) {
             remember(message);
             message.clear();

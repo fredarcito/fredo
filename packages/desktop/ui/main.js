@@ -28,7 +28,7 @@ const FAILED = {
 const mailbox = guard();
 const s = {
   tab: 'robot', view: { hub: { kind: 'starting' }, robots: [], blocked: false, items: [], pet: { available: false, shown: false, settings: null } },
-  pairing: false, code: '', busy: false, blocked: false, msg: '', bad: false, sent: false,
+  wifi: false, wifiBusy: false, pairing: false, code: '', busy: false, blocked: false, msg: '', bad: false, sent: false,
   /** Calling the person who does not answer; null until the hub tells. */
   calls: null, callTo: '', wait: '10', called: false,
   /** How the robot's own program is, and the version of this app that may be installed. */
@@ -92,6 +92,9 @@ const TABS = {
         robot.connected && updateRow(),
         s.away?.available && row('Usar fuera de casa', 'Con otra red Wi-Fi o la de tu celular. La Mac tiene que quedar prendida, enchufada y abierta.',
           flip('away', 'Usar fuera de casa', s.away.on, () => saveAway(!s.away.on))),
+        robot.connected && row('Agregar red Wi-Fi', 'La de tu celular, por ejemplo. Fredo la guarda y se conecta solo cuando la tenga cerca.',
+          btn('wifi', s.wifi ? 'Cancelar' : 'Agregar', () => { fields.netKey.value = ''; set({ wifi: !s.wifi, msg: '', bad: false }); if (s.wifi) fields.net.focus(); })),
+        robot.connected && s.wifi && wifiForm(),
         row('Usar otro robot', 'El actual sigue emparejado.', btn('pair', 'Emparejar', start)),
         row('Olvidar este robot', 'Para volver a usarlo vas a necesitar un código nuevo.', btn('forget', 'Olvidar', () => act('forget', { id: robot.id })))),
       ready && !robot && s.view.pet.available && h('div', { class: 'rows' }, petRow()),
@@ -174,6 +177,26 @@ async function lookForNewer() {
 async function away() {
   try { set({ away: await invoke('away') }); } catch { /* the rest of the tab still works */ }
 }
+const wifiForm = () => h('form', { class: 'new', onsubmit: addWifi }, fields.net, fields.netKey,
+  h('p', { class: 'sub' }, 'El nombre tiene que ser igual, con sus mayúsculas. En un iPhone está en Configuración › General › Información; la contraseña, en Compartir Internet, donde también conviene encender Maximizar compatibilidad.'),
+  h('button', { class: 'btn main', type: 'submit', 'data-key': 'addWifi', disabled: s.wifiBusy }, s.wifiBusy ? 'Guardando…' : 'Guardar'));
+
+async function addWifi(e) {
+  e.preventDefault();
+  const name = fields.net.value.trim(), password = fields.netKey.value, size = text => new TextEncoder().encode(text).length;
+  if (!name) return fields.net.focus();
+  if (size(name) > 32) return set({ msg: 'Ese nombre es demasiado largo para una red Wi-Fi.', bad: true });
+  if (password && (size(password) < 8 || size(password) > 63)) return set({ msg: 'La contraseña de una red Wi-Fi tiene entre 8 y 63 caracteres.', bad: true });
+  set({ wifiBusy: true, msg: '', bad: false });
+  try {
+    await invoke('add_network', { name, password });
+    fields.net.value = fields.netKey.value = '';
+    set({ wifi: false, wifiBusy: false, msg: `Listo. Fredo guardó "${name}".` });
+  } catch (err) {
+    set({ wifiBusy: false, bad: true, msg: err === 'http_409' ? 'Fredo no está conectado. Prueba cuando vuelva.' : err === 'http_504' ? 'Fredo no contestó. Puede que primero necesite actualizarse.' : explain(err) });
+  }
+}
+
 async function saveAway(on) {
   const before = s.away;
   set({ away: { ...before, on }, msg: '', bad: false });
@@ -482,6 +505,8 @@ const fields = {
   date: field('date', { type: 'date', 'aria-label': 'Día' }),
   hour: field('hour', { type: 'time', 'aria-label': 'Hora', value: '09:00' }),
   fact: field('fact', { maxlength: 200, placeholder: 'Cuéntale algo de ti', 'aria-label': 'Algo para recordar' }),
+  net: field('net', { maxlength: 32, placeholder: 'Nombre de la red', 'aria-label': 'Nombre de la red' }),
+  netKey: field('netKey', { type: 'password', maxlength: 63, placeholder: 'Contraseña', 'aria-label': 'Contraseña de la red' }),
   fix: field('fix', { maxlength: 200, 'aria-label': 'Corregir', onkeydown: e => { if (e.key === 'Escape') set({ fixing: null }); } }),
 };
 const inDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return d; };

@@ -216,11 +216,16 @@ impl Hub {
 
     /// Something the person did: "answer" or "dismiss", like a robot says it.
     pub fn person(&self, action: &str, body: Value) -> Result<(), String> {
+        self.person_within(QUICK, action, body)
+    }
+
+    /// The same, for what the robot itself has to answer.
+    pub fn person_within(&self, limit: Duration, action: &str, body: Value) -> Result<(), String> {
         // The key is only for our own hub.
         if !self.ours() {
             return Err("no_hub".into());
         }
-        let res = agent(QUICK)
+        let res = agent(limit)
             .post(url(&format!("/{action}")))
             .header("authorization", format!("Bearer {}", self.key))
             .send_json(body);

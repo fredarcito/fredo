@@ -378,13 +378,16 @@ export const RobotCommand = z.discriminatedUnion('type', [
     .object({ type: z.literal('clock'), ...envelope, zone: z.string().max(60) })
     .describe('EXPERIMENTAL. The time zone of this computer in POSIX form ("<-05>5"), for the clock of a board. Sent as it connects. Not a screen message.'),
   z
+    .object({ type: z.literal('network'), ...envelope, name: z.string().min(1).max(32), password: z.string().max(63) })
+    .describe('EXPERIMENTAL. A Wi-Fi for the board to keep with the ones it knows, as the person wrote it; without a password, an open one. It joins it when it is in sight and says `network` once it has it. Not a screen message.'),
+  z
     .object({ type: z.literal('voice'), ...envelope, state: z.enum(['start', 'end']) })
     .describe('EXPERIMENTAL. Fredo reads an answer aloud: its sound comes in binary messages between start and end, each one an Opus packet. Only to the robot someone talked to. Not a screen message.'),
 ]);
 export type RobotCommand = z.output<typeof RobotCommand>;
 export type RobotCommandOf<T extends MessageType> = Extract<RobotCommand, { type: T }>;
-/** Commands that change the screen (everything but `voice`, `working`, `relay`, `reminders`, `recording`, `backup`, `update`, `clock` and the `modules`, `status`, `inbox` and `assistants` syncs). */
-export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' | 'voice' | 'working' | 'relay' | 'reminders' | 'recording' | 'backup' | 'update' | 'clock' }>;
+/** Commands that change the screen (everything but `voice`, `working`, `relay`, `reminders`, `recording`, `backup`, `update`, `clock`, `network` and the `modules`, `status`, `inbox` and `assistants` syncs). */
+export type ScreenCommand = Exclude<RobotCommand, { type: 'modules' | 'status' | 'inbox' | 'assistants' | 'voice' | 'working' | 'relay' | 'reminders' | 'recording' | 'backup' | 'update' | 'clock' | 'network' }>;
 
 // ── Robot → hub ───────────────────────────────────────────────────────────────
 
@@ -468,7 +471,10 @@ export const UpdateEvent = z.object({
   why: z.enum(['battery', 'recording', 'playing', 'signature', 'room', 'failed']).optional(),
 });
 
-export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, HandEvent, ReminderEvent, ForgetEvent, RoutineEvent, RecordingEvent, PieceEvent, RestartedEvent, BatteryEvent, BackupEvent, UpdateEvent]);
+/** EXPERIMENTAL. The board keeps the Wi-Fi that `network` told it: the `id` of that message. */
+export const NetworkEvent = z.object({ type: z.literal('network'), id: text });
+
+export const RobotEvent = z.discriminatedUnion('type', [HelloEvent, AnswerEvent, SeenEvent, DismissEvent, PriorityEvent, TalkEvent, AssistantEvent, HandEvent, ReminderEvent, ForgetEvent, RoutineEvent, RecordingEvent, PieceEvent, RestartedEvent, BatteryEvent, BackupEvent, UpdateEvent, NetworkEvent]);
 export type RobotEvent = z.output<typeof RobotEvent>;
 
 // ── Hub → caller (HTTP responses) ─────────────────────────────────────────────

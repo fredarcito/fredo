@@ -31,6 +31,7 @@ import { Notes, notesApp } from './notes.ts';
 import { Routines } from './routines.ts';
 import { Scribe, type ScribeOptions } from './scribe.ts';
 import { Relay, type RelayOptions } from './relay.ts';
+import { Networks } from './networks.ts';
 import { type Board, Updates, type UpdatesOptions, zone } from './updates.ts';
 import { Tells } from './tells.ts';
 import { StatusBoard, type Task, type Work } from './status.ts';
@@ -160,6 +161,7 @@ export function createApp(
   memory?: Memory,
   backup?: Backup,
   updates?: Updates,
+  networks?: Networks,
   tells?: Tells,
   batteryFile?: string,
   routines?: Routines,
@@ -468,6 +470,7 @@ export function createApp(
               ...(version !== undefined && build !== undefined && { has: { version, build } }),
             };
             updates?.join(board);
+            networks?.join(board);
           }
           const url = msg.robot.kind === 'device' ? away?.() : undefined;
           if (url !== undefined) self.send(relayCommand(url));
@@ -501,6 +504,8 @@ export function createApp(
           }
         } else if (board && msg.type === 'update') {
           updates?.told(board, msg);
+        } else if (board && msg.type === 'network') {
+          networks?.told(msg);
         } else if (link && msg.type === 'restarted') {
           console.error(`the board started again: ${msg.why} after ${msg.after} s${msg.at.length ? `, at ${msg.at.join(' ')}` : ''}`);
           inbox.addCard({
@@ -562,6 +567,7 @@ export function createApp(
         boards.delete(link);
         if (carrier) backup?.leave(carrier);
         if (board) updates?.leave(board);
+        if (board) networks?.leave(board);
         board = undefined;
         own.delete(link);
         link = null;
@@ -663,13 +669,14 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
     restored: () => void inbox.addCard({ source: 'Fredo', title: 'Recuperé tu memoria', subtitle: 'Traje lo que sabía de ti y tus notas.' }),
   });
   const updates = opts.updates && new Updates(inbox, opts.updates);
+  const networks = opts.appKey ? new Networks() : undefined;
   if (updates) {
     const others = inbox.acted;
     inbox.acted = id => { if (!updates.acted(id)) others(id); };
   }
   let relay: Relay | undefined;
   const { app, injectWebSocket, closeSockets, live, robotSocket, sample } =
-    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings, memory, backup, updates, tells, opts.batteryFile, routines, hands);
+    createApp(dispatcher, modules, status, inbox, opts.robotDir, host === DEFAULT_HOST ? answering : undefined, liveBuild, opts.appKey, opts.listen, voice, () => relay?.look().available ? relay.url : undefined, notes, meetings, memory, backup, updates, networks, tells, opts.batteryFile, routines, hands);
   if (memory && backup) {
     const before = notes.changed;
     notes.changed = () => { before(); backup.touch(); };
@@ -684,6 +691,7 @@ export function startHub(opts: HubOptions = {}): Promise<Hub> {
   if (meetings && opts.appKey) app.route('/', meetings.routes(opts.appKey));
   if (scribe && opts.appKey) app.route('/', scribe.routes(opts.appKey));
   if (updates && opts.appKey) app.route('/', updates.routes(opts.appKey));
+  if (networks && opts.appKey) app.route('/', networks.routes(opts.appKey));
   app.route('/', watch.routes(opts.appKey));
   const lan = opts.lan && new Lan(who => robotSocket(true, who), { ...opts.lan, changed: () => relay?.refresh() });
   if (lan && opts.relay && opts.appKey) {
