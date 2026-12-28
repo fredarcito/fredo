@@ -712,6 +712,9 @@ export function assistant(home = fredoHome(), probe = detect, given?: Ask, chang
       const known = () => (own ? memory?.along(question, notes?.list()) : undefined);
       /** On this computer's screen, and what came of it. */
       const onScreen = async (what: string): Promise<Card> => {
+        // From here on it is the one that drives the computer who works, not whoever answered.
+        const hand = hands!.chosen();
+        if (hand) along?.who?.(hand.name, hand.who);
         const { how, text: said } = await hands!.do(what, { signal, step: doing => { mine.log.push(doing); along?.step?.(doing, local('Tu computadora', 'Your computer', 'Seu computador')); } });
         return how === 'cancelled' ? cancelled() : handled(how, said, fallback, local);
       };

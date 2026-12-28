@@ -27,6 +27,7 @@ createInterface({ input: process.stdin }).on('line', raw => {
   if (m.do === 'die') process.exit(1);
   if (m.do === 'hang') return;
   if (m.do === 'ask') return say({ ask: 'q1', id: now, action: 'Clicking Enviar', on: 'Enviar', window: 'Reserva' });
+  if (m.do === 'aloud') { say({ id: now, thought: 'Elijo la sala Sur' }); say({ id: now, step: 'click', on: 'Sur' }); }
   if (m.do === 'short') return say({ end: now, how: 'failed', text: 'La canción no sonó.' });
   if (m.do === 'access') return say({ end: now, how: 'failed', text: 'Accessibility permission is off. Accessibility access' });
   say({ end: now, how: 'done', text: m.do + ' con ' + m.model });
@@ -83,6 +84,13 @@ it('fits on the robot, always with the chosen one', async () => {
   expect(hands.list(8).at(-1)?.model).toBe(many[29]!.id);
 });
 
+it('says its own sentence instead of each click, once it has one', async () => {
+  const hands = make(), steps: string[] = [];
+  hands.allow(true);
+  await hands.do('aloud', { signal: going(), step: what => steps.push(what) });
+  expect(steps).toEqual(['Tocando Sala', 'Elijo la sala Sur', 'Elijo la sala Sur']);
+});
+
 it('asks for leave the first time, shows the steps, and stays open for the next', async () => {
   const hands = make(), steps: string[] = [];
   const first = hands.do('pon Grasa', { signal: going(), step: what => steps.push(what) });
@@ -105,12 +113,12 @@ it('does nothing without leave, and does not keep a no', async () => {
   await expect(readFile(join(dir, 'starts'))).rejects.toThrow();
 });
 
-it('asks each time before it sends, even with leave', async () => {
+it('asks each time before it pays, even with leave', async () => {
   const hands = make();
   hands.allow(true);
   for (const yes of [true, false]) {
     const done = hands.do('ask', { signal: going() }), one = await asked();
-    expect(one).toMatchObject({ title: '¿Tocar «Enviar»?', detail: 'Quiere tocar «Enviar»\nen Reserva' });
+    expect(one).toMatchObject({ title: '¿Hacer este pago?', detail: 'Va a tocar «Enviar»\nen Reserva' });
     inbox.answer(one.id, yes);
     expect((await done).how).toBe(yes ? 'done' : 'denied');
   }
@@ -184,7 +192,11 @@ it('goes straight to the hands when it is plainly for them, and whoever answers 
     if (!/Grasa/.test(question.split('\n')[0]!)) setTimeout(() => resolve({ text: '{"lang":"es","text":"144"}' }), 30);
   }), undefined, async () => ({ models: [] }), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, hands);
   await answers.change({ selected: 'codex' });
-  expect((await answers.answer('pon Grasa en Música', true)).say?.text).toMatch(/^Listo\. pon Grasa en Música/);
+  const who: unknown[] = [];
+  expect((await answers.answer('pon Grasa en Música', true, { who: (...one) => who.push(one) })).say?.text).toMatch(/^Listo\. pon Grasa en Música/);
+  // While it drives, the robot names the one that drives.
+  expect(who.at(-1)).toEqual(['Haiku 5.5', 'Claude Code']);
+  expect(who[0]).not.toEqual(who.at(-1));
   expect(let_go).toBe(1);
   expect(sorted).toEqual([{ agent: 'claude', model: 'claude-haiku-5-5' }]);
   expect((await answers.answer('cuánto es doce por doce', true)).say?.text).toBe('144');
@@ -208,8 +220,8 @@ it('says each step and question in plain words, never what it types', () => {
   expect(stepOf('type_text', 'mi clave')).toBe('Escribiendo');
   expect(stepOf('open_app', 'Música')).toBe('Abriendo Música');
   expect(stepOf('wait', '')).toBeUndefined();
-  expect(questionOf('unlabeled control', '').title).toBe('¿Tocar un botón sin nombre?');
-  expect(questionOf('cmd+backspace', 'Finder').title).toBe('¿Usar este atajo?');
+  expect(questionOf('Continuar', 'Tienda')).toEqual({ title: '¿Hacer este pago?', detail: 'Va a tocar «Continuar»\nen Tienda' });
+  expect(questionOf('pay', '').detail).toBe('Va a pagar');
   expect(decode('{"mac":"  pon Grasa ","text":"x"}', 'es').mac).toBe('pon Grasa');
   expect(decode('{"mac":true,"text":"x"}', 'es').mac).toBeUndefined();
 });

@@ -1,7 +1,7 @@
 // EXPERIMENTAL. Fredo's hands on this Mac: what they ask for by talking and has to be done in an
 // app or a page, pressing and typing. The agent only says what to do (`mac` in its answer); another
 // program does it (BUADive, apart from Fredo: ~/.fredo/hands/buadive), thinking with the model they
-// chose for this. It asks here before it sends, deletes or pays, and the first time of all.
+// chose for this. It asks here before it pays, and the first time of all.
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
@@ -36,6 +36,8 @@ const START_MS = 30_000;
 /** What the programs said about their models holds this long. */
 const LOOK_MS = 60_000;
 
+/** What the Mac's screen says when the model has no sentence of its own. */
+const WORDS = { start: 'Empiezo', ask: 'Espero tu respuesta en Fredo' };
 export const HANDS_TITLE = '¿Dejar que maneje tu Mac?';
 
 type Line = Record<string, unknown>;
@@ -78,14 +80,10 @@ export function stepOf(step: string, on: string): string | undefined {
   }
 }
 
-/** The question before something that cannot be taken back. */
+/** The only thing it asks: before it spends their money. */
 export function questionOf(on: string, window: string): { title: string; detail: string } {
-  const [title, what] = on === 'run a command' || on === 'paste into a terminal' ? ['¿Ejecutar en la terminal?', 'Quiere ejecutar un comando']
-    : on === 'unlabeled control' || !on ? ['¿Tocar un botón sin nombre?', 'No sé qué hace ese botón: no tiene nombre']
-    : /^[a-z]+(\+[a-z]+)+$/.test(on) ? ['¿Usar este atajo?', `Quiere apretar ${on}`]
-    : on.startsWith('/') || on.startsWith('~') ? ['¿Abrir este archivo?', on]
-    : [`¿Tocar «${on.slice(0, 40)}»?`, `Quiere tocar «${on}»`];
-  return { title, detail: `${what}${window ? `\nen ${window}` : ''}`.slice(0, 1900) };
+  const button = !on || on === 'pay' ? 'Va a pagar' : `Va a tocar «${on}»`;
+  return { title: '¿Hacer este pago?', detail: `${button}${window ? `\nen ${window}` : ''}`.slice(0, 1900) };
 }
 
 export class Hands {
@@ -257,7 +255,7 @@ export class Hands {
       const hand = this.chosen();
       if (!hand) return { how: 'missing', text: '' };
       if (!this.kept.on) {
-        const yes = await this.ask({ title: HANDS_TITLE, detail: `Voy a mover el mouse y escribir en tus apps para hacer lo que me pides. Lo que se vea en la pantalla va a ${hand.who}. Antes de enviar, borrar o pagar algo, siempre te pregunto.\n\nAhora: ${task.split('\n')[0]}`.slice(0, 1900) }, doing);
+        const yes = await this.ask({ title: HANDS_TITLE, detail: `Voy a mover el mouse y escribir en tus apps para hacer lo que me pides. Lo que se vea en la pantalla va a ${hand.who}. Trabajo solo hasta terminar: envío, borro y ejecuto lo que haga falta. Solo te pregunto antes de pagar.\n\nAhora: ${task.split('\n')[0]}`.slice(0, 1900) }, doing);
         if (doing.signal.aborted) return { how: 'cancelled', text: '' };
         if (!yes) return { how: 'refused', text: '' };
         this.keep({ on: true });
@@ -274,7 +272,7 @@ export class Hands {
     try { await child.ready; } catch { return { how: 'failed', text: '' }; }
     if (doing.signal.aborted) return { how: 'cancelled', text: '' };
     return await new Promise<Done>(resolve => {
-      let quiet: NodeJS.Timeout | undefined, open = 0;
+      let quiet: NodeJS.Timeout | undefined, open = 0, thought = '';
       const end = (done: Done) => {
         clearTimeout(quiet);
         doing.signal.removeEventListener('abort', stop);
@@ -310,12 +308,14 @@ export class Hands {
           return;
         }
         wait();
-        const what = line.step ? stepOf(text(line.step), text(line.on)) : undefined;
+        // Its own sentence, the same one that is on the Mac's screen, says more than each click.
+        if (line.thought) thought = text(line.thought).trim().slice(0, 200);
+        const what = thought || (line.step ? stepOf(text(line.step), text(line.on)) : undefined);
         if (what) doing.step?.(what);
       };
       doing.signal.addEventListener('abort', stop, { once: true });
       wait();
-      say({ id, do: task, provider: hand.agent, model: hand.model, effort: 'low' });
+      say({ id, do: task, provider: hand.agent, model: hand.model, effort: 'low', words: WORDS });
     });
   }
 

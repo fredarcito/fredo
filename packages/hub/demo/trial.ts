@@ -110,9 +110,12 @@ for (const agent of agents) {
 // The shortcut to Fredo's hands: which sentences go straight to them (quick.ts).
 const SORTS: [string, boolean][] = [
   ['Pon la canción Grasa en la app Música.', true], ['En la página que tengo abierta, llena el formulario con el nombre Ana Pérez y la sala Norte.', true],
+  // As they were said: the first four went the long way on 2026-12-28.
+  ['Haz un dibujo de una cancha de fútbol y un equipo jugando.', true], ['Haz un dibujo de una casa en medio de una montaña.', true],
+  ['Organiza mi escritorio y las carpetas están todas desordenadas, acomódalas, por favor.', true], ['Haz un dibujo de una cancha de fútbol con sus jugadores.', true],
   ['Dibuja una casa en Excalidraw.', true], ['Abre TextEdit y escribe reunión con Ana a las cinco.', true], ['Pon el modo oscuro en los ajustes de la Mac.', true],
   ['Pon una canción de Redimi2 en YouTube.', false], ['¿Cuánto es doce por doce?', false], ['Anota que tengo que comprar pan.', false], ['Todos los días a las ocho abre Música y pon Grasa.', false],
-  ['Envía un correo a Ana que diga llego a las cinco.', false], ['Dile a Claude que el botón va en verde.', false], ['Y ahora hazlo con la otra.', false], ['Cancela eso.', false], ['Arregla el error del proyecto fredo.', false],
+  ['Envía un correo a Ana que diga llego a las cinco.', false], ['Dile a Claude que el botón va en verde.', false], ['Y ahora hazlo con la otra.', false], ['Cancela eso.', false], ['Escribe a Ana por Slack que llego tarde.', false], ['Mañana abre TextEdit y escribe la lista.', false], ['Arregla el error del proyecto fredo.', false],
 ];
 if (!word || word === 'atajo') for (const [agent, name] of QUICK) {
   if (named.length && !named.includes(agent) || await detect(agent) !== 'ready') continue;
@@ -121,6 +124,8 @@ if (!word || word === 'atajo') for (const [agent, name] of QUICK) {
   console.log(`\natajo (${agent})`);
   const quick = new Quick();
   for (const [said, mine] of SORTS) {
+    quick.open({ agent, model }); // as when they press the button: it opens while they talk
+    await new Promise(r => setTimeout(r, 1500));
     const since = Date.now(), good = await quick.ask(said, { agent, model }) === mine;
     // A missed one goes the long way; one too many does what they did not ask for.
     if (!good && !mine) bad++;

@@ -272,7 +272,7 @@ function noticing() {
     ...(mac ? [
       h('h2', {}, 'Cuando le hablas a Fredo'),
       h('div', { class: 'rows' }, row(title, 'Codex maneja tus apps y el navegador, ejecuta comandos y cambia archivos. Enviar algo con un servicio, como Gmail, sí te lo pregunta.', flip('mac', title, mac.on, () => saveMac(!mac.on))),
-        s.hands?.here && row(drives, 'Fredo mueve el mouse y escribe. Antes de enviar, borrar o pagar algo, siempre te pregunta.', flip('hands', drives, s.hands.on, () => saveHands({ on: !s.hands.on })))),
+        s.hands?.here && row(drives, 'Fredo mueve el mouse, escribe, envía y borra solo. Únicamente te pregunta antes de pagar.', flip('hands', drives, s.hands.on, () => saveHands({ on: !s.hands.on })))),
     ] : []),
   ];
 }
